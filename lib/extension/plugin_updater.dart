@@ -5,8 +5,8 @@ import 'dart:typed_data';
 import 'package:crypto/crypto.dart' as crypto;
 import 'package:cryptography/cryptography.dart';
 import 'package:dio/dio.dart';
-import 'package:dio_smart_retry/dio_smart_retry.dart';
 
+import '../core/services/app_logger.dart';
 import 'plugin_manager.dart';
 
 /// 在线插件更新：拉清单 → 校验 sha256 + Ed25519 签名 → 安全替换安装。
@@ -23,29 +23,61 @@ class PluginUpdater {
            dio ??
            Dio(
              BaseOptions(
-               // 弱网重试：连接/接收超时 + 失败自动重试 2 次（指数退避）。
-               connectTimeout: const Duration(seconds: 10),
-               receiveTimeout: const Duration(seconds: 20),
+               // 逐源短超时：镜像链本身即冗余，单源失败快速切下一源，
+               // 避免「一直转圈」（不再叠加 RetryInterceptor）。
+               connectTimeout: const Duration(seconds: 5),
+               receiveTimeout: const Duration(seconds: 10),
              ),
-           ) {
-    _dio.interceptors.add(
-      RetryInterceptor(
-        dio: _dio,
-        retries: 2,
-        retryDelays: const [Duration(seconds: 1), Duration(seconds: 2)],
-      ),
-    );
-  }
+           );
 
-  /// raw 镜像：仓库静态文件经 raw.githubusercontent.com 提供
-  /// （raw/ 目录的 wasm 清单与签名；不要求 Release 附件）。
-  static const String defaultManifestUrl =
-      'https://raw.githubusercontent.com/HW-public/grain_plugins/main/raw/manifest.json';
+  /// 仓库 raw 根：清单与 wasm 的官方源（raw/ 目录，不要求 Release 附件）。
+  static const String rawRepoPrefix =
+      'https://raw.githubusercontent.com/HW-public/grain_plugins/main/raw/';
+
+  /// 官方清单地址（raw 直连）。
+  static const String defaultManifestUrl = '${rawRepoPrefix}manifest.json';
 
   /// jsDelivr 国内镜像（同仓库 raw/ 内容，国内可达性更好）。
-  /// [fetchManifest] 先走 jsDelivr、失败/格式错时回退 [defaultManifestUrl]。
   static const String jsdelivrManifestUrl =
       'https://cdn.jsdelivr.net/gh/HW-public/grain_plugins@main/raw/manifest.json';
+
+  /// jsDelivr 多边缘：同一内容、不同 CDN 边缘，国内各运营商可达性各异。
+  static const List<String> _jsdelivrEdges = [
+    'cdn.jsdelivr.net',
+    'fastly.jsdelivr.net',
+    'gcore.jsdelivr.net',
+    'testingcf.jsdelivr.net',
+  ];
+
+  /// 通用 GitHub 加速前缀（前缀 + 完整 raw URL 即代理地址）。
+  static const List<String> _githubProxies = [
+    'https://ghfast.top/',
+    'https://mirror.ghproxy.com/',
+    'https://ghproxy.net/',
+    'https://gh-proxy.com/',
+    'https://hub.gitmirror.com/',
+  ];
+
+  /// 由官方 raw URL 生成镜像链（按预计可达性排序，官方源兜底）。
+  /// 清单与 wasm 共用，保证同一条链路。
+  static List<String> mirrorUrls(String rawUrl) {
+    final out = <String>[];
+    if (rawUrl.startsWith(rawRepoPrefix)) {
+      final path = rawUrl.substring(rawRepoPrefix.length);
+      for (final edge in _jsdelivrEdges) {
+        out.add('https://$edge/gh/HW-public/grain_plugins@main/raw/$path');
+      }
+      out.add('https://raw.githack.com/HW-public/grain_plugins/main/raw/$path');
+      out.add(
+        'https://cdn.statically.io/gh/HW-public/grain_plugins/main/raw/$path',
+      );
+    }
+    for (final prefix in _githubProxies) {
+      out.add('$prefix$rawUrl');
+    }
+    if (!out.contains(rawUrl)) out.add(rawUrl);
+    return out;
+  }
 
   /// grain_plugins 签名公钥（Ed25519, 32 字节 hex）。
   static const String defaultPublicKeyHex =
@@ -57,21 +89,28 @@ class PluginUpdater {
 
   /// 拉取并解析清单（网络/格式错误抛 [PluginUpdateException]）。
   ///
-  /// 弱网双源：先走 jsDelivr 镜像（国内可达性好），失败或格式错时
-  /// 回退到 [manifestUrl]（raw 端点）。重试由 RetryInterceptor 兜底。
+  /// 镜像链：jsDelivr 多边缘 → githack/statically → GitHub 加速前缀 →
+  /// 官方 raw 直连；单源短超时，总预算 40s（避免无限转圈）。
+  /// 逐源失败全部留痕到运行日志，便于真机排查。
   Future<List<PluginRelease>> fetchManifest({Duration? timeout}) async {
-    final sources = <String>[jsdelivrManifestUrl, manifestUrl];
-    Object? lastError;
-    for (final url in sources) {
+    final deadline = DateTime.now().add(const Duration(seconds: 40));
+    final errors = <String>[];
+    for (final url in mirrorUrls(manifestUrl)) {
+      if (DateTime.now().isAfter(deadline)) break;
+      final host = Uri.tryParse(url)?.host ?? url;
       try {
-        return await _fetchManifestFrom(url, timeout: timeout);
-      } on PluginUpdateException catch (e) {
-        lastError = e;
-      } catch (e) {
-        lastError = e;
+        final releases = await _fetchManifestFrom(url, timeout: timeout);
+        AppLogger.i('plugins', 'manifest <- $host');
+        return releases;
+      } on Object catch (e) {
+        errors.add('$host: $e');
       }
     }
-    throw PluginUpdateException('拉取插件清单失败: $lastError');
+    AppLogger.w('plugins', 'manifest failed: ${errors.join(' | ')}');
+    throw PluginUpdateException(
+      '拉取插件清单失败（${errors.length} 个来源均不可用）'
+      '${errors.isEmpty ? '' : ': ${errors.first}'}',
+    );
   }
 
   Future<List<PluginRelease>> _fetchManifestFrom(
@@ -196,35 +235,43 @@ class PluginUpdater {
     }).toList();
   }
 
-  /// 下载 wasm：清单 url 是 raw 端点，国内弱网优先换 jsDelivr 镜像下载。
+  /// 下载 wasm：与清单同一条镜像链（jsDelivr 多边缘 → 加速前缀 → 官方源），
+  /// 总预算 60s。
   Future<List<int>> _downloadWasm(
     PluginRelease release, {
     Duration? timeout,
   }) async {
-    final mirrorUrl = release.url.replaceFirst(
-      'https://raw.githubusercontent.com/HW-public/grain_plugins/main/raw/',
-      'https://cdn.jsdelivr.net/gh/HW-public/grain_plugins@main/raw/',
-    );
-    final urls = <String>[if (mirrorUrl != release.url) mirrorUrl, release.url];
-    Object? lastError;
-    for (final url in urls) {
+    final deadline = DateTime.now().add(const Duration(seconds: 60));
+    final errors = <String>[];
+    for (final url in mirrorUrls(release.url)) {
+      if (DateTime.now().isAfter(deadline)) break;
+      final host = Uri.tryParse(url)?.host ?? url;
       try {
         final resp = await _dio.get<List<int>>(
           url,
           options: Options(
             responseType: ResponseType.bytes,
             followRedirects: true,
-            receiveTimeout: timeout ?? const Duration(seconds: 60),
+            receiveTimeout: timeout ?? const Duration(seconds: 30),
           ),
         );
         final bytes = resp.data ?? const <int>[];
-        if (bytes.isNotEmpty) return bytes;
-        lastError = StateError('空响应');
+        if (bytes.isNotEmpty) {
+          AppLogger.i('plugins', 'wasm ${release.file} <- $host');
+          return bytes;
+        }
+        errors.add('$host: 空响应');
       } catch (e) {
-        lastError = e;
+        errors.add('$host: $e');
       }
     }
-    throw PluginUpdateException('所有镜像均失败: $lastError');
+    AppLogger.w(
+      'plugins',
+      'wasm ${release.file} failed: ${errors.join(' | ')}',
+    );
+    throw PluginUpdateException(
+      '下载 ${release.file} 失败（${errors.length} 个来源均不可用）',
+    );
   }
 
   /// 版本比较（宽松语义版本）：`v1.2.3` 与 `1.2.3` 等价；

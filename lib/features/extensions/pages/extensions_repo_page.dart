@@ -149,6 +149,8 @@ class _ExtensionsRepoPageState extends ConsumerState<ExtensionsRepoPage> {
           Expanded(
             child: AsyncView<List<PluginRelease>>(
               value: manifest,
+              // 清单加载失败（镜像全不可达/离线）可就地重试，不用退出重进。
+              onRetry: () => ref.invalidate(repoManifestProvider),
               builder: (context, releases) {
                 final query = _query.value.trim().toLowerCase();
                 final visible = query.isEmpty
