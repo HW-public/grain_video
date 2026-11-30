@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_i18n/flutter_i18n.dart';
 
+import '../services/app_logger.dart';
 import '../theme/tokens.dart';
 import 'app_release.dart';
 import 'app_updater.dart';
@@ -198,14 +199,17 @@ class _AppUpdateDialogState extends State<AppUpdateDialog> {
 
   Future<void> _downloadAndInstall() async {
     try {
+      AppLogger.i('update', 'tap install ${widget.release.tagName}');
       final apk = await AppUpdater.downloadApk(
         widget.release,
         onProgress: (p) => setState(() => _progress = p),
       );
       if (!mounted) return;
       Navigator.of(context).pop();
-      await AppUpdater.installApk(apk);
+      final result = await AppUpdater.installApk(apk);
+      AppLogger.i('update', 'installer ${result.type.name}: ${result.message}');
     } on Object catch (e) {
+      AppLogger.e('update', 'download/install failed', e);
       if (mounted) {
         setState(() => _progress = null);
         ScaffoldMessenger.of(

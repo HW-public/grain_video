@@ -18,12 +18,21 @@ Future<void> checkAppUpdate(BuildContext context, {bool silent = false}) async {
   }
 
   try {
+    AppLogger.i('update', 'check update (${silent ? 'silent' : 'manual'})');
     final release = await AppUpdater.fetchLatestRelease();
     // null = 仓库尚无发布，视同已最新。
     if (release == null || !await AppUpdater.isUpdateAvailable(release)) {
+      AppLogger.i(
+        'update',
+        'no update (release=${release?.tagName ?? 'null'})',
+      );
       if (!silent) feedback('me.aboutUpToDate');
       return;
     }
+    AppLogger.i(
+      'update',
+      'update available tag=${release.tagName} force=${release.force}',
+    );
     if (context.mounted) await AppUpdateDialog.show(context, release);
   } on Object catch (e) {
     // L2：静默检查失败仅留痕；手动检查才给用户反馈。

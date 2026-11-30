@@ -5,6 +5,7 @@ import 'package:open_filex/open_filex.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:path_provider/path_provider.dart';
 
+import '../services/app_logger.dart';
 import 'app_release.dart';
 
 /// App 自升级：远端检查（GitHub Releases，镜像链兜底）→ 下载 APK → 系统安装器。
@@ -14,11 +15,13 @@ abstract final class AppUpdater {
   static const _repoApi =
       'https://api.github.com/repos/HW-public/grain_video/releases/latest';
 
-  /// GitHub 加速镜像前缀（本机/弱网环境直连 github.com 不可达），逐个尝试。
+  /// 官方 API 优先（数据最新、语义可靠），失败再走加速镜像。
+  /// 镜像站对 api.github.com 的路由常直接回 404 —— 不能当作「无发布」，
+  /// 否则线上已有新版也会被误判为已最新（真机实测踩过）。
   static const _mirrorPrefixes = [
+    '',
     'https://ghfast.top/',
     'https://mirror.ghproxy.com/',
-    '',
   ];
 
   static final _dio = Dio(
@@ -45,25 +48,46 @@ abstract final class AppUpdater {
   static Future<AppRelease?> fetchLatestRelease() async {
     Object? lastError;
     for (final prefix in _mirrorPrefixes) {
+      final host = prefix.isEmpty ? 'api.github.com' : Uri.parse(prefix).host;
       try {
         final res = await _dio.get<Map<String, dynamic>>(prefix + _repoApi);
         final release = AppRelease.fromGitHubJson(res.data!);
-        if (release != null) return release;
-        lastError = StateError('release 无 APK 资产');
+        if (release != null) {
+          AppLogger.i('update', 'latest <- $host tag=${release.tagName}');
+          return release;
+        }
+        // 有响应但挑不出 APK 资产：可能是镜像缓存了残缺数据，继续下一源。
+        lastError = StateError('$host: release 无 APK 资产');
+        AppLogger.w('update', 'latest <- $host 无 APK 资产');
       } on DioException catch (e) {
-        if (e.response?.statusCode == 404) return null; // 尚无发布
+        final status = e.response?.statusCode;
+        // 只有官方源 404 才代表仓库尚无发布；镜像 404 是路由不支持。
+        if (status == 404 && prefix.isEmpty) {
+          AppLogger.i('update', 'no release yet (404)');
+          return null;
+        }
         lastError = e;
+        AppLogger.w(
+          'update',
+          'check via $host failed (${status ?? e.type.name})',
+        );
       } on Object catch (e) {
         lastError = e;
+        AppLogger.w('update', 'check via $host failed', e);
       }
     }
     throw StateError('检查更新失败: $lastError');
   }
 
-  /// 判断 release 是否为可升级的新版本。
+  /// 判断 release 是否为可升级的新版本（结果入日志便于真机排查）。
   static Future<bool> isUpdateAvailable(AppRelease release) async {
     final current = await currentVersion();
-    return isNewerVersion(current: current, latest: release.version);
+    final newer = isNewerVersion(current: current, latest: release.version);
+    AppLogger.i(
+      'update',
+      'current=$current latest=${release.version} newer=$newer',
+    );
+    return newer;
   }
 
   static Future<Directory> _apkDir() async {
@@ -72,6 +96,14 @@ abstract final class AppUpdater {
     await dir.create(recursive: true);
     return dir;
   }
+
+  /// APK 下载源顺序：加速镜像优先（GitHub 直连在国内常超时/龟速），
+  /// 官方地址兜底。
+  static const _downloadPrefixes = [
+    'https://ghfast.top/',
+    'https://mirror.ghproxy.com/',
+    '',
+  ];
 
   /// 下载 APK（镜像链同上），[onProgress] 回调 0~1。
   static Future<File> downloadApk(
@@ -83,8 +115,10 @@ abstract final class AppUpdater {
       '${dir.path}${Platform.pathSeparator}grain_video_${release.version}.apk',
     );
     Object? lastError;
-    for (final prefix in _mirrorPrefixes) {
+    for (final prefix in _downloadPrefixes) {
+      final host = prefix.isEmpty ? 'github.com' : Uri.parse(prefix).host;
       try {
+        AppLogger.i('update', 'apk download via $host');
         await _dio.download(
           prefix + release.apkUrl,
           file.path,
@@ -92,12 +126,17 @@ abstract final class AppUpdater {
             if (total > 0) onProgress?.call(received / total);
           },
         );
-        if (await file.exists() && await file.length() > 0) return file;
-        lastError = StateError('下载文件为空');
+        if (await file.exists() && await file.length() > 0) {
+          AppLogger.i('update', 'apk <- $host ${await file.length()}B');
+          return file;
+        }
+        lastError = StateError('$host: 下载文件为空');
       } on Object catch (e) {
         lastError = e;
+        AppLogger.w('update', 'apk download via $host failed', e);
       }
     }
+    AppLogger.e('update', 'apk download failed', lastError);
     throw StateError('下载失败: $lastError');
   }
 
