@@ -1,4 +1,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Flutter 模板只在 debug/profile 清单里声明 INTERNET，release 必须在
+         main 清单显式声明，否则线上包完全无网络（v1.0.0/v1.0.1 实炸）。 -->
+    <uses-permission android:name="android.permission.INTERNET"/>
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
     <!-- App 自升级：允许调起系统安装器 -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
