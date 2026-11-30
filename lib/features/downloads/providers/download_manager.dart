@@ -41,8 +41,11 @@ class DownloadManager extends Notifier<List<Download>> {
           d.episodeUrl == episodeUrl &&
           d.status != 'failed',
     );
+    // 「我的」入口卡数量：读当前记录数（配合 version 触发重建）。
+    DownloadGateway.count = () => state.length;
     Future<void>.microtask(() async {
       state = await _repo.list();
+      DownloadGateway.version.value++; // 首载完成：入口卡等监听方重建
     });
     return const [];
   }

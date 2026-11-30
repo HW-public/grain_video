@@ -25,10 +25,18 @@ abstract final class AppUpdater {
     BaseOptions(connectTimeout: const Duration(seconds: 8)),
   );
 
-  /// 当前应用版本（x.y.z）。
+  /// 已读取的版本号（x.y.z）；未预载时为空串。
+  /// 版本唯一来源 = pubspec，禁止在页面里写死常量。
+  static String get cachedVersion => _cachedVersion;
+  static String _cachedVersion = '';
+
+  /// 当前应用版本（x.y.z）。首次读取后缓存，重复调用零开销；
+  /// main 预载阶段会提前调用，页面构建时可直接读 [cachedVersion]。
   static Future<String> currentVersion() async {
+    if (_cachedVersion.isNotEmpty) return _cachedVersion;
     final info = await PackageInfo.fromPlatform();
-    return info.version;
+    _cachedVersion = info.version;
+    return _cachedVersion;
   }
 
   /// 拉取最新 release（镜像链首个成功者）。

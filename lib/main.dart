@@ -12,8 +12,10 @@ import 'core/services/app_logger.dart';
 import 'core/services/notification_service.dart';
 import 'core/services/proxy_service.dart';
 import 'core/settings/app_settings.dart';
+import 'core/update/app_updater.dart';
 import 'core/widgets/splash_page.dart';
 import 'extension/plugin_manager.dart';
+import 'features/downloads/providers/download_manager.dart';
 import 'features/home/providers/home_providers.dart';
 import 'features/player/providers/player_providers.dart';
 
@@ -34,6 +36,8 @@ Future<void> main() async {
   // （demuxer 属性只在建流时生效），提前创建消除与起播的竞态。
   final container = ProviderContainer();
   container.read(playerProvider); // 同步触发创建 + 后台调优
+  // 下载管理器提前建立：注册跨 feature 网关，「我的」入口卡可直接显示下载数。
+  container.read(downloadManagerProvider);
   // 启动页真进度通道：预加载各阶段汇报，加载条按真实进度推进。
   final splashProgress = ValueNotifier<double>(0.1);
   runApp(
@@ -79,6 +83,8 @@ Future<void> main() async {
     ),
     quiet(container.read(recentWatchProvider.future)),
     quiet(container.read(followsProvider.future)),
+    // 版本号预热：启动页/我的/关于三处共用，页面构建时零等待。
+    quiet(AppUpdater.currentVersion()),
   ]);
   await Future.any([preload, Future<void>.delayed(const Duration(seconds: 3))]);
   // 补满 100% 并留一拍让满格可见，再切主应用。

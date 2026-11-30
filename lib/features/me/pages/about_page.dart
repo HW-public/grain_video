@@ -20,8 +20,6 @@ import '../../../core/widgets/sprout_logo.dart';
 class AboutPage extends StatelessWidget {
   const AboutPage({super.key});
 
-  static const _appVersion = 'v1.0.0';
-
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
@@ -136,16 +134,19 @@ class AboutPage extends StatelessWidget {
           ),
         ),
         const SizedBox(height: AppTokens.space1),
-        // 真实版本经 package_info 异步补读（AppUpdater.currentVersion）。
+        // 版本号唯一来源 = pubspec（package_info，main 预载已预热缓存）。
         FutureBuilder<String>(
           future: AppUpdater.currentVersion(),
-          builder: (context, snapshot) => Text(
-            snapshot.data == null ? _appVersion : 'v${snapshot.data}',
-            style: TextStyle(
-              fontSize: 12,
-              color: cs.onSurface.withValues(alpha: 0.45),
-            ),
-          ),
+          builder: (context, snapshot) {
+            final version = snapshot.data ?? AppUpdater.cachedVersion;
+            return Text(
+              version.isEmpty ? '' : 'v$version',
+              style: TextStyle(
+                fontSize: 12,
+                color: cs.onSurface.withValues(alpha: 0.45),
+              ),
+            );
+          },
         ),
       ],
     );

@@ -19,8 +19,6 @@ class SplashPage extends ConsumerStatefulWidget {
 }
 
 class _SplashPageState extends ConsumerState<SplashPage> {
-  static const _appVersion = 'v1.0.0';
-
   /// 色板名 → 品牌图标资产（与 32:316 品牌图标分区同源）。
   static const _brandIcons = {
     '薄荷绿': 'assets/brand/mint.png',
@@ -106,16 +104,19 @@ class _SplashPageState extends ConsumerState<SplashPage> {
                   padding: const EdgeInsets.only(bottom: 40),
                   child: FutureBuilder<String>(
                     future: AppUpdater.currentVersion(),
-                    builder: (context, snapshot) => Text(
-                      '禾禾影视 ${snapshot.data == null ? _appVersion : 'v${snapshot.data}'}',
-                      textAlign: TextAlign.center,
-                      style: TextStyle(
-                        fontSize: 12,
-                        color: Theme.of(
-                          context,
-                        ).colorScheme.onSurface.withValues(alpha: 0.45),
-                      ),
-                    ),
+                    builder: (context, snapshot) {
+                      final version = snapshot.data ?? AppUpdater.cachedVersion;
+                      return Text(
+                        '禾禾影视${version.isEmpty ? '' : ' v$version'}',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: Theme.of(
+                            context,
+                          ).colorScheme.onSurface.withValues(alpha: 0.45),
+                        ),
+                      );
+                    },
                   ),
                 ),
               ),

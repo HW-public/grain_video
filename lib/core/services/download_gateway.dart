@@ -13,6 +13,9 @@ abstract final class DownloadGateway {
   /// 同步查询该集是否已在下载队列/已完成（隐藏重复入队入口）。
   static bool Function(String package, String episodeUrl)? isEnqueued;
 
+  /// 当前下载记录总数（「我的」入口卡展示；配合 [version] 重建）。
+  static int Function()? count;
+
   /// 下载状态版本号：任何状态变化 +1，调用方据此重建查询。
   static final ValueNotifier<int> version = ValueNotifier(0);
 }

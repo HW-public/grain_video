@@ -4,8 +4,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../core/routes.dart';
+import '../../../core/services/download_gateway.dart';
 import '../../../core/settings/app_settings.dart';
 import '../../../core/theme/tokens.dart';
+import '../../../core/update/app_updater.dart';
 import '../../../core/cache/app_image_cache.dart';
 import '../../../extension/plugin_manager.dart';
 import '../providers/me_providers.dart';
@@ -20,10 +22,10 @@ import '../routes.dart' show MeRoutes;
 class MePage extends ConsumerWidget {
   const MePage({super.key});
 
-  static const _appVersion = 'v1.0.0';
-
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    // 版本号唯一来源 = pubspec（main 预载已预热，构建时零等待）。
+    final version = AppUpdater.cachedVersion;
     return Scaffold(
       backgroundColor: Theme.of(context).scaffoldBackgroundColor,
       body: SafeArea(
@@ -35,12 +37,12 @@ class MePage extends ConsumerWidget {
             AppTokens.space4,
             AppTokens.space4,
           ),
-          children: const [
-            _Header(),
-            SizedBox(height: AppTokens.space4),
-            _EntryCards(),
-            SizedBox(height: AppTokens.space4),
-            _SettingsCard(appVersion: MePage._appVersion),
+          children: [
+            const _Header(),
+            const SizedBox(height: AppTokens.space4),
+            const _EntryCards(),
+            const SizedBox(height: AppTokens.space4),
+            _SettingsCard(appVersion: version.isEmpty ? '' : 'v$version'),
           ],
         ),
       ),
@@ -126,22 +128,29 @@ class _EntryCards extends ConsumerWidget {
     final counts = [
       ref.watch(favoritesListProvider).value?.length ?? 0,
       ref.watch(watchHistoryListProvider).value?.length ?? 0,
-      // 下载功能未做，数量恒 0。
-      0,
     ];
+    Widget card(int index, int count) => _EntryCard(
+      icon: _icons[index],
+      name: FlutterI18n.translate(context, _nameKeys[index]),
+      count: count,
+      onTap: () => context.push(_routes[index]),
+    );
     return Row(
       children: [
-        for (var i = 0; i < _icons.length; i++) ...[
+        for (var i = 0; i < 2; i++) ...[
           if (i > 0) const SizedBox(width: 11),
-          Expanded(
-            child: _EntryCard(
-              icon: _icons[i],
-              name: FlutterI18n.translate(context, _nameKeys[i]),
-              count: counts[i],
-              onTap: () => context.push(_routes[i]),
-            ),
-          ),
+          Expanded(child: card(i, counts[i])),
         ],
+        const SizedBox(width: 11),
+        Expanded(
+          // 下载数经跨 feature 网关读取（分层禁止 me 直引 downloads），
+          // 任何下载状态变化 version +1 触发重建。
+          child: ValueListenableBuilder<int>(
+            valueListenable: DownloadGateway.version,
+            builder: (context, _, _) =>
+                card(2, DownloadGateway.count?.call() ?? 0),
+          ),
+        ),
       ],
     );
   }
