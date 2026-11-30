@@ -23,7 +23,21 @@ if (-not (Test-Path (Join-Path $src 'x86_64\libwasm_run_dart.so'))) {
 }
 
 if (Test-Path $out) { Remove-Item $out }
-Compress-Archive -Path $src -DestinationPath $out -CompressionLevel Optimal
+# PS 5.1 的 Compress-Archive 用反斜杠做路径分隔符，Linux unzip 会报错；
+# 改用 ZipArchive 手工建条目，条目名统一正斜杠（zip 规范）。
+Add-Type -AssemblyName System.IO.Compression.FileSystem
+$srcItem = Get-Item $src
+$zip = [System.IO.Compression.ZipFile]::Open($out, 'Create')
+try {
+  Get-ChildItem -Recurse -File $src | ForEach-Object {
+    $rel = $_.FullName.Substring($srcItem.Parent.FullName.Length + 1).Replace('\', '/')
+    [System.IO.Compression.ZipFileExtensions]::CreateEntryFromFile(
+      $zip, $_.FullName, $rel,
+      [System.IO.Compression.CompressionLevel]::Optimal) | Out-Null
+  }
+} finally {
+  $zip.Dispose()
+}
 $hash = Get-FileHash $out -Algorithm SHA256
 Write-Host "打包完成: $out ($([math]::Round((Get-Item $out).Length/1MB,1)) MB)"
 Write-Host "SHA256: $($hash.Hash)"
