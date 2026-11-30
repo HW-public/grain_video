@@ -71,8 +71,13 @@ jobs:
       # 升级器按设备 ABI 挑资产（AppRelease.pickApkAsset）。
       - run: flutter build apk --release --split-per-abi
 
+      # universal 兜底包：不知道选哪个 ABI 的用户无脑下这个（全兼容，体积大）。
+      - run: flutter build apk --release
+
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          files: build/app/outputs/flutter-apk/app-*-release.apk
+          files: |
+            build/app/outputs/flutter-apk/app-*-release.apk
+            build/app/outputs/flutter-apk/app-release.apk
           generate_release_notes: true
