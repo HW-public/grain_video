@@ -19,7 +19,8 @@ Future<void> checkAppUpdate(BuildContext context, {bool silent = false}) async {
 
   try {
     final release = await AppUpdater.fetchLatestRelease();
-    if (!await AppUpdater.isUpdateAvailable(release)) {
+    // null = 仓库尚无发布，视同已最新。
+    if (release == null || !await AppUpdater.isUpdateAvailable(release)) {
       if (!silent) feedback('me.aboutUpToDate');
       return;
     }

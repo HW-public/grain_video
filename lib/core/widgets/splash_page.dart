@@ -2,22 +2,23 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/settings/app_settings.dart';
+import '../../core/theme/tokens.dart';
 import '../../core/update/app_updater.dart';
 
 /// 启动页（Figma 82:136）：薄荷渐变底 + 品牌图标 + 名称标语 +
 /// 底部加载条与版本号。初始化完成后由 main 切换到 HeHeApp。
 /// 图标/强调色跟随当前主题色板（三主题各一套品牌图标资产）。
 class SplashPage extends ConsumerStatefulWidget {
-  const SplashPage({super.key});
+  const SplashPage({super.key, this.progress});
+
+  /// 真实预加载进度（0~1，main 分阶段汇报）；null 走循环假进度兜底。
+  final ValueNotifier<double>? progress;
 
   @override
   ConsumerState<SplashPage> createState() => _SplashPageState();
 }
 
-class _SplashPageState extends ConsumerState<SplashPage>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _progress;
-
+class _SplashPageState extends ConsumerState<SplashPage> {
   static const _appVersion = 'v1.0.0';
 
   /// 色板名 → 品牌图标资产（与 32:316 品牌图标分区同源）。
@@ -26,22 +27,6 @@ class _SplashPageState extends ConsumerState<SplashPage>
     '粉橘': 'assets/brand/sakura.png',
     '珊瑚橙': 'assets/brand/coral.png',
   };
-
-  @override
-  void initState() {
-    super.initState();
-    // 加载条：0 → 90% 循环推进的确定性动画（剩余 10% 留给真实初始化接管）。
-    _progress = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 1600),
-    )..repeat();
-  }
-
-  @override
-  void dispose() {
-    _progress.dispose();
-    super.dispose();
-  }
 
   @override
   Widget build(BuildContext context) {
@@ -109,28 +94,9 @@ class _SplashPageState extends ConsumerState<SplashPage>
                 alignment: Alignment.bottomCenter,
                 child: Padding(
                   padding: const EdgeInsets.only(bottom: 72),
-                  child: AnimatedBuilder(
-                    animation: _progress,
-                    builder: (context, _) {
-                      return Container(
-                        width: 120,
-                        height: 4,
-                        decoration: BoxDecoration(
-                          color: palette.primaryContainer,
-                          borderRadius: BorderRadius.circular(2),
-                        ),
-                        child: FractionallySizedBox(
-                          alignment: Alignment.centerLeft,
-                          widthFactor: 0.15 + _progress.value * 0.7,
-                          child: Container(
-                            decoration: BoxDecoration(
-                              color: palette.primary,
-                              borderRadius: BorderRadius.circular(2),
-                            ),
-                          ),
-                        ),
-                      );
-                    },
+                  child: _SplashBar(
+                    palette: palette,
+                    progress: widget.progress,
                   ),
                 ),
               ),
@@ -154,6 +120,100 @@ class _SplashPageState extends ConsumerState<SplashPage>
                 ),
               ),
             ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// 启动页加载条：有真进度时平滑追赶（300ms 补间），
+/// 无真进度（兜底/测试）退回 0→90% 循环动画。
+class _SplashBar extends StatelessWidget {
+  const _SplashBar({required this.palette, required this.progress});
+
+  final AppPalette palette;
+  final ValueNotifier<double>? progress;
+
+  @override
+  Widget build(BuildContext context) {
+    final notifier = progress;
+    final Widget fill;
+    if (notifier != null) {
+      fill = ValueListenableBuilder<double>(
+        valueListenable: notifier,
+        builder: (context, value, _) => TweenAnimationBuilder<double>(
+          tween: Tween(end: value.clamp(0.0, 1.0)),
+          duration: const Duration(milliseconds: 300),
+          builder: (context, v, _) => _track(v),
+        ),
+      );
+    } else {
+      fill = _LoopFill(palette: palette);
+    }
+    return SizedBox(width: 120, height: 4, child: fill);
+  }
+
+  Widget _track(double fraction) {
+    return Container(
+      decoration: BoxDecoration(
+        color: palette.primaryContainer,
+        borderRadius: BorderRadius.circular(2),
+      ),
+      child: FractionallySizedBox(
+        alignment: Alignment.centerLeft,
+        widthFactor: fraction,
+        child: Container(
+          decoration: BoxDecoration(
+            color: palette.primary,
+            borderRadius: BorderRadius.circular(2),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// 兜底循环填充（无真进度源时）：0.15→0.85 往返。
+class _LoopFill extends StatefulWidget {
+  const _LoopFill({required this.palette});
+
+  final AppPalette palette;
+
+  @override
+  State<_LoopFill> createState() => _LoopFillState();
+}
+
+class _LoopFillState extends State<_LoopFill>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 1600),
+  )..repeat();
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedBuilder(
+      animation: _controller,
+      builder: (context, _) => Container(
+        decoration: BoxDecoration(
+          color: widget.palette.primaryContainer,
+          borderRadius: BorderRadius.circular(2),
+        ),
+        child: FractionallySizedBox(
+          alignment: Alignment.centerLeft,
+          widthFactor: 0.15 + _controller.value * 0.7,
+          child: Container(
+            decoration: BoxDecoration(
+              color: widget.palette.primary,
+              borderRadius: BorderRadius.circular(2),
+            ),
           ),
         ),
       ),

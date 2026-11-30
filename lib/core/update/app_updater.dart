@@ -32,7 +32,9 @@ abstract final class AppUpdater {
   }
 
   /// 拉取最新 release（镜像链首个成功者）。
-  static Future<AppRelease> fetchLatestRelease() async {
+  /// 拉最新 release（镜像链）；仓库尚无发布（404）返回 null——
+  /// 那不是失败，是「无更新」。
+  static Future<AppRelease?> fetchLatestRelease() async {
     Object? lastError;
     for (final prefix in _mirrorPrefixes) {
       try {
@@ -40,6 +42,9 @@ abstract final class AppUpdater {
         final release = AppRelease.fromGitHubJson(res.data!);
         if (release != null) return release;
         lastError = StateError('release 无 APK 资产');
+      } on DioException catch (e) {
+        if (e.response?.statusCode == 404) return null; // 尚无发布
+        lastError = e;
       } on Object catch (e) {
         lastError = e;
       }

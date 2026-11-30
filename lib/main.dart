@@ -31,8 +31,13 @@ Future<void> main() async {
   // （demuxer 属性只在建流时生效），提前创建消除与起播的竞态。
   final container = ProviderContainer();
   container.read(playerProvider); // 同步触发创建 + 后台调优
+  // 启动页真进度通道：预加载各阶段汇报，加载条按真实进度推进。
+  final splashProgress = ValueNotifier<double>(0.1);
   runApp(
-    UncontrolledProviderScope(container: container, child: const SplashPage()),
+    UncontrolledProviderScope(
+      container: container,
+      child: SplashPage(progress: splashProgress),
+    ),
   );
 
   final isDesktop =
@@ -46,6 +51,7 @@ Future<void> main() async {
   }
 
   await AppSettings.load();
+  splashProgress.value = 0.15;
   ProxyService.update(
     AppSettings.proxyEnabled ? AppSettings.proxyMode : 'direct',
     AppSettings.proxyHost,
@@ -62,12 +68,19 @@ Future<void> main() async {
       container
           .read(pluginManagerProvider.notifier)
           .load()
-          .then((_) => container.read(mergedLatestProvider.future)),
+          .then((_) {
+            splashProgress.value = 0.5; // 插件装载完成
+            return container.read(mergedLatestProvider.future);
+          })
+          .then((_) => splashProgress.value = 0.85), // 首屏数据到手
     ),
     quiet(container.read(recentWatchProvider.future)),
     quiet(container.read(followsProvider.future)),
   ]);
   await Future.any([preload, Future<void>.delayed(const Duration(seconds: 3))]);
+  // 补满 100% 并留一拍让满格可见，再切主应用。
+  splashProgress.value = 1.0;
+  await Future<void>.delayed(const Duration(milliseconds: 150));
 
   if (isDesktop) {
     // 窗口参数后台补齐，不阻塞启动页露出。
