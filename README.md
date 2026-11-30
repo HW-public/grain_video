@@ -1,6 +1,23 @@
 # 禾禾影视（grain_video）
 
-**全新独立**的 Flutter 多端视频应用（追番/影视聚合），包名 `top.wprop.grain_video`。
+Flutter 多端视频应用（追番/影视聚合），包名 `top.wprop.grain_video`。
+Android / Windows 双端可用，内容全部来自 WASM 扩展插件。
+
+## 功能
+
+- **首页聚合**：继续观看轮播（含追更「有更新」提醒，进首页自动刷新）、
+  跨源「最近更新」合并流
+- **搜索**：跨插件聚合搜索、源主页（单源最新 + 分页）、搜索历史
+- **详情**：条目信息、选集、收藏/追番
+- **播放器**：media_kit 单例、双击/长按/滑动全套手势（首启引导浮层）、
+  锁屏、画面比例三态、下一集预载、断点续播、横屏沉浸控制
+- **下载管理**：HLS（含 AES-128 加密源）/ 直链双引擎、断点续传、
+  暂停/续下、半成品试播、完成系统通知（Android）
+- **扩展**：管理页（更新/左滑删）+ 仓库页（Ed25519 验签安装），
+  插件为 `.wasm` 二进制，任意语言可写
+- **我的**：历史/收藏/追番/下载四入口，外观（三色系 × 亮暗 × 字号）、
+  网络代理（HTTP/SOCKS5 全局生效）、缓存清理、运行日志（错误级落盘 +
+  导出）、问题反馈、应用内自升级（按设备 ABI 自动选包）
 
 ## 插件体系（核心架构，唯一线路）
 
@@ -8,50 +25,70 @@
 
 - **任意语言可写插件**——只要能编译到 WebAssembly（Rust / Go / TinyGo /
   AssemblyScript / C / C# / Zig……），无单一语言绑定
-- 插件 = `.wasm` 二进制 + 内嵌元数据（custom section），装载即读元数据，
-  零执行
-- 宿主经 `wasm_run`（wasmtime FFI，Android/Windows/macOS/Linux/Web 全平台）
-  装载插件；插件仅能调用宿主显式暴露的能力（http / xpath / crypto / log），
-  线性内存隔离 + 燃料（指令数）上限，沙箱为 VM 级硬保证
-- 当前处于技术验证期（spike），宿主与 PDK 验证通过后落地 `lib/extension/`
+- 插件 = `.wasm` 二进制 + 内嵌元数据（custom section），装载即读元数据，零执行
+- 宿主经 [grain_engine](https://github.com/HW-public/grain_engine)
+  （wasm_run / wasmtime FFI）装载；插件仅能调用宿主显式暴露的能力
+  （http / xpath / crypto / log），线性内存隔离 + 燃料（指令数）上限，
+  沙箱为 VM 级硬保证
+- 插件分发：[grain_plugins](https://github.com/HW-public/grain_plugins)
+  仓库签名清单（Ed25519），宿主验签后安装
+- Android 端 wasm 原生库构建见 [android/README.md](android/README.md)
 
-Phase 路线见 `docs/architecture.md`。
+## 技术栈与架构
 
-## 环境
+Flutter 3.32 / Dart ^3.8 · riverpod 3 · drift（SQLite）· media_kit ·
+dio · flutter_i18n · go_router
 
-- Flutter 3.32 / Dart ^3.8.0
-- Gradle 镜像：全局 `init.d/mirrors.gradle` 已配，新项目零改动
-
-## 跑法
-
-```bash
-# Windows 桌面
-flutter run -d windows
-
-# Android 模拟器/真机
-flutter run -d <device-id>
+```
+lib/
+├── main.dart                 # 入口：启动页真进度预载 → HeHeApp
+├── app.dart / app_shell.dart # MaterialApp.router + 壳（底导/升级检查）
+├── core/                     # 无业务依赖的基础层
+│   ├── exceptions/           # sealed 异常体系 + 用户文案分层
+│   ├── services/             # 日志（错误级落盘）/代理/下载网关/通知
+│   ├── settings/             # AppSettings + SettingNotifier 基类
+│   ├── theme/                # 设计 token + 亮暗 ThemeData
+│   └── widgets/              # 共享组件（卡片/骨架屏/对话框/底导…）
+├── data/db/                  # drift 数据库（schema v4）+ 仓库层
+├── extension/                # 插件管理器（grain_engine 应用侧封装）
+└── features/<x>/             # home/search/detail/player/downloads/extensions/me
+assets/l10n/                  # flutter_i18n JSON 词条（中/英）
 ```
 
-桌面端启动时窗口自动初始化：标题「禾禾影视」，最小尺寸 1080x720，居中。
-Android 不初始化窗口管理。
+分层由 `tool/check_imports.dart` 强制：core ← data/extension ← features，
+features 之间禁止互引（跨模块经 core 网关）。
+
+**工程约定**：异常三层处理（L1 用户界面 / L2 日志留痕 / L3 注释忽略）；
+错误经 `AppException.wrap` 类型化后分派用户文案；drift 迁移配历史
+DDL 快照测试；宿主日志内存环 + 错误级落盘，「我的 → 运行日志」可查可导。
+
+## 开发
+
+```bash
+# 运行
+flutter run -d windows          # Windows 桌面（窗口自动 1080x720 居中）
+flutter run -d <device-id>      # Android 模拟器/真机
+
+# 门禁（提交前全跑）
+dart format lib test
+flutter analyze
+dart tool/check_imports.dart
+flutter test
+```
+
+本机 flutter 命令前缀 `FLUTTER_GIT_SKIP_FETCH=1`；
+Gradle 镜像：全局 `init.d/mirrors.gradle` 已配。
+
+## 发布
+
+打 `v*` tag 推送即触发 release 工作流：构建签名 APK
+（arm64-v8a / armeabi-v7a / x86_64 三个 ABI 分包 + 通用包）并创建
+GitHub Release；wasm 原生库从 grain_engine 仓的 `wasm-run-*` Release 拉取。
+应用内升级按设备 ABI 自动选包；Release body 首行加 `[force]` 为强制更新。
+仓库 Secrets：`KEY_PROPERTIES` / `KEYSTORE_JKS`（均为 base64）。
 
 ## 签名
 
 - keystore 位置：`android/app/grain_video.jks`（**不入库**，已在 .gitignore）
 - 口令机制：`android/key.properties` 引用 keystore 路径与密码（**不入库**）
 - 密码问用户，勿写入任何文档或代码
-
-## 结构速览
-
-```
-lib/
-├── main.dart                # 入口：ProviderScope + runApp + 桌面窗口初始化
-├── app.dart                 # HeHeApp：MaterialApp.router + 主题 + i18n + 路由
-├── core/                    # 无业务依赖的基础层
-│   ├── theme/tokens.dart        # 设计 token 单一来源（色/圆角/间距/封面比例）
-│   ├── theme/app_theme.dart     # 亮/暗 ThemeData
-│   └── router/app_router.dart   # go_router 配置
-├── extension/               # Phase 2 WASM 插件体系（选型验证中）
-└── data/db/                 # Phase 3 drift 数据库骨架
-assets/l10n/               # flutter_i18n JSON 词条
-```
