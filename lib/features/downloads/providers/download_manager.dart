@@ -8,6 +8,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path_provider/path_provider.dart';
 
 import '../../../core/exceptions/app_exception.dart';
+import '../../../core/services/notification_service.dart';
 import '../../../core/services/app_logger.dart';
 import '../../../data/db/database.dart';
 import '../../../core/services/download_gateway.dart';
@@ -157,6 +158,8 @@ class DownloadManager extends Notifier<List<Download>> {
     );
     state = [row, ...state];
     DownloadGateway.version.value++;
+    // 首次入队请求通知权限（Android 13+；拒绝也只是没通知）。
+    unawaited(NotificationService.requestPermissionIfNeeded());
     AppLogger.i('download', '#${row.id} enqueued: ${row.streamUrl}');
     unawaited(_start(row));
   }
@@ -219,6 +222,7 @@ class DownloadManager extends Notifier<List<Download>> {
       if (!token.isCancelled) {
         await _repo.markDone(row.id, file.path);
         _patch(row.id, status: 'done', localPath: file.path);
+        unawaited(NotificationService.showDownloadDone(row.id, row.title));
         AppLogger.i('download', '#${row.id} done: ${file.lengthSync()} bytes');
       }
     } on DioException catch (e) {

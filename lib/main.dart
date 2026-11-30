@@ -9,6 +9,7 @@ import 'package:window_manager/window_manager.dart';
 
 import 'app.dart';
 import 'core/services/app_logger.dart';
+import 'core/services/notification_service.dart';
 import 'core/services/proxy_service.dart';
 import 'core/settings/app_settings.dart';
 import 'core/widgets/splash_page.dart';
@@ -23,6 +24,8 @@ Future<void> main() async {
   ProxyService.install();
   // 日志系统：回读历史错误日志（重启后可查）。
   unawaited(AppLogger.init());
+  // 下载完成通知（Android；初始化失败静默）。
+  unawaited(NotificationService.init());
 
   // 启动页先行（品牌露出），初始化完成后切换主应用；保底 900ms 防闪跳。
   final stopwatch = Stopwatch()..start();

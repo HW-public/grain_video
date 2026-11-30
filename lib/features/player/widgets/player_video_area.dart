@@ -69,7 +69,8 @@ class PlayerVideoArea extends ConsumerWidget {
             aspectRatio: 16 / 9,
             child: Video(
               controller: controller,
-              fit: BoxFit.contain,
+              // 画面比例三态（适应/铺满/拉伸），控制行可切。
+              fit: state.fit,
               controls: null,
             ),
           ),

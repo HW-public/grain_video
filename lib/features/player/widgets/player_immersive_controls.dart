@@ -50,6 +50,19 @@ class ImmersiveControls extends ConsumerWidget {
                   ),
                   Expanded(
                     child: _BarAction(
+                      icon: Icons.aspect_ratio,
+                      label: FlutterI18n.translate(context, switch (state.fit) {
+                        BoxFit.cover => 'player.fitCover',
+                        BoxFit.fill => 'player.fitFill',
+                        _ => 'player.fitContain',
+                      }),
+                      onTap: () => ref
+                          .read(playerControllerProvider.notifier)
+                          .cycleFit(),
+                    ),
+                  ),
+                  Expanded(
+                    child: _BarAction(
                       icon: Icons.lock_open,
                       label: FlutterI18n.translate(context, 'player.lock'),
                       onTap: () => ref

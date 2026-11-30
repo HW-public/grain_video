@@ -46,6 +46,7 @@ dependencies:
     path: ../grain_engine
   crypto: ^3.0.8
   cryptography: ^2.9.0
+  flutter_local_notifications: ^19.0.0 # 下载完成系统通知（Android）
   dio_smart_retry: ^7.0.1
 
 # wasm_run 0.1.0+2 经 flutter_rust_bridge → puppeteer 依赖 petitparser ^5/^6，

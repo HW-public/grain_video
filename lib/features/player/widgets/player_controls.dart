@@ -217,6 +217,20 @@ class PlayerCtrlRow extends ConsumerWidget {
               style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 12),
             ),
           ),
+        // 画面比例三态循环（适应/铺满/拉伸）。
+        TextButton(
+          style: textBtnStyle,
+          onPressed: () =>
+              ref.read(playerControllerProvider.notifier).cycleFit(),
+          child: Text(
+            FlutterI18n.translate(context, switch (state.fit) {
+              BoxFit.cover => 'player.fitCover',
+              BoxFit.fill => 'player.fitFill',
+              _ => 'player.fitContain',
+            }),
+            style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 12),
+          ),
+        ),
         IconButton(
           tooltip: 'fullscreen',
           iconSize: 24,

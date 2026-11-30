@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:flutter/painting.dart' show BoxFit;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
@@ -57,6 +58,9 @@ class PlayerViewState {
 
     /// 横屏锁屏（帧 21:21 控制条「锁屏」）：锁定后手势与控制层全部关闭。
     this.locked = false,
+
+    /// 画面比例：contain 适应 / cover 铺满裁边 / fill 拉伸。
+    this.fit = BoxFit.contain,
   });
 
   final PlayerArgs args;
@@ -73,6 +77,7 @@ class PlayerViewState {
   final bool started;
   final double rate;
   final bool locked;
+  final BoxFit fit;
 
   bool get hasError => error != null;
   bool get isReady => !loading && error == null && args.isValid;
@@ -88,6 +93,7 @@ class PlayerViewState {
     bool? started,
     double? rate,
     bool? locked,
+    BoxFit? fit,
   }) {
     return PlayerViewState(
       args: args ?? this.args,
@@ -100,6 +106,7 @@ class PlayerViewState {
       started: started ?? this.started,
       rate: rate ?? this.rate,
       locked: locked ?? this.locked,
+      fit: fit ?? this.fit,
     );
   }
 
@@ -412,6 +419,14 @@ class PlayerController extends Notifier<PlayerViewState> {
 
   /// 横屏锁屏切换（帧 21:21 控制条「锁屏」）。
   void toggleLock() => state = state.copyWith(locked: !state.locked);
+
+  /// 画面比例三态循环：适应 → 铺满（裁边）→ 拉伸 → 适应。
+  static const fitCycle = [BoxFit.contain, BoxFit.cover, BoxFit.fill];
+
+  void cycleFit() {
+    final i = (fitCycle.indexOf(state.fit) + 1) % fitCycle.length;
+    state = state.copyWith(fit: fitCycle[i]);
+  }
 
   /// 下一集（无下一集时为空操作）。
   Future<void> nextEpisode() async {

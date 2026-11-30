@@ -212,7 +212,10 @@
     "preloadNextDesc": "Resolve and buffer the next episode in advance",
     "gestureTitle": "Gestures",
     "hintSeekVolume": "Swipe horizontally to seek · left side vertically for brightness · right for volume",
-    "hintDismiss": "Tap anywhere to start"
+    "hintDismiss": "Tap anywhere to start",
+    "fitContain": "Fit",
+    "fitCover": "Crop",
+    "fitFill": "Stretch"
   },
   "update": {
     "newVersion": "New version available",
