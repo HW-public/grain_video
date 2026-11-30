@@ -30,6 +30,8 @@ class HomePage extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final plugins = ref.watch(pluginManagerProvider);
+    // 追更新鲜化：每会话一次后台静默刷新追番总集数（「有更新」徽标数据源）。
+    scheduleFollowsRefresh(ref);
 
     return Scaffold(
       // 页面底交给主题 scaffoldBackgroundColor（亮=pageBg / 暗=darkBg）。

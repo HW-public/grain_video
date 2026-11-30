@@ -193,6 +193,20 @@ class FollowsRepository {
 
   final AppDatabase _db;
 
+  /// 仅更新已知总集数（追更新鲜化用，不动观看进度）。
+  Future<void> updateTotalEpisode(
+    String sourcePackage,
+    String bangumiUrl,
+    int totalEpisode,
+  ) {
+    return (_db.update(_db.follows)..where(
+          (t) =>
+              t.sourcePackage.equals(sourcePackage) &
+              t.bangumiUrl.equals(bangumiUrl),
+        ))
+        .write(FollowsCompanion(totalEpisode: Value(totalEpisode)));
+  }
+
   /// 写入/更新追番进度。
   Future<void> setProgress({
     required String sourcePackage,

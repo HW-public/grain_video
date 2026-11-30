@@ -1,4 +1,9 @@
+import 'dart:async';
+
+import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../../core/services/app_logger.dart';
 
 import '../../../data/db/database.dart';
 import '../../../data/db/repositories.dart';
@@ -47,3 +52,51 @@ final mergedLatestProvider = FutureProvider<List<SourcedItem>>((ref) async {
   }
   return merged;
 });
+
+/// 追更新鲜化（每会话一次）：后台静默刷新追番条目的总集数。
+/// 「有更新」徽标依赖 follows.totalEpisode——此前只在播放时更新，
+/// 追了不看就是死的；进首页刷一轮让徽标变活。
+bool _followsRefreshScheduled = false;
+
+/// 由首页 build 调用：每会话调度一次（postFrame，不占首帧）。
+void scheduleFollowsRefresh(WidgetRef ref) {
+  if (_followsRefreshScheduled) return;
+  _followsRefreshScheduled = true;
+  WidgetsBinding.instance.addPostFrameCallback(
+    (_) => unawaited(_refreshFollowsSilently(ref)),
+  );
+}
+
+Future<void> _refreshFollowsSilently(WidgetRef ref) async {
+  try {
+    final follows = await ref.read(followsRepositoryProvider).list();
+    if (follows.isEmpty) return;
+    final entries = ref.read(pluginManagerProvider);
+    var changed = false;
+    // 串行刷新：同一插件实例的并发调用不做假设，且追番数量级小。
+    for (final f in follows) {
+      final entry = entries
+          .where((e) => e.info.package == f.sourcePackage)
+          .firstOrNull;
+      if (entry == null) continue; // 源已卸载：跳过
+      try {
+        final detail = await ref
+            .read(pluginManagerProvider.notifier)
+            .callDetail(entry, f.bangumiUrl);
+        final total = detail?.episodes.length ?? 0;
+        if (total > 0 && total != f.totalEpisode) {
+          await ref
+              .read(followsRepositoryProvider)
+              .updateTotalEpisode(f.sourcePackage, f.bangumiUrl, total);
+          changed = true;
+        }
+      } on Object catch (e) {
+        // L2：单条失败静默留痕，不影响其余条目。
+        AppLogger.w('home', 'refresh follow failed: ${f.title}', e);
+      }
+    }
+    if (changed) ref.invalidate(followsProvider);
+  } on Object catch (e) {
+    AppLogger.w('home', 'refresh follows failed', e);
+  }
+}
