@@ -26,18 +26,11 @@ class AppearancePage extends ConsumerWidget {
     ),
   ];
 
-  static const _radiusStyles = [
-    (value: 'standard', key: 'me.radiusStandard'),
-    (value: 'round', key: 'me.radiusRound'),
-    (value: 'sharp', key: 'me.radiusSharp'),
-  ];
-
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final palette = ref.watch(paletteProvider);
     final mode = ref.watch(themeModeProvider);
     final fontIndex = ref.watch(fontScaleProvider);
-    final radius = ref.watch(radiusStyleProvider);
     final cs = Theme.of(context).colorScheme;
 
     return Scaffold(
@@ -140,36 +133,6 @@ class AppearancePage extends ConsumerWidget {
                             .select(value.round()),
                       ),
                     ),
-                  ],
-                ),
-              ),
-              // 圆角：三 chips；持久化已接入，全局圆角受 const token 限制暂不变体。
-              Padding(
-                padding: const EdgeInsets.fromLTRB(
-                  AppTokens.space4,
-                  0,
-                  AppTokens.space4,
-                  AppTokens.space3,
-                ),
-                child: Row(
-                  children: [
-                    Text(
-                      FlutterI18n.translate(context, 'me.radius'),
-                      style: TextStyle(fontSize: 14, color: cs.onSurface),
-                    ),
-                    const Spacer(),
-                    for (final style in _radiusStyles)
-                      Padding(
-                        padding: const EdgeInsets.only(left: AppTokens.space2),
-                        child: _RadiusChip(
-                          label: FlutterI18n.translate(context, style.key),
-                          selected: radius == style.value,
-                          color: palette.primary,
-                          onTap: () => ref
-                              .read(radiusStyleProvider.notifier)
-                              .select(style.value),
-                        ),
-                      ),
                   ],
                 ),
               ),
@@ -281,50 +244,6 @@ class _ModeCard extends StatelessWidget {
                   ),
                 ),
             ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-/// 圆角风格 chip（未选灰底、选中主色浅底主色字）。
-class _RadiusChip extends StatelessWidget {
-  const _RadiusChip({
-    required this.label,
-    required this.selected,
-    required this.color,
-    required this.onTap,
-  });
-
-  final String label;
-  final bool selected;
-  final Color color;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    return InkWell(
-      borderRadius: BorderRadius.circular(AppTokens.radiusChip),
-      onTap: onTap,
-      child: Container(
-        padding: const EdgeInsets.symmetric(
-          horizontal: AppTokens.space3,
-          vertical: AppTokens.space1,
-        ),
-        decoration: BoxDecoration(
-          color: selected
-              ? color.withValues(alpha: 0.15)
-              : cs.onSurface.withValues(alpha: 0.05),
-          borderRadius: BorderRadius.circular(AppTokens.radiusChip),
-        ),
-        child: Text(
-          label,
-          style: TextStyle(
-            fontSize: 13,
-            fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
-            color: selected ? color : cs.onSurface.withValues(alpha: 0.65),
           ),
         ),
       ),

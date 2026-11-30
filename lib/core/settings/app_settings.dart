@@ -14,7 +14,6 @@ abstract final class AppSettings {
   static const _paletteKey = 'palette';
   static const _themeModeKey = 'theme_mode';
   static const _fontScaleKey = 'font_scale_index';
-  static const _radiusStyleKey = 'radius_style';
   static const _onboardingDoneKey = 'onboarding_done';
   static const _gestureHintShownKey = 'gesture_hint_shown';
   static const _proxyEnabledKey = 'proxy_enabled';
@@ -36,7 +35,6 @@ abstract final class AppSettings {
   static String paletteName = AppTokens.defaultPalette.name;
   static ThemeMode themeMode = ThemeMode.light;
   static int fontScaleIndex = 1;
-  static String radiusStyle = 'standard';
 
   /// 首启标记：false = 首次启动，需走引导页。
   static bool onboardingDone = false;
@@ -58,7 +56,6 @@ abstract final class AppSettings {
         _ => ThemeMode.light,
       };
       fontScaleIndex = prefs.getInt(_fontScaleKey) ?? fontScaleIndex;
-      radiusStyle = prefs.getString(_radiusStyleKey) ?? radiusStyle;
       onboardingDone = prefs.getBool(_onboardingDoneKey) ?? false;
       gestureHintShown = prefs.getBool(_gestureHintShownKey) ?? false;
       proxyEnabled = prefs.getBool(_proxyEnabledKey) ?? proxyEnabled;
@@ -107,11 +104,6 @@ abstract final class AppSettings {
     } on Object {
       // 持久化失败不阻塞。
     }
-  }
-
-  static Future<void> setRadiusStyle(String value) async {
-    radiusStyle = value;
-    await _saveString(_radiusStyleKey, value);
   }
 
   static Future<void> setOnboardingDone() async {
@@ -316,21 +308,4 @@ class FontScaleSetting extends SettingNotifier<int> {
 
   /// 兼容旧调用名（select == set）。
   Future<void> select(int value) => set(value);
-}
-
-/// 外观-圆角风格（standard/round/sharp；当前仅持久化，
-/// 全局圆角由 const token 承载，后续接入时读取）。
-final radiusStyleProvider = NotifierProvider<RadiusStyleSetting, String>(
-  RadiusStyleSetting.new,
-);
-
-class RadiusStyleSetting extends SettingNotifier<String> {
-  @override
-  String snapshot() => AppSettings.radiusStyle;
-
-  @override
-  Future<void> persist(String value) => AppSettings.setRadiusStyle(value);
-
-  /// 兼容旧调用名（select == set）。
-  Future<void> select(String value) => set(value);
 }
