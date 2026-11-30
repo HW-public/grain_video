@@ -66,21 +66,26 @@ class PluginManager extends Notifier<List<PluginEntry>> {
     }
     disposeAll();
 
-    final entries = <PluginEntry>[];
     final files = await d
         .list()
         .where((f) => f is File && f.path.endsWith('.wasm'))
         .cast<File>()
         .toList();
-    for (final f in files) {
-      try {
-        entries.add(await PluginEntry.load(f.path));
-      } on Object catch (e) {
-        // L2：坏插件跳过，不拖垮全部，留痕。
-        AppLogger.w('plugin', 'load failed: ${f.path}', e);
-      }
-    }
-    _sync(entries);
+    // 并发装载：插件多时启动不再线性变慢（每个插件独立 WASM 实例，
+    // 互不共享状态）；单插件失败跳过不影响其余（L2 留痕）。
+    final loaded = await Future.wait([
+      for (final f in files)
+        PluginEntry.load(f.path).then<PluginEntry?>((e) => e).catchError((
+          Object e,
+        ) {
+          AppLogger.w('plugin', 'load failed: ${f.path}', e);
+          return null;
+        }),
+    ]);
+    _sync([
+      for (final e in loaded)
+        if (e != null) e,
+    ]);
   }
 
   Future<Directory> _defaultDir() async {
