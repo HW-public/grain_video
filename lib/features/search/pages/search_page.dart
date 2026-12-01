@@ -420,17 +420,23 @@ class _ResultView extends ConsumerWidget {
                                     padding * 2 -
                                     columnGap) /
                                 2;
+                            final heroTag = hit.item.cover.isEmpty
+                                ? ''
+                                : 'sr:${hit.source.package}:${hit.item.cover}';
                             return BangumiCard(
                               coverUrl: hit.item.cover,
                               title: hit.item.title,
                               update: hit.item.update,
                               subtitle: hit.source.name,
                               width: cardWidth,
+                              heroTag: heroTag,
                               onTap: () => context.push(
                                 '${AppRoutes.player}'
                                 '?bangumi=${Uri.encodeComponent(hit.item.url)}'
                                 '&src=${Uri.encodeComponent(hit.source.package)}'
-                                '&title=${Uri.encodeComponent(hit.item.title)}',
+                                '&title=${Uri.encodeComponent(hit.item.title)}'
+                                '&cover=${Uri.encodeComponent(hit.item.cover)}'
+                                '&htag=${Uri.encodeComponent(heroTag)}',
                               ),
                             );
                           },

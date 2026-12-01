@@ -6,6 +6,7 @@ import 'package:go_router/go_router.dart';
 import '../../../core/routes.dart';
 import '../../../core/theme/tokens.dart';
 import '../../../core/widgets/adaptive_cover.dart';
+import '../../../core/widgets/hero_cover.dart';
 import '../../../core/widgets/async_view.dart';
 import '../../../data/db/database.dart';
 import '../utils/date_format.dart';
@@ -51,11 +52,16 @@ class FollowsPage extends ConsumerWidget {
   }
 
   void _openDetail(BuildContext context, Follow item) {
+    final heroTag = item.cover.isEmpty
+        ? ''
+        : 'fo:${item.sourcePackage}:${item.cover}';
     context.push(
       '${AppRoutes.player}'
       '?bangumi=${Uri.encodeComponent(item.bangumiUrl)}'
       '&src=${Uri.encodeComponent(item.sourcePackage)}'
-      '&title=${Uri.encodeComponent(item.title)}',
+      '&title=${Uri.encodeComponent(item.title)}'
+      '&cover=${Uri.encodeComponent(item.cover)}'
+      '&htag=${Uri.encodeComponent(heroTag)}',
     );
   }
 }
@@ -75,7 +81,12 @@ class _FollowItem extends StatelessWidget {
       onTap: onTap,
       child: Row(
         children: [
-          _Poster(url: item.cover),
+          _Poster(
+            url: item.cover,
+            heroTag: item.cover.isEmpty
+                ? ''
+                : 'fo:${item.sourcePackage}:${item.cover}',
+          ),
           const SizedBox(width: AppTokens.space3),
           Expanded(
             child: Column(
@@ -148,9 +159,10 @@ class _FollowItem extends StatelessWidget {
 
 /// 2:3 封面占位：无图时用浅绿底 + 图标。
 class _Poster extends StatelessWidget {
-  const _Poster({required this.url});
+  const _Poster({required this.url, this.heroTag = ''});
 
   final String url;
+  final String heroTag;
 
   @override
   Widget build(BuildContext context) {
@@ -171,7 +183,10 @@ class _Poster extends StatelessWidget {
     }
     return ClipRRect(
       borderRadius: radius,
-      child: AdaptiveCover(url: url, width: width, height: height),
+      child: HeroCover(
+        tag: heroTag,
+        child: AdaptiveCover(url: url, width: width, height: height),
+      ),
     );
   }
 }

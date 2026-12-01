@@ -9,7 +9,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/theme/tokens.dart';
 import '../../../core/exceptions/error_text.dart';
 import '../../../core/settings/app_settings.dart';
+import '../../../core/widgets/cached_image.dart';
 import '../../../core/widgets/episode_list.dart';
+import '../../../core/widgets/hero_cover.dart';
 import '../../../extension/models.dart';
 import '../providers/bangumi_providers.dart';
 import '../providers/player_providers.dart';
@@ -137,17 +139,44 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
     _syncProgressTimer(state);
 
     if (state.loading) {
+      // 加载态保留 Hero 落点：海报飞入视频区后停留，loading 结束切到
+      // 正式页时同一 tag 无缝交接，再淡出。否则点击后只看到 loading，
+      // 共享元素动画完全丢失。
+      final cover = state.cover.isNotEmpty ? state.cover : widget.args.cover;
       return Scaffold(
-        backgroundColor: Theme.of(context).scaffoldBackgroundColor,
-        body: Center(
-          child: SizedBox(
-            width: 48,
-            height: 48,
-            child: CircularProgressIndicator(
-              strokeWidth: 3,
-              color: Theme.of(context).colorScheme.primary,
-            ),
-          ),
+        backgroundColor: AppTokens.darkBg,
+        body: LayoutBuilder(
+          builder: (context, constraints) {
+            final coverHeight =
+                (constraints.maxWidth / AppTokens.coverRatioVideo)
+                    .clamp(0.0, constraints.maxHeight)
+                    .toDouble();
+            return Stack(
+              children: [
+                if (cover.isNotEmpty)
+                  Positioned(
+                    top: 0,
+                    left: 0,
+                    right: 0,
+                    height: coverHeight,
+                    child: HeroCover(
+                      tag: widget.args.heroTag,
+                      child: CachedImage(url: cover, fit: BoxFit.cover),
+                    ),
+                  ),
+                Center(
+                  child: SizedBox(
+                    width: 40,
+                    height: 40,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 3,
+                      color: Theme.of(context).colorScheme.primary,
+                    ),
+                  ),
+                ),
+              ],
+            );
+          },
         ),
       );
     }
@@ -252,6 +281,36 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
                         ),
                       ),
                     ),
+                    // Hero 落点：入口海报飞入视频区后 260ms 淡出，
+                    // 只作为切入动画的锚点，不常驻播放器。
+                    if (state.cover.isNotEmpty || widget.args.cover.isNotEmpty)
+                      Positioned(
+                        left: cx - w / 2,
+                        top: cy - h / 2,
+                        width: w,
+                        height: h,
+                        child: Transform.rotate(
+                          angle: angle,
+                          child: IgnorePointer(
+                            child: TweenAnimationBuilder<double>(
+                              tween: Tween(begin: 1, end: 0),
+                              duration: const Duration(milliseconds: 260),
+                              curve: Curves.easeOut,
+                              builder: (context, opacity, child) =>
+                                  Opacity(opacity: opacity, child: child),
+                              child: HeroCover(
+                                tag: widget.args.heroTag,
+                                child: CachedImage(
+                                  url: state.cover.isNotEmpty
+                                      ? state.cover
+                                      : widget.args.cover,
+                                  fit: BoxFit.cover,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
                   ],
                 );
               },

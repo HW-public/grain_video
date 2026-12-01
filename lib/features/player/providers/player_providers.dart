@@ -13,14 +13,22 @@ import '../../../data/db/repositories.dart';
 import '../../../extension/models.dart';
 import '../../../extension/plugin_manager.dart';
 
-/// 播放页入参（queryParams：ep/src/title/bangumi）。
+/// 播放页入参（queryParams：ep/src/title/bangumi/cover/htag）。
 class PlayerArgs {
   const PlayerArgs({
     this.ep = '',
     this.src = '',
     this.title = '',
     this.bangumi = '',
+    this.cover = '',
+    this.heroTag = '',
   });
+
+  /// 入口卡片带来的封面（共享元素飞入用；详情加载后以 detail.cover 为准）。
+  final String cover;
+
+  /// 入口卡片的 Hero tag（为空则无飞入动画）。
+  final String heroTag;
 
   /// 剧集 url（插件私有串，原样传给 callWatch）。
   final String ep;
@@ -45,6 +53,8 @@ class PlayerArgs {
     src: src,
     title: title ?? this.title,
     bangumi: bangumi,
+    cover: cover,
+    heroTag: heroTag,
   );
 }
 
@@ -273,22 +283,25 @@ class PlayerController extends Notifier<PlayerViewState> {
       Future<void> loadDetail() async {
         if (detailLoaded) return;
         detailLoaded = true;
-        try {
-          final detail = await manager.callDetail(entry, args.bangumi);
-          if (detail != null) {
-            episodes = detail.episodes;
-            description = detail.description;
-            cover = detail.cover;
-            if (title.isEmpty) title = detail.title;
-          }
-        } on Object {
-          // detail 未实现/失败：选集列表留空，不影响播放。
+        final detail = await manager.callDetail(entry, args.bangumi);
+        if (detail != null) {
+          episodes = detail.episodes;
+          description = detail.description;
+          cover = detail.cover;
+          if (title.isEmpty) title = detail.title;
         }
       }
 
       if (args.ep.isEmpty) {
         // 无 ep 入口：先拉详情 + 历史，自动选集。
-        await loadDetail();
+        try {
+          await loadDetail();
+        } on Object catch (e) {
+          // detail 失败（如插件 fuel 耗尽）直接抛给错误页，不伪装成无选集。
+          AppLogger.e('player', 'load detail failed', e);
+          state = state.copyWith(loading: false, error: e);
+          return;
+        }
         var ep = '';
         final history = await ref
             .read(watchHistoryRepositoryProvider)
@@ -301,7 +314,11 @@ class PlayerController extends Notifier<PlayerViewState> {
         }
         if (ep.isEmpty && episodes.isNotEmpty) ep = episodes.first.url;
         if (ep.isEmpty) {
-          throw const SourceException('no episodes');
+          state = state.copyWith(
+            loading: false,
+            error: const SourceException('该条目暂无选集'),
+          );
+          return;
         }
         args = args.copyWith(ep: ep, title: title);
         state = state.copyWith(args: args);
@@ -312,7 +329,12 @@ class PlayerController extends Notifier<PlayerViewState> {
         throw const SourceException('plugin returned no stream');
       }
 
-      await loadDetail();
+      try {
+        await loadDetail();
+      } on Object catch (e) {
+        // 已拿到 stream，详情失败不阻断播放，只记日志（episodes 留空）。
+        AppLogger.w('player', 'load detail after watch failed', e);
+      }
       if (title.isNotEmpty) args = args.copyWith(title: title);
       final index = episodes.indexWhere((e) => e.url == args.ep);
 

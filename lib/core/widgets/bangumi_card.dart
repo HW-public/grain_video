@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../theme/tokens.dart';
 import 'adaptive_cover.dart';
 import 'cover_ratio.dart';
+import 'hero_cover.dart';
 
 /// 共享封面卡片（设计稿卡片范式，用户拍板 2026-12-01：网格随海报比例变化）：
 /// 封面高度 = 卡宽 ÷ 图片真实宽高比（竖海报高、横海报矮），标题 + update 角标。
@@ -19,8 +20,12 @@ class BangumiCard extends StatefulWidget {
     this.subtitle = '',
     this.progress,
     this.width = 160,
+    this.heroTag = '',
     this.onTap,
   });
+
+  /// 共享元素 tag（非空时封面参与 Hero 飞入播放页）。
+  final String heroTag;
 
   /// 封面图地址；为空或加载失败时显示占位。
   final String coverUrl;
@@ -114,6 +119,7 @@ class _BangumiCardState extends State<BangumiCard> {
               progress: widget.progress,
               width: widget.width,
               height: coverHeight,
+              heroTag: widget.heroTag,
             ),
             const SizedBox(height: AppTokens.space1 + 2),
             Text(
@@ -157,6 +163,7 @@ class _Cover extends StatelessWidget {
     required this.progress,
     required this.width,
     required this.height,
+    required this.heroTag,
   });
 
   final String coverUrl;
@@ -164,6 +171,7 @@ class _Cover extends StatelessWidget {
   final double? progress;
   final double width;
   final double height;
+  final String heroTag;
 
   @override
   Widget build(BuildContext context) {
@@ -179,7 +187,14 @@ class _Cover extends StatelessWidget {
             if (coverUrl.isEmpty)
               const _CoverPlaceholder()
             else
-              AdaptiveCover(url: coverUrl, width: width, height: height),
+              HeroCover(
+                tag: heroTag,
+                child: AdaptiveCover(
+                  url: coverUrl,
+                  width: width,
+                  height: height,
+                ),
+              ),
             if (update.isNotEmpty)
               Positioned(
                 top: 6,

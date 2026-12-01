@@ -71,16 +71,22 @@ class MergedLatestSection extends ConsumerWidget {
                     itemCount: gridItems.length,
                     itemBuilder: (context, i) {
                       final hit = gridItems[i];
+                      final heroTag = hit.item.cover.isEmpty
+                          ? ''
+                          : 'ml:${hit.sourcePackage}:${hit.item.cover}';
                       return BangumiCard(
                         coverUrl: hit.item.cover,
                         title: hit.item.title,
                         update: hit.item.update,
                         width: cardWidth,
+                        heroTag: heroTag,
                         onTap: () => context.push(
                           '${AppRoutes.player}'
                           '?bangumi=${Uri.encodeComponent(hit.item.url)}'
                           '&src=${Uri.encodeComponent(hit.sourcePackage)}'
-                          '&title=${Uri.encodeComponent(hit.item.title)}',
+                          '&title=${Uri.encodeComponent(hit.item.title)}'
+                          '&cover=${Uri.encodeComponent(hit.item.cover)}'
+                          '&htag=${Uri.encodeComponent(heroTag)}',
                         ),
                       );
                     },

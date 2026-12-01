@@ -7,6 +7,7 @@ import '../../../core/routes.dart';
 import '../../../core/theme/tokens.dart';
 import '../../../core/widgets/app_dialog.dart';
 import '../../../core/widgets/adaptive_cover.dart';
+import '../../../core/widgets/hero_cover.dart';
 import '../../../core/widgets/async_view.dart';
 import '../../../core/widgets/swipe_delete_tile.dart';
 import '../../../data/db/database.dart';
@@ -177,11 +178,14 @@ class WatchHistoryPage extends ConsumerWidget {
   }
 
   void _play(BuildContext context, WatchHistory item) {
+    final heroTag = item.cover.isEmpty ? '' : 'hs:${item.id}';
     final location =
         '${AppRoutes.player}?ep=${Uri.encodeComponent(item.episodeUrl)}'
         '&src=${Uri.encodeComponent(item.sourcePackage)}'
         '&title=${Uri.encodeComponent(item.title)}'
-        '&bangumi=${Uri.encodeComponent(item.bangumiUrl)}';
+        '&bangumi=${Uri.encodeComponent(item.bangumiUrl)}'
+        '&cover=${Uri.encodeComponent(item.cover)}'
+        '&htag=${Uri.encodeComponent(heroTag)}';
     context.push(location);
   }
 }
@@ -247,7 +251,10 @@ class _HistoryItem extends StatelessWidget {
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            _Cover(url: item.cover),
+            _Cover(
+              url: item.cover,
+              heroTag: item.cover.isEmpty ? '' : 'hs:${item.id}',
+            ),
             const SizedBox(width: AppTokens.space3),
             Expanded(
               child: Column(
@@ -303,9 +310,10 @@ class _HistoryItem extends StatelessWidget {
 
 /// 封面占位（设计稿统一 56×76 竖版槽）：无图时浅绿底 + 图标。
 class _Cover extends StatelessWidget {
-  const _Cover({required this.url});
+  const _Cover({required this.url, this.heroTag = ''});
 
   final String url;
+  final String heroTag;
 
   @override
   Widget build(BuildContext context) {
@@ -326,7 +334,10 @@ class _Cover extends StatelessWidget {
     }
     return ClipRRect(
       borderRadius: radius,
-      child: AdaptiveCover(url: url, width: width, height: height),
+      child: HeroCover(
+        tag: heroTag,
+        child: AdaptiveCover(url: url, width: width, height: height),
+      ),
     );
   }
 }

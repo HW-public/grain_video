@@ -6,6 +6,7 @@ import 'package:go_router/go_router.dart';
 import '../../../core/routes.dart';
 import '../../../core/theme/tokens.dart';
 import '../../../core/widgets/adaptive_cover.dart';
+import '../../../core/widgets/hero_cover.dart';
 import '../../../core/widgets/skeleton.dart';
 import '../../../data/db/database.dart';
 import '../providers/home_providers.dart';
@@ -179,6 +180,10 @@ class _HeroCard extends StatelessWidget {
     final progress = hasProgress
         ? (item.positionMs / durationMs).clamp(0.0, 1.0)
         : null;
+    // 共享元素 tag（同屏唯一：分区前缀 + 源 + 封面）。
+    final heroTag = item.cover.isEmpty
+        ? ''
+        : 'cw:${item.sourcePackage}:${item.cover}';
     return Material(
       color: Colors.transparent,
       child: InkWell(
@@ -186,7 +191,9 @@ class _HeroCard extends StatelessWidget {
           '${AppRoutes.player}'
           '?bangumi=${Uri.encodeComponent(item.bangumiUrl)}'
           '&src=${Uri.encodeComponent(item.sourcePackage)}'
-          '&title=${Uri.encodeComponent(item.title)}',
+          '&title=${Uri.encodeComponent(item.title)}'
+          '&cover=${Uri.encodeComponent(item.cover)}'
+          '&htag=${Uri.encodeComponent(heroTag)}',
         ),
         borderRadius: BorderRadius.circular(24),
         child: Ink(
@@ -204,11 +211,14 @@ class _HeroCard extends StatelessWidget {
               if (item.cover.isNotEmpty)
                 ClipRRect(
                   borderRadius: BorderRadius.circular(24),
-                  child: LayoutBuilder(
-                    builder: (context, constraints) => AdaptiveCover(
-                      url: item.cover,
-                      width: constraints.maxWidth,
-                      height: constraints.maxHeight,
+                  child: HeroCover(
+                    tag: heroTag,
+                    child: LayoutBuilder(
+                      builder: (context, constraints) => AdaptiveCover(
+                        url: item.cover,
+                        width: constraints.maxWidth,
+                        height: constraints.maxHeight,
+                      ),
                     ),
                   ),
                 ),

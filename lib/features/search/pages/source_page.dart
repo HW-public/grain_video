@@ -117,16 +117,22 @@ Widget _posterGrid({
               childCount: items.length,
               itemBuilder: (context, i) {
                 final item = items[i];
+                final heroTag = item.cover.isEmpty
+                    ? ''
+                    : 'sp:$sourcePackage:${item.cover}';
                 return BangumiCard(
                   coverUrl: item.cover,
                   title: item.title,
                   update: item.update,
                   width: cardWidth,
+                  heroTag: heroTag,
                   onTap: () => context.push(
                     '${AppRoutes.player}'
                     '?bangumi=${Uri.encodeComponent(item.url)}'
                     '&src=${Uri.encodeComponent(sourcePackage)}'
-                    '&title=${Uri.encodeComponent(item.title)}',
+                    '&title=${Uri.encodeComponent(item.title)}'
+                    '&cover=${Uri.encodeComponent(item.cover)}'
+                    '&htag=${Uri.encodeComponent(heroTag)}',
                   ),
                 );
               },

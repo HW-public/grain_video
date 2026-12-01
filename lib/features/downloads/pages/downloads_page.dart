@@ -10,6 +10,7 @@ import '../../../core/theme/tokens.dart';
 import '../../../core/exceptions/error_text.dart';
 import '../../../core/widgets/async_view.dart';
 import '../../../core/widgets/adaptive_cover.dart';
+import '../../../core/widgets/hero_cover.dart';
 import '../../../core/widgets/swipe_delete_tile.dart';
 import '../providers/download_manager.dart';
 
@@ -331,8 +332,11 @@ class _DownloadRow extends ConsumerWidget {
     final bangumi = Uri.encodeComponent(item.bangumiUrl);
     // src 占位传来源包名：本地文件分支在查插件前就返回，src 不会被使用。
     final src = Uri.encodeComponent(item.sourcePackage);
+    final heroTag = item.cover.isEmpty ? '' : 'dl:${item.id}';
     context.push(
-      '${AppRoutes.player}?ep=$ep&src=$src&title=$title&bangumi=$bangumi',
+      '${AppRoutes.player}?ep=$ep&src=$src&title=$title&bangumi=$bangumi'
+      '&cover=${Uri.encodeComponent(item.cover)}'
+      '&htag=${Uri.encodeComponent(heroTag)}',
     );
   }
 
@@ -392,7 +396,10 @@ class _DownloadRow extends ConsumerWidget {
         ),
         child: Row(
           children: [
-            _Cover(url: item.cover),
+            _Cover(
+              url: item.cover,
+              heroTag: item.cover.isEmpty ? '' : 'dl:${item.id}',
+            ),
             const SizedBox(width: AppTokens.space3),
             Expanded(
               child: Column(
@@ -470,9 +477,10 @@ class _DownloadRow extends ConsumerWidget {
 }
 
 class _Cover extends StatelessWidget {
-  const _Cover({required this.url});
+  const _Cover({required this.url, this.heroTag = ''});
 
   final String url;
+  final String heroTag;
 
   @override
   Widget build(BuildContext context) {
@@ -496,7 +504,10 @@ class _Cover extends StatelessWidget {
     }
     return ClipRRect(
       borderRadius: BorderRadius.circular(AppTokens.space2),
-      child: AdaptiveCover(url: url, width: width, height: height),
+      child: HeroCover(
+        tag: heroTag,
+        child: AdaptiveCover(url: url, width: width, height: height),
+      ),
     );
   }
 }
