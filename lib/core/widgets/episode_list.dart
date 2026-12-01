@@ -20,7 +20,11 @@ class SliverEpisodeList extends StatelessWidget {
     required this.onTap,
     required this.downloadParamsOf,
     this.currentIndex = -1,
+    this.currentRowKey,
   });
+
+  /// 当前行定位锚点；配合外层 ensureVisible 自动滚到当前集。
+  final GlobalKey? currentRowKey;
 
   /// 与 [urls] 等长；标题为空时回退显示 url。
   final List<String> titles;
@@ -54,6 +58,7 @@ class SliverEpisodeList extends StatelessWidget {
                 ),
               ),
             DecoratedBox(
+              key: i == currentIndex ? currentRowKey : null,
               decoration: BoxDecoration(
                 color: cs.surface,
                 // 首行上圆角、末行下圆角，模拟整卡白底。

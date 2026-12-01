@@ -323,19 +323,69 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
 }
 
 /// 竖屏正文层：标题/集数 + 收藏追番 + 选集列表（行内下载）+ 简介。
-/// 独立 ConsumerWidget：控制层显隐的 setState 不会重建它（避免 252 行
+/// 独立于播放页壳：控制层显隐的 setState 不会重建它（避免 252 行
 /// 选集列表跟着控制条闪烁/掉帧）。
-class _PortraitBody extends ConsumerWidget {
+class _PortraitBody extends ConsumerStatefulWidget {
   const _PortraitBody();
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<_PortraitBody> createState() => _PortraitBodyState();
+}
+
+class _PortraitBodyState extends ConsumerState<_PortraitBody> {
+  final _scroll = ScrollController();
+  final _currentRowKey = GlobalKey();
+  String? _lastAligned;
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  /// 首次出选集/换集后自动定位当前集。先用固定行高 48+1 跳到附近
+  /// （只构建视口内行），再 ensureVisible 精确对齐；不因 position/stream
+  /// 的无关状态刷新而反复滚动，用户手动滚走后也不抢回。
+  void _scheduleCurrentAlignment(PlayerViewState state) {
+    final index = state.currentEpIndex;
+    if (index < 0 || state.episodes.isEmpty) return;
+    final args = state.args;
+    final signature = '${args.src}|${args.bangumi}|$index';
+    if (_lastAligned == signature) return;
+    _lastAligned = signature;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || _lastAligned != signature) return;
+      if (!_scroll.hasClients) {
+        _lastAligned = null; // 等下一次 build 重试
+        return;
+      }
+      final target = (index * 49.0)
+          .clamp(0.0, _scroll.position.maxScrollExtent)
+          .toDouble();
+      _scroll.jumpTo(target);
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted || _lastAligned != signature) return;
+        final rowContext = _currentRowKey.currentContext;
+        if (rowContext == null) return;
+        Scrollable.ensureVisible(
+          rowContext,
+          alignment: 0.35,
+          duration: const Duration(milliseconds: 200),
+          curve: Curves.easeOutCubic,
+        );
+      });
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final state = ref.watch(playerControllerProvider);
     final args = state.args;
     final cs = Theme.of(context).colorScheme;
     final episodeTitle = ref
         .read(playerControllerProvider.notifier)
         .currentEpisodeTitle;
+    _scheduleCurrentAlignment(state);
 
     return Container(
       decoration: BoxDecoration(
@@ -343,6 +393,7 @@ class _PortraitBody extends ConsumerWidget {
         borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
       ),
       child: CustomScrollView(
+        controller: _scroll,
         slivers: [
           SliverPadding(
             padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
@@ -471,6 +522,7 @@ class _PortraitBody extends ConsumerWidget {
                 titles: [for (final e in state.episodes) e.title],
                 urls: [for (final e in state.episodes) e.url],
                 currentIndex: state.currentEpIndex,
+                currentRowKey: _currentRowKey,
                 onTap: (i) => unawaited(
                   ref
                       .read(playerControllerProvider.notifier)
