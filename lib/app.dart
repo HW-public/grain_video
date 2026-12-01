@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_i18n/flutter_i18n.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -43,9 +44,24 @@ class HeHeApp extends ConsumerWidget {
       builder: (context, child) {
         // 外观-字号：全局文字缩放（帧 27:211 界面区字号条）。
         final data = MediaQuery.of(context);
-        return MediaQuery(
-          data: data.copyWith(textScaler: textScaler),
-          child: child ?? const SizedBox.shrink(),
+        // 全局透明状态栏/导航栏：无 AppBar 页面（首页/搜索/我的）不再
+        // 出现默认半透明黑色横条；图标亮度随主题切换。
+        final brightness = Theme.of(context).brightness;
+        return AnnotatedRegion<SystemUiOverlayStyle>(
+          value: SystemUiOverlayStyle(
+            statusBarColor: Colors.transparent,
+            statusBarIconBrightness: brightness == Brightness.light
+                ? Brightness.dark
+                : Brightness.light,
+            systemNavigationBarColor: Colors.transparent,
+            systemNavigationBarIconBrightness: brightness == Brightness.light
+                ? Brightness.dark
+                : Brightness.light,
+          ),
+          child: MediaQuery(
+            data: data.copyWith(textScaler: textScaler),
+            child: child ?? const SizedBox.shrink(),
+          ),
         );
       },
       routerConfig: initialLocation == null

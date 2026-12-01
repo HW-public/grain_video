@@ -169,12 +169,12 @@ class _HeroCard extends StatelessWidget {
 
   final _HeroItem item;
 
+  /// 封面区宽度占卡片比例（用户拍板 2026-12-01：海报只占左侧区域）。
+  static const double _coverFlex = 0.38;
+
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
-    // 卡面主文字色：有封面时压黑渐变上保持白色（两主题通用）；
-    // 无封面纯色主色卡上跟随 onPrimary（亮=白 / 暗=深底，保证可读）。
-    final fg = item.cover.isNotEmpty ? Colors.white : cs.onPrimary;
     final durationMs = item.durationMs;
     final hasProgress = durationMs > 0;
     final progress = hasProgress
@@ -202,124 +202,129 @@ class _HeroCard extends StatelessWidget {
             color: cs.primary,
             borderRadius: BorderRadius.circular(24),
           ),
-          child: Stack(
-            fit: StackFit.expand,
+          child: Row(
             children: [
-              // 用户拍板（2026-11-23）：hero 放影片封面图；无图回退纯色主色。
-              // 2026-12-01 用户要求轮播同策略：比例失配不硬裁，完整显示 +
-              // 模糊铺底；底部渐变压暗保证文字/播放钮可读。
-              if (item.cover.isNotEmpty)
-                ClipRRect(
-                  borderRadius: BorderRadius.circular(24),
-                  child: HeroCover(
-                    tag: heroTag,
-                    child: LayoutBuilder(
-                      builder: (context, constraints) => AdaptiveCover(
-                        url: item.cover,
-                        width: constraints.maxWidth,
-                        height: constraints.maxHeight,
+              // 左侧封面区：固定比例宽度，竖/横海报都完整显示在左区。
+              Expanded(
+                flex: (_coverFlex * 100).round(),
+                child: ClipRRect(
+                  borderRadius: const BorderRadius.horizontal(
+                    left: Radius.circular(24),
+                  ),
+                  child: item.cover.isEmpty
+                      ? ColoredBox(
+                          color: cs.onPrimary.withValues(alpha: 0.12),
+                          child: Icon(
+                            Icons.movie_outlined,
+                            size: 32,
+                            color: cs.onPrimary.withValues(alpha: 0.45),
+                          ),
+                        )
+                      : HeroCover(
+                          tag: heroTag,
+                          child: LayoutBuilder(
+                            builder: (context, constraints) => AdaptiveCover(
+                              url: item.cover,
+                              width: constraints.maxWidth,
+                              height: constraints.maxHeight,
+                            ),
+                          ),
+                        ),
+                ),
+              ),
+              // 右侧信息区：标题/集数/进度/播放钮。
+              Expanded(
+                flex: ((1 - _coverFlex) * 100).round(),
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 16, 16, 16),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Row(
+                        children: [
+                          _ContinueChip(
+                            episodeTitle: item.episodeTitle,
+                            color: cs.onPrimary.withValues(alpha: 0.95),
+                          ),
+                          if (item.hasUpdate) ...[
+                            const SizedBox(width: 6),
+                            const _UpdateBadge(),
+                          ],
+                        ],
                       ),
-                    ),
-                  ),
-                ),
-              if (item.cover.isNotEmpty)
-                const DecoratedBox(
-                  decoration: BoxDecoration(
-                    borderRadius: BorderRadius.vertical(
-                      bottom: Radius.circular(24),
-                    ),
-                    gradient: LinearGradient(
-                      begin: Alignment.topCenter,
-                      end: Alignment.bottomCenter,
-                      colors: [Colors.transparent, Color(0x99000000)],
-                    ),
-                  ),
-                ),
-              // 标签 (18,94)：10/600 白95%，纯文字无底。
-              // 纵向位置为用户拍板（2026-11-20）：内容靠下底留20，
-              // 帧原值在中偏上（顶42），下方留白72。
-              Positioned(
-                left: 18,
-                top: 94,
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    _ContinueChip(
-                      episodeTitle: item.episodeTitle,
-                      color: fg.withValues(alpha: 0.95),
-                    ),
-                    if (item.hasUpdate) ...[
-                      const SizedBox(width: 6),
-                      const _UpdateBadge(),
+                      const SizedBox(height: 8),
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Expanded(
+                            child: Text(
+                              item.title,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 17,
+                                fontWeight: FontWeight.w700,
+                                color: cs.onPrimary,
+                                height: 1.25,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Container(
+                            width: 40,
+                            height: 40,
+                            decoration: BoxDecoration(
+                              color: cs.onPrimary,
+                              shape: BoxShape.circle,
+                            ),
+                            child: Icon(
+                              Icons.play_arrow,
+                              size: 22,
+                              color: cs.primary,
+                            ),
+                          ),
+                        ],
+                      ),
+                      if (hasProgress) ...[
+                        const SizedBox(height: 8),
+                        Text(
+                          FlutterI18n.translate(
+                            context,
+                            'home.lastSeen',
+                            translationParams: {
+                              'position': _formatMs(item.positionMs),
+                              'duration': _formatMs(durationMs),
+                            },
+                          ),
+                          style: TextStyle(
+                            fontSize: 11,
+                            color: cs.onPrimary.withValues(alpha: 0.85),
+                          ),
+                        ),
+                        const SizedBox(height: 6),
+                        Container(
+                          height: 4,
+                          decoration: BoxDecoration(
+                            color: cs.onPrimary.withValues(alpha: 0.25),
+                            borderRadius: BorderRadius.circular(2),
+                          ),
+                          child: Align(
+                            alignment: Alignment.centerLeft,
+                            child: FractionallySizedBox(
+                              widthFactor: progress,
+                              child: Container(
+                                decoration: BoxDecoration(
+                                  color: cs.onPrimary,
+                                  borderRadius: BorderRadius.circular(2),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
                     ],
-                  ],
-                ),
-              ),
-              // 标题 (18,112)：19/700 白。
-              Positioned(
-                left: 18,
-                top: 112,
-                right: 96,
-                child: Text(
-                  item.title,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 19,
-                    fontWeight: FontWeight.w700,
-                    color: fg,
                   ),
-                ),
-              ),
-              // 进度文字 (18,138)：11/400 白92%。
-              if (hasProgress)
-                Positioned(
-                  left: 18,
-                  top: 138,
-                  child: Text(
-                    // i18n 模板插值：{{position}} / {{duration}}。
-                    FlutterI18n.translate(
-                      context,
-                      'home.lastSeen',
-                      translationParams: {
-                        'position': _formatMs(item.positionMs),
-                        'duration': _formatMs(durationMs),
-                      },
-                    ),
-                    style: TextStyle(
-                      fontSize: 11,
-                      color: fg.withValues(alpha: 0.92),
-                    ),
-                  ),
-                ),
-              // 进度条 y=160：轨道宽120 高4 白30%，填充白100%。
-              if (progress != null)
-                Positioned(
-                  left: 18,
-                  top: 160,
-                  child: Container(
-                    width: 120,
-                    height: 4,
-                    color: fg.withValues(alpha: 0.30),
-                    child: Align(
-                      alignment: Alignment.centerLeft,
-                      child: FractionallySizedBox(
-                        widthFactor: progress,
-                        child: ColoredBox(color: fg),
-                      ),
-                    ),
-                  ),
-                ),
-              // 播放钮：白圆 44 + 主色三角 24（用户拍板 2026-11-20，
-              // 帧为 52/18）；右46，垂直中心对内容块中心（107）。
-              Positioned(
-                right: 46,
-                top: 107,
-                child: Container(
-                  width: 44,
-                  height: 44,
-                  decoration: BoxDecoration(color: fg, shape: BoxShape.circle),
-                  child: Icon(Icons.play_arrow, size: 24, color: cs.primary),
                 ),
               ),
             ],
