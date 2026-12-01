@@ -74,12 +74,17 @@ jobs:
       # universal 兜底包：不知道选哪个 ABI 的用户无脑下这个（全兼容，体积大）。
       - run: flutter build apk --release
 
-      # 正文优先取 tag 注解（发版时 git tag -a -m "..."）。
-      # 注解为空才回退自动生成提交列表；[force] 仍按首行识别。
-      - name: Read release notes from tag annotation
+      # 正文优先级：仓库内 release-notes/<tag>.md → tag 注解 → 自动生成。
+      # 正文随代码提交可回溯；打 tag 本身不用带内容。[force] 仍按首行识别。
+      - name: Read release notes
         id: notes
         run: |
-          BODY=$(git tag -l --format='%(contents)' "${{ github.ref_name }}")
+          FILE="release-notes/${GITHUB_REF_NAME}.md"
+          if [ -f "$FILE" ]; then
+            BODY=$(cat "$FILE")
+          else
+            BODY=$(git tag -l --format='%(contents)' "$GITHUB_REF_NAME")
+          fi
           if [ -z "$BODY" ]; then
             echo "empty=true" >> "$GITHUB_OUTPUT"
           else

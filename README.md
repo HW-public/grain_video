@@ -88,6 +88,10 @@ Gradle 镜像：全局 `init.d/mirrors.gradle` 已配。
 （arm64-v8a / armeabi-v7a / x86_64 三个 ABI 分包 + 通用包）并创建
 GitHub Release；wasm 原生库从 grain_engine 仓的 `wasm-run-*` Release 拉取。
 应用内升级按设备 ABI 自动选包；Release body 首行加 `[force]` 为强制更新。
+
+Release 正文优先级：仓库内 `release-notes/<tag>.md`（随代码提交、可回溯）
+→ tag 注解 → 自动生成提交列表。日常发版只需新增
+`release-notes/v1.0.2.md` 并推送 tag，无需再回网页编辑。
 仓库 Secrets：`KEY_PROPERTIES` / `KEYSTORE_JKS`（均为 base64）。
 
 ## 签名
