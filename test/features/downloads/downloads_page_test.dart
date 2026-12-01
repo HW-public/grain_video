@@ -1,0 +1,59 @@
+import 'package:drift/native.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_i18n/flutter_i18n.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:grain_video/data/db/database.dart';
+import 'package:grain_video/data/db/repositories.dart';
+import 'package:grain_video/features/downloads/pages/downloads_page.dart';
+
+void main() {
+  testWidgets('同番多集共用封面时下载页 Hero tag 仍按行唯一', (tester) async {
+    final db = AppDatabase.forTesting(NativeDatabase.memory());
+    addTearDown(db.close);
+    final repo = DownloadsRepository(db);
+    for (var i = 1; i <= 2; i++) {
+      await repo.insert(
+        sourcePackage: 'com.example.fake',
+        bangumiUrl: 'https://example.com/1',
+        episodeUrl: 'ep-$i',
+        title: '测试番剧',
+        episodeTitle: '第$i集',
+        cover: 'https://example.com/same-cover.jpg',
+      );
+    }
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [databaseProvider.overrideWithValue(db)],
+        child: MaterialApp(
+          localizationsDelegates: [
+            FlutterI18nDelegate(
+              translationLoader: FileTranslationLoader(
+                basePath: 'assets/l10n',
+                fallbackFile: 'zh',
+                useCountryCode: false,
+              ),
+            ),
+            GlobalMaterialLocalizations.delegate,
+            GlobalWidgetsLocalizations.delegate,
+            GlobalCupertinoLocalizations.delegate,
+          ],
+          supportedLocales: const [Locale('zh')],
+          home: const DownloadsPage(),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final tags = tester
+        .widgetList<Hero>(find.byType(Hero))
+        .map((h) => h.tag)
+        .whereType<String>()
+        .where((tag) => tag.startsWith('dl:'))
+        .toList();
+    expect(tags, hasLength(2));
+    expect(tags.toSet(), hasLength(2), reason: '同屏重复 tag 会让 Hero 动画崩溃');
+  });
+}

@@ -2,14 +2,19 @@ import 'package:flutter/material.dart';
 import 'package:flutter_i18n/flutter_i18n.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
+import 'package:grain_video/core/exceptions/app_exception.dart';
 import 'package:grain_video/core/routes.dart';
 import 'package:grain_video/features/player/pages/player_page.dart';
 import 'package:grain_video/features/player/providers/player_providers.dart';
 import 'package:grain_video/features/player/routes.dart';
 
-Widget _app([String initialLocation = AppRoutes.player]) {
+Widget _app([
+  String initialLocation = AppRoutes.player,
+  List<Override> overrides = const [],
+]) {
   final delegate = FlutterI18nDelegate(
     translationLoader: FileTranslationLoader(
       basePath: 'assets/l10n',
@@ -18,6 +23,7 @@ Widget _app([String initialLocation = AppRoutes.player]) {
     ),
   );
   return ProviderScope(
+    overrides: overrides,
     child: MaterialApp.router(
       localizationsDelegates: [
         delegate,
@@ -32,6 +38,18 @@ Widget _app([String initialLocation = AppRoutes.player]) {
       ),
     ),
   );
+}
+
+/// 只喂「暂无选集」错误态，不触碰 WASM/播放器/平台通道。
+class _NoEpisodeController extends PlayerController {
+  @override
+  PlayerViewState build() => const PlayerViewState(
+    args: PlayerArgs(src: 'pkg.test', bangumi: 'bg-1'),
+    error: SourceException('该条目暂无选集'),
+  );
+
+  @override
+  Future<void> load(PlayerArgs args) async {}
 }
 
 void main() {
@@ -92,6 +110,37 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
+    expect(find.byIcon(Icons.error_outline), findsOneWidget);
+  });
+
+  testWidgets('无选集错误可展示详情并安全重试', (tester) async {
+    await tester.pumpWidget(
+      _app(AppRoutes.player, [
+        playerControllerProvider.overrideWith(_NoEpisodeController.new),
+      ]),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('该条目暂无选集'), findsOneWidget);
+    expect(find.byType(FilledButton), findsOneWidget);
+    await tester.tap(find.byType(FilledButton));
+    await tester.pumpAndSettle();
+    expect(find.text('该条目暂无选集'), findsOneWidget);
+  });
+
+  testWidgets('路由透传封面与 Hero tag 到播放页', (tester) async {
+    await tester.pumpWidget(
+      _app(
+        '${AppRoutes.player}?src=pkg.none&bangumi=bg-1'
+        '&title=%E6%B5%8B%E8%AF%95&cover=cover.jpg&htag=home%3A1',
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final page = tester.widget<PlayerPage>(find.byType(PlayerPage));
+    expect(page.args.cover, 'cover.jpg');
+    expect(page.args.heroTag, 'home:1');
+    expect(page.args.title, '测试');
     expect(find.byIcon(Icons.error_outline), findsOneWidget);
   });
 }

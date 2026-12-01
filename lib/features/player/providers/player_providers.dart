@@ -212,6 +212,21 @@ final videoControllerProvider = Provider<VideoController>((ref) {
   return VideoController(ref.watch(playerProvider));
 });
 
+/// 无 ep 入口的首播选集：优先最近历史里仍存在于当前选集的集，
+/// 否则第一集；无选集返回空串，由 load() 进入「暂无选集」错误态。
+/// 独立纯函数便于锁定续播契约，不依赖插件/数据库/播放器。
+String selectInitialEpisodeUrl({
+  required List<Episode> episodes,
+  required Iterable<String> recentEpisodeUrls,
+}) {
+  for (final url in recentEpisodeUrls) {
+    for (final episode in episodes) {
+      if (episode.url == url) return url;
+    }
+  }
+  return episodes.isEmpty ? '' : episodes.first.url;
+}
+
 /// 播放器控制器：取流、起播、选集、倍速、进度落库。
 final playerControllerProvider =
     NotifierProvider<PlayerController, PlayerViewState>(PlayerController.new);
@@ -302,17 +317,13 @@ class PlayerController extends Notifier<PlayerViewState> {
           state = state.copyWith(loading: false, error: e);
           return;
         }
-        var ep = '';
         final history = await ref
             .read(watchHistoryRepositoryProvider)
             .forBangumi(args.src, args.bangumi);
-        for (final h in history) {
-          if (episodes.any((e) => e.url == h.episodeUrl)) {
-            ep = h.episodeUrl; // 历史倒序：首条即最近看的有效集
-            break;
-          }
-        }
-        if (ep.isEmpty && episodes.isNotEmpty) ep = episodes.first.url;
+        final ep = selectInitialEpisodeUrl(
+          episodes: episodes,
+          recentEpisodeUrls: history.map((h) => h.episodeUrl),
+        );
         if (ep.isEmpty) {
           state = state.copyWith(
             loading: false,

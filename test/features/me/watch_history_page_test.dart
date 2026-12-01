@@ -133,4 +133,50 @@ void main() {
     expect(find.text('测试番剧'), findsOneWidget);
     expect((await repo.recent()).length, 1);
   });
+
+  testWidgets('同番多集共用封面时 Hero tag 仍按行唯一', (tester) async {
+    final repo = WatchHistoryRepository(db);
+    for (var i = 1; i <= 2; i++) {
+      await repo.saveProgress(
+        sourcePackage: 'com.example.fake',
+        bangumiUrl: 'https://example.com/1',
+        title: '测试番剧',
+        cover: 'https://example.com/same-cover.jpg',
+        episodeUrl: 'ep-$i',
+        episodeTitle: '第$i集',
+      );
+    }
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [databaseProvider.overrideWithValue(db)],
+        child: MaterialApp(
+          localizationsDelegates: [
+            FlutterI18nDelegate(
+              translationLoader: FileTranslationLoader(
+                basePath: 'assets/l10n',
+                fallbackFile: 'zh',
+                useCountryCode: false,
+              ),
+            ),
+            GlobalMaterialLocalizations.delegate,
+            GlobalWidgetsLocalizations.delegate,
+            GlobalCupertinoLocalizations.delegate,
+          ],
+          supportedLocales: const [Locale('zh')],
+          home: const WatchHistoryPage(),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final tags = tester
+        .widgetList<Hero>(find.byType(Hero))
+        .map((h) => h.tag)
+        .whereType<String>()
+        .where((tag) => tag.startsWith('hs:'))
+        .toList();
+    expect(tags, hasLength(2));
+    expect(tags.toSet(), hasLength(2), reason: '同屏重复 tag 会让 Hero 动画崩溃');
+  });
 }
