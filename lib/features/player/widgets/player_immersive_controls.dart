@@ -30,7 +30,11 @@ class ImmersiveControls extends ConsumerWidget {
         return Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            _ImmersiveSeekBar(position: position, duration: duration),
+            _ImmersiveSeekBar(
+              position: position,
+              duration: duration,
+              buffer: player.state.buffer,
+            ),
             SizedBox(
               height: 48,
               child: Row(
@@ -136,10 +140,15 @@ class _BarAction extends StatelessWidget {
 
 /// 横屏进度条：轨道/已播/手柄 + 两侧时间（seek 即跳）。
 class _ImmersiveSeekBar extends ConsumerStatefulWidget {
-  const _ImmersiveSeekBar({required this.position, required this.duration});
+  const _ImmersiveSeekBar({
+    required this.position,
+    required this.duration,
+    required this.buffer,
+  });
 
   final Duration position;
   final Duration duration;
+  final Duration buffer;
 
   @override
   ConsumerState<_ImmersiveSeekBar> createState() => _ImmersiveSeekBarState();
@@ -163,6 +172,10 @@ class _ImmersiveSeekBarState extends ConsumerState<_ImmersiveSeekBar> {
         ? widget.position.inMilliseconds / duration.inMilliseconds
         : 0.0;
     final fraction = (_dragFraction ?? base).clamp(0.0, 1.0);
+    final bufferedBase = duration.inMilliseconds > 0
+        ? widget.buffer.inMilliseconds / duration.inMilliseconds
+        : 0.0;
+    final bufferFraction = bufferedBase < fraction ? fraction : bufferedBase;
     final shown = _dragFraction != null
         ? Duration(milliseconds: (fraction * duration.inMilliseconds).round())
         : widget.position;
@@ -198,6 +211,17 @@ class _ImmersiveSeekBarState extends ConsumerState<_ImmersiveSeekBar> {
                               decoration: BoxDecoration(
                                 color: Colors.white.withValues(alpha: 0.2),
                                 borderRadius: BorderRadius.circular(4),
+                              ),
+                            ),
+                            FractionallySizedBox(
+                              widthFactor: bufferFraction.clamp(0.0, 1.0),
+                              alignment: Alignment.centerLeft,
+                              child: Container(
+                                height: 4,
+                                decoration: BoxDecoration(
+                                  color: Colors.white.withValues(alpha: 0.38),
+                                  borderRadius: BorderRadius.circular(4),
+                                ),
                               ),
                             ),
                             FractionallySizedBox(

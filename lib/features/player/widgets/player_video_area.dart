@@ -313,6 +313,7 @@ class _PortraitControls extends ConsumerWidget {
               dark: true,
               position: player.state.position,
               duration: player.state.duration,
+              buffer: player.state.buffer,
               onSeek: (d) => unawaited(controller.seekTo(d)),
             ),
             PlayerCtrlRow(

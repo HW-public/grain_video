@@ -24,11 +24,15 @@ class PlayerSeekBar extends StatefulWidget {
     required this.position,
     required this.duration,
     required this.onSeek,
+    this.buffer = Duration.zero,
     this.dark = false,
   });
 
   final Duration position;
   final Duration duration;
+
+  /// media_kit 已解码/缓存到的位置；用于显示真实缓冲层。
+  final Duration buffer;
   final ValueChanged<Duration> onSeek;
   final bool dark;
 
@@ -43,6 +47,9 @@ class _PlayerSeekBarState extends State<PlayerSeekBar> {
       widget.dark ? const Color(0x33FFFFFF) : Theme.of(context).dividerColor;
   Color _playedColor(BuildContext context) =>
       Theme.of(context).colorScheme.primary;
+  Color _bufferColor(BuildContext context) => widget.dark
+      ? Colors.white.withValues(alpha: 0.32)
+      : Theme.of(context).colorScheme.primary.withValues(alpha: 0.22);
 
   void _update(double dx, double width) {
     final fraction = (dx / width).clamp(0.0, 1.0);
@@ -60,6 +67,11 @@ class _PlayerSeekBarState extends State<PlayerSeekBar> {
         ? widget.position.inMilliseconds / duration.inMilliseconds
         : 0.0;
     final fraction = (_dragFraction ?? base).clamp(0.0, 1.0);
+    final bufferedBase = duration.inMilliseconds > 0
+        ? widget.buffer.inMilliseconds / duration.inMilliseconds
+        : 0.0;
+    // 缓冲层至少覆盖当前播放位置，避免落后时出现视觉断裂。
+    final bufferFraction = bufferedBase < fraction ? fraction : bufferedBase;
 
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -83,6 +95,17 @@ class _PlayerSeekBarState extends State<PlayerSeekBar> {
                     decoration: BoxDecoration(
                       color: _trackColor(context),
                       borderRadius: BorderRadius.circular(4),
+                    ),
+                  ),
+                  // 缓冲层：已播后方显示较浅轨道，表示已缓存范围。
+                  FractionallySizedBox(
+                    widthFactor: bufferFraction.clamp(0.0, 1.0),
+                    child: Container(
+                      height: 4,
+                      decoration: BoxDecoration(
+                        color: _bufferColor(context),
+                        borderRadius: BorderRadius.circular(4),
+                      ),
                     ),
                   ),
                   FractionallySizedBox(
