@@ -30,52 +30,31 @@ class PluginUpdater {
              ),
            );
 
-  /// 仓库 raw 根：清单与 wasm 的官方源（raw/ 目录，不要求 Release 附件）。
-  static const String rawRepoPrefix =
-      'https://raw.githubusercontent.com/HW-public/grain_plugins/main/raw/';
+  /// 插件 Release 地址（grain_plugins 仓库的 plugins-latest tag）。
+  /// 不再走 raw/ 目录，直接从 Release 附件下载，版本可回溯。
+  static const String releaseBaseUrl =
+      'https://github.com/HW-public/grain_plugins/releases/download/plugins-latest/';
 
-  /// 官方清单地址（raw 直连）。
-  static const String defaultManifestUrl = '${rawRepoPrefix}manifest.json';
+  /// 官方清单地址（Release 附件）。
+  static const String defaultManifestUrl = '${releaseBaseUrl}manifest.json';
 
-  /// jsDelivr 国内镜像（同仓库 raw/ 内容，国内可达性更好）。
-  static const String jsdelivrManifestUrl =
-      'https://cdn.jsdelivr.net/gh/HW-public/grain_plugins@main/raw/manifest.json';
-
-  /// jsDelivr 多边缘：同一内容、不同 CDN 边缘，国内各运营商可达性各异。
-  static const List<String> _jsdelivrEdges = [
-    'cdn.jsdelivr.net',
-    'fastly.jsdelivr.net',
-    'gcore.jsdelivr.net',
-    'testingcf.jsdelivr.net',
-  ];
-
-  /// 通用 GitHub 加速前缀（前缀 + 完整 raw URL 即代理地址）。
-  static const List<String> _githubProxies = [
+  /// 镜像链：GitHub 加速前缀 + 官方 Release 直连。
+  /// jsDelivr 只代理仓库文件，不代理 Release 附件，故不再使用。
+  static const List<String> _mirrorPrefixes = [
     'https://ghfast.top/',
     'https://mirror.ghproxy.com/',
     'https://ghproxy.net/',
     'https://gh-proxy.com/',
     'https://hub.gitmirror.com/',
+    '', // 官方直连兜底
   ];
 
-  /// 由官方 raw URL 生成镜像链（按预计可达性排序，官方源兜底）。
-  /// 清单与 wasm 共用，保证同一条链路。
-  static List<String> mirrorUrls(String rawUrl) {
+  /// 由官方 Release URL 生成镜像链（前缀 + 完整 URL）。
+  static List<String> mirrorUrls(String url) {
     final out = <String>[];
-    if (rawUrl.startsWith(rawRepoPrefix)) {
-      final path = rawUrl.substring(rawRepoPrefix.length);
-      for (final edge in _jsdelivrEdges) {
-        out.add('https://$edge/gh/HW-public/grain_plugins@main/raw/$path');
-      }
-      out.add('https://raw.githack.com/HW-public/grain_plugins/main/raw/$path');
-      out.add(
-        'https://cdn.statically.io/gh/HW-public/grain_plugins/main/raw/$path',
-      );
+    for (final prefix in _mirrorPrefixes) {
+      out.add('$prefix$url');
     }
-    for (final prefix in _githubProxies) {
-      out.add('$prefix$rawUrl');
-    }
-    if (!out.contains(rawUrl)) out.add(rawUrl);
     return out;
   }
 
@@ -89,8 +68,7 @@ class PluginUpdater {
 
   /// 拉取并解析清单（网络/格式错误抛 [PluginUpdateException]）。
   ///
-  /// 镜像链：jsDelivr 多边缘 → githack/statically → GitHub 加速前缀 →
-  /// 官方 raw 直连；单源短超时，总预算 40s（避免无限转圈）。
+  /// 镜像链：GitHub 加速前缀 → 官方 Release 直连；单源短超时，总预算 40s。
   /// 逐源失败全部留痕到运行日志，便于真机排查。
   Future<List<PluginRelease>> fetchManifest({Duration? timeout}) async {
     final deadline = DateTime.now().add(const Duration(seconds: 40));
