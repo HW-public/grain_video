@@ -45,14 +45,19 @@ void main() {
         ),
       ),
     );
-    await tester.pumpAndSettle();
-
-    final tags = tester
-        .widgetList<Hero>(find.byType(Hero))
-        .map((h) => h.tag)
-        .whereType<String>()
-        .where((tag) => tag.startsWith('dl:'))
-        .toList();
+    // 恢复后的暂停任务若总量未知，会显示不确定进度动画，不能用
+    // pumpAndSettle（永远等不到静止）；有界泵帧等待首载与 Hero 挂载。
+    List<String> tags = const [];
+    for (var i = 0; i < 50; i++) {
+      await tester.pump(const Duration(milliseconds: 20));
+      tags = tester
+          .widgetList<Hero>(find.byType(Hero))
+          .map((h) => h.tag)
+          .whereType<String>()
+          .where((tag) => tag.startsWith('dl:'))
+          .toList();
+      if (tags.length == 2) break;
+    }
     expect(tags, hasLength(2));
     expect(tags.toSet(), hasLength(2), reason: '同屏重复 tag 会让 Hero 动画崩溃');
   });

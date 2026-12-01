@@ -21,9 +21,26 @@ import 'hls_engine.dart';
 ///
 /// 续传为整任务重下（不做 Range 断点）；HLS 输出拼接 .ts（mpv 可直放）。
 /// 进度写库做 300ms 节流。
+/// HLS 分段暂停阈值（用户拍板 2026-12-01）：当前分段已下过半时暂停只做
+/// 软暂停——等本段完整落盘再停；不足一半立即取消，整段作废重下。
+const double kSoftPauseSegmentThreshold = 0.5;
+
+/// 暂停决策：分段进度 ≥ 阈值（或总长未知但已过半）返回 true。
+/// 总长未知（null 由调用方传入 0）按 0 处理，一律立即取消。
+bool shouldSoftPauseSegment(double? segmentFraction) =>
+    segmentFraction != null && segmentFraction >= kSoftPauseSegmentThreshold;
+
 class DownloadManager extends Notifier<List<Download>> {
   final _dio = Dio();
   final _tokens = <int, CancelToken>{};
+
+  /// 软暂停集合：当前 HLS 分段已过半时暂停不掐请求，等本段完整落盘
+  /// 再停（用户拍板 2026-12-01：过半续完这一段，不足一半直接丢弃）。
+  final _softPause = <int>{};
+
+  /// 当前分段下载进度（0~1）；总长未知时为 0。
+  final _segmentFraction = <int, double>{};
+
   var _activeCount = 0;
   DateTime _lastWrite = DateTime.fromMillisecondsSinceEpoch(0);
 
@@ -43,11 +60,27 @@ class DownloadManager extends Notifier<List<Download>> {
     );
     // 「我的」入口卡数量：读当前记录数（配合 version 触发重建）。
     DownloadGateway.count = () => state.length;
-    Future<void>.microtask(() async {
-      state = await _repo.list();
-      DownloadGateway.version.value++; // 首载完成：入口卡等监听方重建
-    });
+    Future<void>.microtask(_restoreInterruptedTasks);
     return const [];
+  }
+
+  /// 进程重启恢复：queued/downloading 都是内存运行态，进程结束后并不存在
+  /// 真实下载循环。恢复为 paused，保留字节/分段/路径，由用户点继续续传；
+  /// 不自动启动，避免 App 刚启动就消耗流量。
+  Future<void> _restoreInterruptedTasks() async {
+    final rows = await _repo.list();
+    state = rows;
+    final interrupted = rows.where((d) => _activeStates.contains(d.status));
+    var recovered = 0;
+    for (final row in interrupted) {
+      await _repo.updateStatus(row.id, 'paused');
+      _patch(row.id, status: 'paused');
+      recovered++;
+    }
+    if (recovered > 0) {
+      AppLogger.i('download', 'recovered $recovered interrupted task(s)');
+    }
+    DownloadGateway.version.value++; // 首载/恢复完成：入口卡等监听方重建
   }
 
   Future<void> _fail(int id, String message) async {
@@ -221,6 +254,14 @@ class DownloadManager extends Notifier<List<Download>> {
         await _downloadHls(row, file, headers, token);
       } else {
         await _downloadFile(row, file, headers, token);
+      }
+      // 软暂停：分段循环已完整写完当前段并主动停下，按暂停收尾。
+      final softPaused = _softPause.remove(row.id);
+      if (softPaused) {
+        AppLogger.i('download', '#${row.id} paused after segment');
+        await _repo.updateStatus(row.id, 'paused');
+        _patch(row.id, status: 'paused');
+        return;
       }
       if (!token.isCancelled) {
         await _repo.markDone(row.id, file.path);
@@ -397,21 +438,18 @@ class DownloadManager extends Notifier<List<Download>> {
         received += initBytes.length;
       }
       for (var i = skip; i < segments.length; i++) {
-        var bytes = (await _dio.get<List<int>>(
+        var bytes = await _fetchSegment(
           segments[i].url,
-          options: Options(
-            headers: headers,
-            responseType: ResponseType.bytes,
-            receiveTimeout: const Duration(minutes: 2),
-          ),
-          cancelToken: token,
-        )).data!;
+          headers,
+          token,
+          row.id,
+        );
         if (bytes.isEmpty) throw StateError('empty segment #${i + 1}');
         if (segments[i].keyUri != null) {
           final key = await keyOf(segments[i].keyUri!);
           // IV 缺省 = 分段序号 16 字节大端（HLS 规范）。
           final iv = segments[i].iv ?? seqIv(i);
-          bytes = decryptAes128(bytes, key, iv);
+          bytes = Uint8List.fromList(decryptAes128(bytes, key, iv));
         } else if (i == 0 && !looksLikeMediaSegment(bytes)) {
           final head = bytes[0];
           final hex = bytes
@@ -431,7 +469,11 @@ class DownloadManager extends Notifier<List<Download>> {
           doneSegments: done,
           receivedBytes: received,
         );
+        // 软暂停：本段已完整落盘，停在这里不再发下一个分段请求。
+        if (_softPause.contains(row.id)) break;
       }
+      // 全部分段已完成时，忽略过程中产生的软暂停标记（应正常完成）。
+      if (done >= segments.length) _softPause.remove(row.id);
       await sink.flush();
     } finally {
       await sink.close();
@@ -446,6 +488,48 @@ class DownloadManager extends Notifier<List<Download>> {
     }
   }
 
+  /// 流式取单个分段：整段收齐才返回（内存缓冲），期间按 content-length
+  /// 回报进度供暂停判断。取消/中断时缓冲丢弃——分段要么完整落盘，
+  /// 要么整段作废重下，不会把半段写进拼接文件。
+  Future<Uint8List> _fetchSegment(
+    String url,
+    Map<String, String> headers,
+    CancelToken token,
+    int rowId,
+  ) async {
+    final response = await _dio.get<ResponseBody>(
+      url,
+      options: Options(
+        headers: headers,
+        responseType: ResponseType.stream,
+        receiveTimeout: const Duration(minutes: 2),
+      ),
+      cancelToken: token,
+    );
+    final body = response.data!;
+    final total = body.contentLength > 0
+        ? body.contentLength
+        : int.tryParse(
+                response.headers.value(Headers.contentLengthHeader) ?? '',
+              ) ??
+              0;
+    final builder = BytesBuilder(copy: false);
+    var received = 0;
+    _segmentFraction[rowId] = 0;
+    try {
+      await for (final chunk in body.stream) {
+        builder.add(chunk);
+        received += chunk.length;
+        if (total > 0) {
+          _segmentFraction[rowId] = (received / total).clamp(0.0, 1.0);
+        }
+      }
+    } finally {
+      _segmentFraction.remove(rowId);
+    }
+    return builder.takeBytes();
+  }
+
   Future<Download?> _byId(int id) async {
     final all = await _repo.list();
     for (final d in all) {
@@ -454,12 +538,17 @@ class DownloadManager extends Notifier<List<Download>> {
     return null;
   }
 
-  /// 暂停：运行中任务取消 token（dio 抛 cancel 走 paused）；
+  /// 暂停：HLS 当前分段已过半 → 软暂停（不掐请求，等本段写完再停）；
+  /// 不足一半或非 HLS → 立即取消（dio 抛 cancel 走 paused）。
   /// 并发闸排队中/热重启残留的任务没有 token，直接落 paused——
   /// 闸内轮询发现状态非活跃会自行退出，不会开下（真机抓包：点暂停无效）。
   void pause(int id) {
     final token = _tokens[id];
     if (token != null) {
+      if (shouldSoftPauseSegment(_segmentFraction[id])) {
+        _softPause.add(id);
+        return;
+      }
       token.cancel();
       return;
     }
@@ -470,6 +559,13 @@ class DownloadManager extends Notifier<List<Download>> {
   Future<void> resume(int id) async {
     final row = await _byId(id);
     if (row == null || row.status == 'done') return;
+    if (_tokens.containsKey(id)) {
+      // 软暂停收尾中直接续跑：撤销标记即可，避免双开下载循环。
+      _softPause.remove(id);
+      await _repo.updateStatus(id, 'downloading');
+      _patch(id, status: 'downloading');
+      return;
+    }
     // 断点续传：保留进度，_download* 按文件长度/已下分段续下。
     await _repo.updateStatus(id, 'queued', errorMsg: '');
     _patch(id, status: 'queued', errorMsg: '');
@@ -480,6 +576,7 @@ class DownloadManager extends Notifier<List<Download>> {
 
   Future<void> remove(int id) async {
     _tokens[id]?.cancel();
+    _softPause.remove(id);
     final row = state.where((d) => d.id == id).firstOrNull;
     if (row != null && row.localPath.isNotEmpty) {
       try {
@@ -494,10 +591,11 @@ class DownloadManager extends Notifier<List<Download>> {
   }
 
   Future<void> pauseAll() async {
-    for (final token in _tokens.values) {
-      token.cancel();
+    for (final id in _tokens.keys.toList()) {
+      pause(id);
     }
     for (final d in state.where((d) => _activeStates.contains(d.status))) {
+      if (_softPause.contains(d.id)) continue; // 软暂停由下载循环收尾
       await _repo.updateStatus(d.id, 'paused');
       _patch(d.id, status: 'paused');
     }
