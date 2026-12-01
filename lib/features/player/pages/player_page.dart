@@ -336,6 +336,7 @@ class _PortraitBodyState extends ConsumerState<_PortraitBody> {
   final _scroll = ScrollController();
   final _currentRowKey = GlobalKey();
   String? _lastAligned;
+  var _groupStart = 0;
 
   @override
   void dispose() {
@@ -352,6 +353,8 @@ class _PortraitBodyState extends ConsumerState<_PortraitBody> {
     final args = state.args;
     final signature = '${args.src}|${args.bangumi}|$index';
     if (_lastAligned == signature) return;
+    // 当前不在用户正在查看的分组时，不把页面抢回当前集。
+    if (index < _groupStart || index >= _groupStart + episodeGroupSize) return;
     _lastAligned = signature;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || _lastAligned != signature) return;
@@ -359,7 +362,8 @@ class _PortraitBodyState extends ConsumerState<_PortraitBody> {
         _lastAligned = null; // 等下一次 build 重试
         return;
       }
-      final target = (index * 49.0)
+      final localIndex = index - _groupStart;
+      final target = (localIndex * 49.0)
           .clamp(0.0, _scroll.position.maxScrollExtent)
           .toDouble();
       _scroll.jumpTo(target);
@@ -377,6 +381,53 @@ class _PortraitBodyState extends ConsumerState<_PortraitBody> {
     });
   }
 
+  /// 长剧集范围 chips；点组只换显示范围并回到组首，不切播放、不重拉详情。
+  Widget _rangeChips(BuildContext context, int totalCount, ColorScheme cs) {
+    return SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      child: Row(
+        children: [
+          for (var start = 0; start < totalCount; start += episodeGroupSize)
+            Padding(
+              padding: const EdgeInsets.only(right: AppTokens.space2),
+              child: InkWell(
+                borderRadius: BorderRadius.circular(AppTokens.radiusChip),
+                onTap: () {
+                  setState(() => _groupStart = start);
+                  WidgetsBinding.instance.addPostFrameCallback((_) {
+                    if (mounted && _scroll.hasClients) _scroll.jumpTo(0);
+                  });
+                },
+                child: Container(
+                  height: 28,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: AppTokens.space3,
+                  ),
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    color: start == _groupStart
+                        ? cs.primary.withValues(alpha: 0.15)
+                        : cs.onSurface.withValues(alpha: 0.05),
+                    borderRadius: BorderRadius.circular(AppTokens.radiusChip),
+                  ),
+                  child: Text(
+                    '${start + 1}–${episodeGroupEnd(start, totalCount)}',
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w600,
+                      color: start == _groupStart
+                          ? cs.primary
+                          : cs.onSurface.withValues(alpha: 0.65),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final state = ref.watch(playerControllerProvider);
@@ -385,6 +436,21 @@ class _PortraitBodyState extends ConsumerState<_PortraitBody> {
     final episodeTitle = ref
         .read(playerControllerProvider.notifier)
         .currentEpisodeTitle;
+    final currentIndex = state.currentEpIndex;
+    final currentSignature = '${args.src}|${args.bangumi}|$currentIndex';
+    // 当前集变化（含首次详情到达/自动下一集）时跟随到其所在分组；
+    // 用户手动切组而当前集未变时不覆盖选择。
+    if (currentIndex >= 0 && _lastAligned != currentSignature) {
+      _groupStart = episodeGroupStart(currentIndex, state.episodes.length);
+    }
+    if (_groupStart >= state.episodes.length && state.episodes.isNotEmpty) {
+      _groupStart = episodeGroupStart(
+        state.episodes.length - 1,
+        state.episodes.length,
+      );
+    }
+    final visibleEnd = episodeGroupEnd(_groupStart, state.episodes.length);
+    final visibleEpisodes = state.episodes.sublist(_groupStart, visibleEnd);
     _scheduleCurrentAlignment(state);
 
     return Container(
@@ -508,6 +574,10 @@ class _PortraitBodyState extends ConsumerState<_PortraitBody> {
                         ),
                       ],
                     ),
+                    if (state.episodes.length > episodeGroupSize) ...[
+                      const SizedBox(height: AppTokens.space2),
+                      _rangeChips(context, state.episodes.length, cs),
+                    ],
                     const SizedBox(height: AppTokens.space3),
                   ],
                 ],
@@ -519,22 +589,25 @@ class _PortraitBodyState extends ConsumerState<_PortraitBody> {
             SliverPadding(
               padding: const EdgeInsets.symmetric(horizontal: 16),
               sliver: SliverEpisodeList(
-                titles: [for (final e in state.episodes) e.title],
-                urls: [for (final e in state.episodes) e.url],
-                currentIndex: state.currentEpIndex,
+                titles: [for (final e in visibleEpisodes) e.title],
+                urls: [for (final e in visibleEpisodes) e.url],
+                currentIndex:
+                    currentIndex >= _groupStart && currentIndex < visibleEnd
+                    ? currentIndex - _groupStart
+                    : -1,
                 currentRowKey: _currentRowKey,
                 onTap: (i) => unawaited(
                   ref
                       .read(playerControllerProvider.notifier)
-                      .switchEpisode(state.episodes[i].url),
+                      .switchEpisode(visibleEpisodes[i].url),
                 ),
                 downloadParamsOf: (i) => {
                   'pkg': args.src,
                   'bangumi': args.bangumi,
-                  'ep': state.episodes[i].url,
+                  'ep': visibleEpisodes[i].url,
                   'title': args.title,
                   'cover': state.cover,
-                  'eptitle': state.episodes[i].title,
+                  'eptitle': visibleEpisodes[i].title,
                 },
               ),
             ),

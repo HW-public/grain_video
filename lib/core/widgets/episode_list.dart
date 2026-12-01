@@ -6,6 +6,22 @@ import 'package:flutter_i18n/flutter_i18n.dart';
 import '../services/download_gateway.dart';
 import '../theme/tokens.dart';
 
+/// 长剧集每组集数（用户拍板 2026-12-01：20 集，分组更小、首屏更轻）。
+const episodeGroupSize = 20;
+
+/// 当前集所在组的起始下标（0 基）；无当前集/空列表返回 0。
+int episodeGroupStart(int currentIndex, int totalCount) {
+  if (totalCount <= 0 || currentIndex < 0) return 0;
+  final safeIndex = currentIndex >= totalCount ? totalCount - 1 : currentIndex;
+  return (safeIndex ~/ episodeGroupSize) * episodeGroupSize;
+}
+
+/// 指定组的结束下标（开区间），最大不超过总集数。
+int episodeGroupEnd(int groupStart, int totalCount) {
+  final start = groupStart.clamp(0, totalCount);
+  return (start + episodeGroupSize).clamp(start, totalCount);
+}
+
 /// 选集列表（懒加载 Sliver 版，播放页使用）：
 /// 白卡底（首行/末行圆角）、行高 48、当前集主色加粗；行尾下载图标经
 /// [DownloadGateway] 就地入队，已入队显示实心勾。
