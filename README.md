@@ -89,9 +89,9 @@ Gradle 镜像：全局 `init.d/mirrors.gradle` 已配。
 GitHub Release；wasm 原生库从 grain_engine 仓的 `wasm-run-*` Release 拉取。
 应用内升级按设备 ABI 自动选包；Release body 首行加 `[force]` 为强制更新。
 
-Release 正文优先级：仓库内 `release-notes/<tag>.md`（随代码提交、可回溯）
-→ tag 注解 → 自动生成提交列表。日常发版只需新增
-`release-notes/v1.0.2.md` 并推送 tag，无需再回网页编辑。
+Release 正文与构建解耦：正文写在仓库 `release-notes/<tag>.md`（随代码提交、
+可回溯），发布后在 Actions 运行 `Update release notes`（填 tag）即可写入，
+不重新构建；发布流程本身只用 `generate_release_notes` 兜底。
 仓库 Secrets：`KEY_PROPERTIES` / `KEYSTORE_JKS`（均为 base64）。
 
 ## 签名
