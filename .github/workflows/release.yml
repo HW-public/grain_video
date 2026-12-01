@@ -74,10 +74,28 @@ jobs:
       # universal 兜底包：不知道选哪个 ABI 的用户无脑下这个（全兼容，体积大）。
       - run: flutter build apk --release
 
+      # 正文优先取 tag 注解（发版时 git tag -a -m "..."）。
+      # 注解为空才回退自动生成提交列表；[force] 仍按首行识别。
+      - name: Read release notes from tag annotation
+        id: notes
+        run: |
+          BODY=$(git tag -l --format='%(contents)' "${{ github.ref_name }}")
+          if [ -z "$BODY" ]; then
+            echo "empty=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "empty=false" >> "$GITHUB_OUTPUT"
+            {
+              echo "body<<RELEASE_NOTES_EOF"
+              echo "$BODY"
+              echo "RELEASE_NOTES_EOF"
+            } >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           files: |
             build/app/outputs/flutter-apk/app-*-release.apk
             build/app/outputs/flutter-apk/app-release.apk
-          generate_release_notes: true
+          body: ${{ steps.notes.outputs.body }}
+          generate_release_notes: ${{ steps.notes.outputs.empty == 'true' }}
