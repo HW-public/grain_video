@@ -18,7 +18,7 @@ void main() {
   setUp(() => db = AppDatabase.forTesting(NativeDatabase.memory()));
   tearDown(() => db.close());
 
-  Widget buildSubject({ProviderContainer? container}) {
+  Widget buildSubject({ProviderContainer? container, int index = 1}) {
     final app = MaterialApp(
       localizationsDelegates: [
         FlutterI18nDelegate(
@@ -35,7 +35,7 @@ void main() {
       supportedLocales: const [Locale('zh'), Locale('en')],
       // 底部导航现由 HeHeAppShell 统一挂载；直出页面时由 scope 告知
       // 搜索 tab 可见（触发输入框聚焦）。
-      home: const AppTabScope(index: 1, child: SearchPage()),
+      home: AppTabScope(index: index, child: const SearchPage()),
     );
     // 搜索历史已持久化：默认注入内存数据库。
     final effective =
@@ -57,6 +57,19 @@ void main() {
     // 空历史：历史区隐藏；空插件：源筛选行隐藏。
     expect(find.textContaining(tr(tester, 'search.history')), findsNothing);
     expect(find.textContaining(tr(tester, 'search.filterAll')), findsNothing);
+  });
+
+  testWidgets('离开搜索 tab 立即释放焦点，避免返回二级页后键盘自动弹出', (tester) async {
+    await tester.pumpWidget(buildSubject(index: 1));
+    await tester.pumpAndSettle();
+    final node = tester.widget<TextField>(find.byType(TextField)).focusNode!;
+    expect(node.hasFocus, isTrue);
+
+    // 切到其它 tab（如「我的」）后焦点必须释放：否则从二级页返回时
+    // Flutter 会把焦点还给离屏搜索框，键盘自己弹出。
+    await tester.pumpWidget(buildSubject(index: 2));
+    await tester.pumpAndSettle();
+    expect(node.hasFocus, isFalse);
   });
 
   testWidgets('键盘提交关键词后空插件列表显示无插件提示，不崩溃', (tester) async {

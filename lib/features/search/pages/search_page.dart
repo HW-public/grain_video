@@ -39,7 +39,9 @@ class _SearchPageState extends ConsumerState<SearchPage> {
   }
 
   /// 分支常驻树（IndexedStack），仅在搜索 tab 可见时请求输入框焦点，
-  /// 避免 App 启动时焦点/键盘被离屏搜索页抢走。
+  /// 避免 App 启动时焦点/键盘被离屏搜索页抢走；离开搜索 tab 立即释放
+  /// 焦点——否则从「我的」等页面返回二级路由时，Flutter 会把焦点还给
+  /// 离屏搜索框，导致键盘自己弹出（真机复现）。
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
@@ -48,6 +50,8 @@ class _SearchPageState extends ConsumerState<SearchPage> {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted && !_focusNode.hasFocus) _focusNode.requestFocus();
       });
+    } else if (tab != 1 && _focusNode.hasFocus) {
+      _focusNode.unfocus();
     }
     _tab = tab;
   }
