@@ -76,22 +76,18 @@
     "updateBadge": "New episodes"
   },
   "detail": {
-    "play": "▶ Play",
-    "favorite": "☆ Favorite",
-    "favorited": "★ Favorited",
+    "favorite": "Favorite",
+    "favorited": "Favorited",
     "favoriteAdded": "Added to favorites",
     "favoriteRemoved": "Removed from favorites",
-    "follow": "🔔 Follow",
+    "follow": "Follow",
     "followed": "Following",
     "episodes": "Episodes",
     "episodeCount": "{count} episodes",
     "expand": "Expand",
     "collapse": "Collapse",
-    "noEpisodes": "No episodes yet",
     "noDescription": "No description",
-    "pluginMissing": "Plugin not installed",
-    "totalEpisodes": "{count} eps",
-    "source": "Source: {name}"
+    "totalEpisodes": "{count} eps"
   },
   "me": {
     "history": "History",
@@ -248,6 +244,7 @@
     "startAll": "Start all",
     "enqueue": "Download episode",
     "enqueueFailed": "Failed to enqueue",
+    "enqueued": "Added to downloads",
     "removeTitle": "Delete download",
     "removeHint": "The local file will also be removed."
   },

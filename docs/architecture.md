@@ -25,8 +25,7 @@ lib/
     │   └── widgets/
     ├── home/            #   首页（latest 瀑布流 + 源切换）
     ├── search/          #   搜索（跨插件）
-    ├── detail/          #   详情 + 选集
-    ├── player/          #   播放（media_kit 单例）
+    ├── player/          #   播放页（视频 + 条目信息/选集/简介，详情已并入）
     └── library/         #   收藏 / 追番 / 观看历史
 ```
 

@@ -8,7 +8,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/theme/tokens.dart';
 import '../../../core/exceptions/error_text.dart';
 import '../../../core/settings/app_settings.dart';
+import '../../../core/widgets/episode_list.dart';
+import '../../../extension/models.dart';
+import '../providers/bangumi_providers.dart';
 import '../providers/player_providers.dart';
+import '../widgets/bangumi_info.dart';
 import '../widgets/gesture_hint_overlay.dart';
 import '../widgets/player_video_area.dart';
 
@@ -76,15 +80,26 @@ class _PlayerPageState extends ConsumerState<PlayerPage> {
     }
   }
 
+  /// 全屏（用户拍板 2026-12-01）：按视频源方向选全屏模式——
+  /// 竖屏源（高 > 宽）保持竖屏全屏，其余进入横屏全屏。
+  /// 视频尺寸取自播后 media_kit 的元数据；未知（0）时按横屏处理。
   Future<void> _enterImmersive() async {
+    final player = ref.read(playerProvider);
+    final w = player.state.width;
+    final h = player.state.height;
+    final portraitSource = w > 0 && h > w;
     setState(() {
       _immersive = true;
       _controlsVisible = true;
     });
-    await _setOrientations(const [
-      DeviceOrientation.landscapeLeft,
-      DeviceOrientation.landscapeRight,
-    ]);
+    await _setOrientations(
+      portraitSource
+          ? const [DeviceOrientation.portraitUp]
+          : const [
+              DeviceOrientation.landscapeLeft,
+              DeviceOrientation.landscapeRight,
+            ],
+    );
     await SystemChrome.setEnabledSystemUIMode(
       SystemUiMode.immersiveSticky,
     ).catchError((Object _) => SystemUiMode.manual);
@@ -234,48 +249,95 @@ class _PlayerPageState extends ConsumerState<PlayerPage> {
                         ),
                     ],
                   ),
-                  const SizedBox(height: 12),
                   if (state.episodes.isNotEmpty) ...[
+                    const SizedBox(height: AppTokens.space1),
                     Text(
-                      FlutterI18n.translate(context, 'player.episodes'),
-                      style: TextStyle(
-                        fontSize: 14,
-                        fontWeight: FontWeight.w600,
-                        color: cs.onSurface,
+                      FlutterI18n.translate(
+                        context,
+                        'detail.totalEpisodes',
+                        translationParams: {
+                          'count': '${state.episodes.length}',
+                        },
                       ),
-                    ),
-                    const SizedBox(height: 8),
-                    _EpisodeGrid(
-                      currentIndex: state.currentEpIndex,
-                      onSelect: (url) => unawaited(
-                        ref
-                            .read(playerControllerProvider.notifier)
-                            .switchEpisode(url),
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-                  ],
-                  if (state.description.isNotEmpty) ...[
-                    Text(
-                      FlutterI18n.translate(context, 'player.synopsis'),
                       style: TextStyle(
-                        fontSize: 14,
-                        fontWeight: FontWeight.w600,
-                        color: cs.onSurface,
-                      ),
-                    ),
-                    const SizedBox(height: 8),
-                    Text(
-                      state.description,
-                      maxLines: 5,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 12.5,
-                        height: 1.7,
+                        fontSize: 11,
                         color: cs.onSurface.withValues(alpha: 0.65),
                       ),
                     ),
                   ],
+                  const SizedBox(height: AppTokens.space3),
+                  // 用户拍板 2026-12-01：详情页并入播放页——视频下方直接承接
+                  // 详情内容：收藏/追番 → 选集列表（行内下载）→ 简介。
+                  // 控制条「选集」按钮仍可快速打开选集弹层。
+                  BangumiActionBar(
+                    bangumi: BangumiRef(src: args.src, url: args.bangumi),
+                    detail: BangumiDetail(
+                      title: args.title,
+                      cover: state.cover,
+                      description: state.description,
+                      episodes: state.episodes,
+                    ),
+                  ),
+                  const SizedBox(height: AppTokens.space4),
+                  if (state.episodes.isNotEmpty) ...[
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Text(
+                          FlutterI18n.translate(context, 'detail.episodes'),
+                          style: TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.w700,
+                            color: cs.onSurface,
+                          ),
+                        ),
+                        Text(
+                          FlutterI18n.translate(
+                            context,
+                            'detail.episodeCount',
+                            translationParams: {
+                              'count': '${state.episodes.length}',
+                            },
+                          ),
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                            color: cs.primary,
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: AppTokens.space3),
+                    EpisodeList(
+                      titles: [for (final e in state.episodes) e.title],
+                      urls: [for (final e in state.episodes) e.url],
+                      currentIndex: state.currentEpIndex,
+                      onTap: (i) => unawaited(
+                        ref
+                            .read(playerControllerProvider.notifier)
+                            .switchEpisode(state.episodes[i].url),
+                      ),
+                      downloadParamsOf: (i) => {
+                        'pkg': args.src,
+                        'bangumi': args.bangumi,
+                        'ep': state.episodes[i].url,
+                        'title': args.title,
+                        'cover': state.cover,
+                        'eptitle': state.episodes[i].title,
+                      },
+                    ),
+                    const SizedBox(height: AppTokens.space4),
+                  ],
+                  Text(
+                    FlutterI18n.translate(context, 'player.synopsis'),
+                    style: TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w700,
+                      color: cs.onSurface,
+                    ),
+                  ),
+                  const SizedBox(height: AppTokens.space2),
+                  DescriptionBlock(text: state.description),
                 ],
               ),
             ),
@@ -285,8 +347,9 @@ class _PlayerPageState extends ConsumerState<PlayerPage> {
     );
   }
 
-  /// 横屏：全屏视频 + 顶部/底部遮罩控制条，‹ 逐级返回。
-  Widget _buildLandscape(PlayerViewState state) {
+  /// 全屏：黑底满屏视频 + 顶部/底部遮罩控制条，‹ 退出全屏。
+  /// 横屏源进横屏全屏；竖屏源保持竖屏全屏（同一套沉浸控件）。
+  Widget _buildFullscreen(PlayerViewState state) {
     return Scaffold(
       backgroundColor: AppTokens.darkBg,
       body: PopScope(
@@ -304,64 +367,6 @@ class _PlayerPageState extends ConsumerState<PlayerPage> {
           onBack: () => unawaited(_exitImmersive()),
         ),
       ),
-    );
-  }
-}
-
-/// 竖屏剧集网格（4 列，当前集=主色字 + 浅绿底，同详情页 EpGrid 范式）。
-class _EpisodeGrid extends ConsumerWidget {
-  const _EpisodeGrid({required this.currentIndex, required this.onSelect});
-
-  final int currentIndex;
-  final ValueChanged<String> onSelect;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final episodes = ref.watch(playerControllerProvider).episodes;
-    final cs = Theme.of(context).colorScheme;
-
-    return GridView.builder(
-      shrinkWrap: true,
-      physics: const NeverScrollableScrollPhysics(),
-      gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-        crossAxisCount: 4,
-        mainAxisSpacing: 8,
-        crossAxisSpacing: 8,
-        childAspectRatio: 16 / 9,
-      ),
-      itemCount: episodes.length,
-      itemBuilder: (context, i) {
-        final current = i == currentIndex;
-        return InkWell(
-          borderRadius: BorderRadius.circular(AppTokens.radiusCard),
-          onTap: () => onSelect(episodes[i].url),
-          child: Container(
-            decoration: BoxDecoration(
-              color: current
-                  ? cs.primary.withValues(alpha: 0.15)
-                  : cs.onSurface.withValues(alpha: 0.05),
-              borderRadius: BorderRadius.circular(AppTokens.radiusCard),
-              border: Border.all(
-                color: current ? cs.primary : Theme.of(context).dividerColor,
-              ),
-            ),
-            child: Center(
-              child: Text(
-                episodes[i].title.isEmpty ? '${i + 1}' : episodes[i].title,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w600,
-                  color: current
-                      ? cs.primary
-                      : cs.onSurface.withValues(alpha: 0.65),
-                ),
-              ),
-            ),
-          ),
-        );
-      },
     );
   }
 }

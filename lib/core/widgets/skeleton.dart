@@ -88,7 +88,8 @@ class SkeletonBox extends StatelessWidget {
 }
 
 /// 封面卡网格骨架（首页「最近更新」/搜索结果同形）：
-/// 两列 16:9 封面 + 标题行 + 副标行，与 BangumiCard 布局同构。
+/// 两列封面 + 标题行 + 副标行，与 BangumiCard 布局同构；
+/// 封面按 2:3 竖海报回退比例占位（与卡片解析出真实比例前的形态一致）。
 class SkeletonBangumiGrid extends StatelessWidget {
   const SkeletonBangumiGrid({super.key, this.rows = 2});
 
@@ -109,7 +110,7 @@ class SkeletonBangumiGrid extends StatelessWidget {
           builder: (context, constraints) {
             const gap = 10.0;
             final cardWidth = (constraints.maxWidth - gap) / 2;
-            final coverHeight = cardWidth / AppTokens.coverRatioVideo;
+            final coverHeight = cardWidth / AppTokens.coverRatioComic;
             return Column(
               children: [
                 for (var r = 0; r < rows; r++) ...[

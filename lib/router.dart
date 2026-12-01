@@ -1,7 +1,6 @@
 import 'package:go_router/go_router.dart';
 
 import 'app_shell.dart';
-import 'features/detail/routes.dart';
 import 'features/downloads/routes.dart';
 import 'features/extensions/routes.dart';
 import 'features/home/routes.dart';
@@ -28,7 +27,6 @@ GoRouter buildAppRouter({String? initialLocation}) => GoRouter(
       ],
     ),
     ...sourceRoutes,
-    ...detailRoutes,
     ...playerRoutes,
     ...extensionsRoutes,
     ...meSubRoutes,

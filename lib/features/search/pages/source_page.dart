@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_staggered_grid_view/flutter_staggered_grid_view.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../core/routes.dart';
@@ -87,40 +88,69 @@ class _SourcePageState extends ConsumerState<SourcePage> {
   }
 }
 
-/// 两列成对切行：与首页「最近更新」的 Wrap 逐像素一致
-///（卡高=卡片自然高，任意字体缩放不错位）。
-List<List<BangumiItem>> _chunkRows(List<BangumiItem> items) => [
-  for (var i = 0; i < items.length; i += 2)
-    items.sublist(i, i + 2 > items.length ? items.length : i + 2),
-];
-
-/// 一行两张卡（右槽可空），列距 10，卡宽均分。
-/// 卡宽显式算给 BangumiCard（其封面按 width 定尺寸；不传会回退默认 160，
-/// 封面偏窄、列距被撑大——布局与首页不一致的根因）。
-Widget _cardRow(
-  List<BangumiItem> pair,
-  Widget Function(BangumiItem item, double width) card,
-) {
-  return Padding(
-    padding: const EdgeInsets.only(bottom: 10),
-    child: LayoutBuilder(
-      builder: (context, constraints) {
-        const gap = 10.0;
-        final cardWidth = (constraints.maxWidth - gap) / 2;
-        return Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Expanded(child: card(pair[0], cardWidth)),
-            const SizedBox(width: gap),
-            Expanded(
-              child: pair.length > 1
-                  ? card(pair[1], cardWidth)
-                  : const SizedBox.shrink(),
+/// 两列瀑布流卡片网格（用户拍板 2026-12-01：卡片高度随海报比例）。
+/// 卡宽显式算给 BangumiCard（其封面按 width 定尺寸）；触底回调交给外层
+/// NotificationListener 判读。
+Widget _posterGrid({
+  required BuildContext context,
+  required List<BangumiItem> items,
+  required String sourcePackage,
+  required ScrollController controller,
+  bool hasMore = false,
+  bool loadingMore = false,
+}) {
+  return LayoutBuilder(
+    builder: (context, constraints) {
+      const padding = 16.0;
+      const gap = 10.0;
+      final cardWidth = (constraints.maxWidth - padding * 2 - gap) / 2;
+      return CustomScrollView(
+        controller: controller,
+        physics: const AlwaysScrollableScrollPhysics(),
+        slivers: [
+          SliverPadding(
+            padding: const EdgeInsets.symmetric(horizontal: padding),
+            sliver: SliverMasonryGrid.count(
+              crossAxisCount: 2,
+              mainAxisSpacing: gap,
+              crossAxisSpacing: gap,
+              childCount: items.length,
+              itemBuilder: (context, i) {
+                final item = items[i];
+                return BangumiCard(
+                  coverUrl: item.cover,
+                  title: item.title,
+                  update: item.update,
+                  width: cardWidth,
+                  onTap: () => context.push(
+                    '${AppRoutes.player}'
+                    '?bangumi=${Uri.encodeComponent(item.url)}'
+                    '&src=${Uri.encodeComponent(sourcePackage)}'
+                    '&title=${Uri.encodeComponent(item.title)}',
+                  ),
+                );
+              },
             ),
-          ],
-        );
-      },
-    ),
+          ),
+          if (hasMore || loadingMore)
+            SliverToBoxAdapter(
+              child: Center(
+                child: loadingMore
+                    ? const Padding(
+                        padding: EdgeInsets.all(12),
+                        child: SizedBox(
+                          width: 20,
+                          height: 20,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        ),
+                      )
+                    : const SizedBox(height: 24),
+              ),
+            ),
+          const SliverPadding(padding: EdgeInsets.only(bottom: 16)),
+        ],
+      );
+    },
   );
 }
 
@@ -214,7 +244,6 @@ class _LatestGridState extends ConsumerState<_LatestGrid> {
         final notifier = ref.read(sourceLatestProvider(widget.entry).notifier);
         final hasMore = notifier.hasMore;
         final loadingMore = value.isLoading && items.isNotEmpty;
-        final rows = _chunkRows(items);
 
         final grid = RefreshIndicator(
           // 下拉刷新：重拉该源第一页（分页状态归位由 build 重建保证）。
@@ -229,39 +258,13 @@ class _LatestGridState extends ConsumerState<_LatestGrid> {
               }
               return false;
             },
-            child: ListView.builder(
+            child: _posterGrid(
+              context: context,
+              items: items,
+              sourcePackage: widget.entry.info.package,
               controller: _controller,
-              physics: const AlwaysScrollableScrollPhysics(),
-              padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-              itemCount: rows.length + (hasMore || loadingMore ? 1 : 0),
-              itemBuilder: (context, i) {
-                if (i >= rows.length) {
-                  return Center(
-                    child: loadingMore
-                        ? const Padding(
-                            padding: EdgeInsets.all(12),
-                            child: SizedBox(
-                              width: 20,
-                              height: 20,
-                              child: CircularProgressIndicator(strokeWidth: 2),
-                            ),
-                          )
-                        : const SizedBox(height: 24),
-                  );
-                }
-                return _cardRow(rows[i], (item, width) {
-                  return BangumiCard(
-                    coverUrl: item.cover,
-                    title: item.title,
-                    update: item.update,
-                    width: width,
-                    onTap: () => context.push(
-                      '${AppRoutes.detail}?url=${Uri.encodeComponent(item.url)}'
-                      '&src=${Uri.encodeComponent(widget.entry.info.package)}',
-                    ),
-                  );
-                });
-              },
+              hasMore: hasMore,
+              loadingMore: loadingMore,
             ),
           ),
         );
@@ -325,7 +328,6 @@ class _SearchResultsState extends ConsumerState<_SearchResults> {
             message: '「${widget.keyword}」没有结果',
           );
         }
-        final rows = _chunkRows(items);
         final grid = RefreshIndicator(
           // 下拉刷新：重跑该关键词搜索。
           onRefresh: () => ref.refresh(
@@ -334,25 +336,11 @@ class _SearchResultsState extends ConsumerState<_SearchResults> {
               package: widget.package,
             )).future,
           ),
-          child: ListView.builder(
+          child: _posterGrid(
+            context: context,
+            items: items,
+            sourcePackage: widget.package,
             controller: _controller,
-            physics: const AlwaysScrollableScrollPhysics(),
-            padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-            itemCount: rows.length,
-            itemBuilder: (context, i) {
-              return _cardRow(rows[i], (item, width) {
-                return BangumiCard(
-                  coverUrl: item.cover,
-                  title: item.title,
-                  update: item.update,
-                  width: width,
-                  onTap: () => context.push(
-                    '${AppRoutes.detail}?url=${Uri.encodeComponent(item.url)}'
-                    '&src=${Uri.encodeComponent(widget.package)}',
-                  ),
-                );
-              });
-            },
           ),
         );
         return Stack(

@@ -5,7 +5,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../../core/routes.dart';
 import '../../../core/theme/tokens.dart';
-import '../../../core/widgets/cached_image.dart';
+import '../../../core/widgets/adaptive_cover.dart';
 import '../../../core/widgets/async_view.dart';
 import '../../../data/db/database.dart';
 import '../utils/date_format.dart';
@@ -52,8 +52,10 @@ class FollowsPage extends ConsumerWidget {
 
   void _openDetail(BuildContext context, Follow item) {
     context.push(
-      '${AppRoutes.detail}?src=${Uri.encodeComponent(item.sourcePackage)}'
-      '&url=${Uri.encodeComponent(item.bangumiUrl)}',
+      '${AppRoutes.player}'
+      '?bangumi=${Uri.encodeComponent(item.bangumiUrl)}'
+      '&src=${Uri.encodeComponent(item.sourcePackage)}'
+      '&title=${Uri.encodeComponent(item.title)}',
     );
   }
 }
@@ -169,7 +171,7 @@ class _Poster extends StatelessWidget {
     }
     return ClipRRect(
       borderRadius: radius,
-      child: CachedImage(url: url, width: width, height: height),
+      child: AdaptiveCover(url: url, width: width, height: height),
     );
   }
 }

@@ -9,7 +9,7 @@ import '../../../core/routes.dart';
 import '../../../core/theme/tokens.dart';
 import '../../../core/exceptions/error_text.dart';
 import '../../../core/widgets/async_view.dart';
-import '../../../core/widgets/cached_image.dart';
+import '../../../core/widgets/adaptive_cover.dart';
 import '../../../core/widgets/swipe_delete_tile.dart';
 import '../providers/download_manager.dart';
 
@@ -496,7 +496,7 @@ class _Cover extends StatelessWidget {
     }
     return ClipRRect(
       borderRadius: BorderRadius.circular(AppTokens.space2),
-      child: CachedImage(url: url, width: width, height: height),
+      child: AdaptiveCover(url: url, width: width, height: height),
     );
   }
 }

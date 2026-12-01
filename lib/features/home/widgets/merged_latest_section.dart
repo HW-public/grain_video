@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_i18n/flutter_i18n.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_staggered_grid_view/flutter_staggered_grid_view.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../core/routes.dart';
@@ -59,22 +60,30 @@ class MergedLatestSection extends ConsumerWidget {
                 builder: (context, constraints) {
                   const gap = 10.0;
                   final cardWidth = (constraints.maxWidth - gap) / 2;
-                  return Wrap(
-                    spacing: gap,
-                    runSpacing: gap,
-                    children: [
-                      for (final hit in gridItems)
-                        BangumiCard(
-                          coverUrl: hit.item.cover,
-                          title: hit.item.title,
-                          update: hit.item.update,
-                          width: cardWidth,
-                          onTap: () => context.push(
-                            '${AppRoutes.detail}?url=${Uri.encodeComponent(hit.item.url)}'
-                            '&src=${Uri.encodeComponent(hit.sourcePackage)}',
-                          ),
+                  // 用户拍板 2026-12-01：网格随海报比例变化 → 瀑布流，
+                  // 两列独立堆叠（竖海报高、横海报矮，不留行内空档）。
+                  return MasonryGridView.count(
+                    shrinkWrap: true,
+                    physics: const NeverScrollableScrollPhysics(),
+                    crossAxisCount: 2,
+                    mainAxisSpacing: gap,
+                    crossAxisSpacing: gap,
+                    itemCount: gridItems.length,
+                    itemBuilder: (context, i) {
+                      final hit = gridItems[i];
+                      return BangumiCard(
+                        coverUrl: hit.item.cover,
+                        title: hit.item.title,
+                        update: hit.item.update,
+                        width: cardWidth,
+                        onTap: () => context.push(
+                          '${AppRoutes.player}'
+                          '?bangumi=${Uri.encodeComponent(hit.item.url)}'
+                          '&src=${Uri.encodeComponent(hit.sourcePackage)}'
+                          '&title=${Uri.encodeComponent(hit.item.title)}',
                         ),
-                    ],
+                      );
+                    },
                   );
                 },
               ),

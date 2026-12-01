@@ -39,6 +39,7 @@ dependencies:
   screen_brightness: ^2.1.0 # 播放器手势：屏幕亮度调节
   url_launcher: ^6.3.1 # 外链打开（关于页 GitHub/反馈）
   share_plus: ^10.1.4 # 分享（关于页）
+  flutter_staggered_grid_view: ^0.7.0 # 搜索结果瀑布流（卡片随海报比例）
 
   # WASM 插件引擎（唯一插件线路），独立仓库维护。
   # 联调期用 path 依赖；grain_video 发布前 grain_engine 需先发 pub.dev。

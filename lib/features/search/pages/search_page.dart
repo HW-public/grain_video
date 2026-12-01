@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_i18n/flutter_i18n.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_staggered_grid_view/flutter_staggered_grid_view.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../core/routes.dart';
@@ -397,36 +398,28 @@ class _ResultView extends ConsumerWidget {
                   : LayoutBuilder(
                       builder: (context, constraints) {
                         // 帧：左右边距 16、列间距 8、行距 15。
-                        // GridView.builder 懒构建：滑到才创建卡片/发起封面请求。
+                        // 用户拍板 2026-12-01：网格随海报比例变化 → 瀑布流，
+                        // 卡高不再固定预算（竖海报高、横海报矮），懒构建保留。
                         const padding = AppTokens.space4;
                         const columnGap = AppTokens.space2;
-                        final cardWidth =
-                            (constraints.maxWidth - padding * 2 - columnGap) /
-                            2;
-                        // 卡高预算与卡片布局单源（BangumiCard.gridHeight）：
-                        // 行高已钉死，任何字体/字号下内容精确等于预算。
-                        final scaler = MediaQuery.textScalerOf(context);
-                        final cardHeight = BangumiCard.gridHeight(
-                          cardWidth,
-                          scaler,
-                        );
-                        return GridView.builder(
+                        return MasonryGridView.count(
                           padding: const EdgeInsets.fromLTRB(
                             padding,
                             9,
                             padding,
                             padding,
                           ),
-                          gridDelegate:
-                              SliverGridDelegateWithMaxCrossAxisExtent(
-                                maxCrossAxisExtent: cardWidth,
-                                mainAxisSpacing: 15,
-                                crossAxisSpacing: columnGap,
-                                mainAxisExtent: cardHeight,
-                              ),
+                          crossAxisCount: 2,
+                          mainAxisSpacing: 15,
+                          crossAxisSpacing: columnGap,
                           itemCount: visible.length,
                           itemBuilder: (context, i) {
                             final hit = visible[i];
+                            final cardWidth =
+                                (constraints.maxWidth -
+                                    padding * 2 -
+                                    columnGap) /
+                                2;
                             return BangumiCard(
                               coverUrl: hit.item.cover,
                               title: hit.item.title,
@@ -434,8 +427,10 @@ class _ResultView extends ConsumerWidget {
                               subtitle: hit.source.name,
                               width: cardWidth,
                               onTap: () => context.push(
-                                '${AppRoutes.detail}?url=${Uri.encodeComponent(hit.item.url)}'
-                                '&src=${Uri.encodeComponent(hit.source.package)}',
+                                '${AppRoutes.player}'
+                                '?bangumi=${Uri.encodeComponent(hit.item.url)}'
+                                '&src=${Uri.encodeComponent(hit.source.package)}'
+                                '&title=${Uri.encodeComponent(hit.item.title)}',
                               ),
                             );
                           },

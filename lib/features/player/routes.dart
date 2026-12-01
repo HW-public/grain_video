@@ -4,8 +4,9 @@ import '../../core/routes.dart';
 import 'pages/player_page.dart';
 import 'providers/player_providers.dart';
 
-/// 播放器路由。入参走 queryParams：
-/// ep（剧集 url）、src（插件 package）、title（条目标题）、bangumi（条目 url）。
+/// 播放页路由（详情页已并入）。入参走 queryParams：
+/// src（插件 package）+ bangumi（条目 url）必填；ep（剧集 url）可选——
+/// 缺省时进页自动选集（优先历史续播集，否则第一集）；title 仅作占位标题。
 abstract final class PlayerRoutes {
   static const String player = AppRoutes.player;
 }

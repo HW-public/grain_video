@@ -5,7 +5,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../../core/routes.dart';
 import '../../../core/theme/tokens.dart';
-import '../../../core/widgets/cached_image.dart';
+import '../../../core/widgets/adaptive_cover.dart';
 import '../../../core/widgets/skeleton.dart';
 import '../../../data/db/database.dart';
 import '../providers/home_providers.dart';
@@ -183,9 +183,10 @@ class _HeroCard extends StatelessWidget {
       color: Colors.transparent,
       child: InkWell(
         onTap: () => context.push(
-          '${AppRoutes.detail}'
-          '?url=${Uri.encodeComponent(item.bangumiUrl)}'
-          '&src=${Uri.encodeComponent(item.sourcePackage)}',
+          '${AppRoutes.player}'
+          '?bangumi=${Uri.encodeComponent(item.bangumiUrl)}'
+          '&src=${Uri.encodeComponent(item.sourcePackage)}'
+          '&title=${Uri.encodeComponent(item.title)}',
         ),
         borderRadius: BorderRadius.circular(24),
         child: Ink(
@@ -198,11 +199,18 @@ class _HeroCard extends StatelessWidget {
             fit: StackFit.expand,
             children: [
               // 用户拍板（2026-11-23）：hero 放影片封面图；无图回退纯色主色。
-              // 全幅铺图 + 底部渐变压暗，保证文字/播放钮可读。
+              // 2026-12-01 用户要求轮播同策略：比例失配不硬裁，完整显示 +
+              // 模糊铺底；底部渐变压暗保证文字/播放钮可读。
               if (item.cover.isNotEmpty)
                 ClipRRect(
                   borderRadius: BorderRadius.circular(24),
-                  child: CachedImage(url: item.cover, fit: BoxFit.cover),
+                  child: LayoutBuilder(
+                    builder: (context, constraints) => AdaptiveCover(
+                      url: item.cover,
+                      width: constraints.maxWidth,
+                      height: constraints.maxHeight,
+                    ),
+                  ),
                 ),
               if (item.cover.isNotEmpty)
                 const DecoratedBox(

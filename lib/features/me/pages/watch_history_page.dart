@@ -6,7 +6,7 @@ import 'package:go_router/go_router.dart';
 import '../../../core/routes.dart';
 import '../../../core/theme/tokens.dart';
 import '../../../core/widgets/app_dialog.dart';
-import '../../../core/widgets/cached_image.dart';
+import '../../../core/widgets/adaptive_cover.dart';
 import '../../../core/widgets/async_view.dart';
 import '../../../core/widgets/swipe_delete_tile.dart';
 import '../../../data/db/database.dart';
@@ -326,7 +326,7 @@ class _Cover extends StatelessWidget {
     }
     return ClipRRect(
       borderRadius: radius,
-      child: CachedImage(url: url, width: width, height: height),
+      child: AdaptiveCover(url: url, width: width, height: height),
     );
   }
 }

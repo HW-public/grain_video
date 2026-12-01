@@ -34,11 +34,18 @@ class PlayerArgs {
   /// 条目 url。
   final String bangumi;
 
+  /// 可取流的最小入参：src + bangumi（ep 缺省时进页自动选集）。
+  bool get isEntryValid => src.isNotEmpty && bangumi.isNotEmpty;
+
   /// ep + src 齐备才允许发起取流。
   bool get isValid => ep.isNotEmpty && src.isNotEmpty;
 
-  PlayerArgs copyWith({String? ep}) =>
-      PlayerArgs(ep: ep ?? this.ep, src: src, title: title, bangumi: bangumi);
+  PlayerArgs copyWith({String? ep, String? title}) => PlayerArgs(
+    ep: ep ?? this.ep,
+    src: src,
+    title: title ?? this.title,
+    bangumi: bangumi,
+  );
 }
 
 /// 播放器视图状态（取流/选集维度；播放位置走 [Player] 流）。
@@ -201,11 +208,14 @@ class PlayerController extends Notifier<PlayerViewState> {
     return const PlayerViewState(loading: true);
   }
 
-  /// 进入播放页：校验入参 → 找插件 → callWatch 取流 → callDetail 拉选集
-  /// → 读历史进度 → open()。
+  /// 进入播放页（详情页已并入本页）：校验入参 → 找插件 → 细节见内。
+  ///
+  /// 入参只需 src + bangumi；ep 缺省时自动拉详情选集：优先历史里最近
+  /// 看过的该条目集（续播），否则第一集。ep 直入（历史/下载）时保持
+  /// 原有时序——先起播、再补详情，不拖慢播放。
   Future<void> load(PlayerArgs args) async {
     ref.read(preloadedStreamsProvider.notifier).clear();
-    if (!args.isValid) {
+    if (!args.isEntryValid) {
       state = PlayerViewState(
         args: args,
         error: StateError('missing player params'),
@@ -232,26 +242,58 @@ class PlayerController extends Notifier<PlayerViewState> {
       if (entry == null) {
         throw PluginException('plugin not installed: ${args.src}');
       }
+
+      // 条目详情（选集/简介/封面）；懒加载一次，避免重复 callDetail。
+      var episodes = const <Episode>[];
+      var description = '';
+      var cover = '';
+      var title = args.title;
+      var detailLoaded = false;
+      Future<void> loadDetail() async {
+        if (detailLoaded) return;
+        detailLoaded = true;
+        try {
+          final detail = await manager.callDetail(entry, args.bangumi);
+          if (detail != null) {
+            episodes = detail.episodes;
+            description = detail.description;
+            cover = detail.cover;
+            if (title.isEmpty) title = detail.title;
+          }
+        } on Object {
+          // detail 未实现/失败：选集列表留空，不影响播放。
+        }
+      }
+
+      if (args.ep.isEmpty) {
+        // 无 ep 入口：先拉详情 + 历史，自动选集。
+        await loadDetail();
+        var ep = '';
+        final history = await ref
+            .read(watchHistoryRepositoryProvider)
+            .forBangumi(args.src, args.bangumi);
+        for (final h in history) {
+          if (episodes.any((e) => e.url == h.episodeUrl)) {
+            ep = h.episodeUrl; // 历史倒序：首条即最近看的有效集
+            break;
+          }
+        }
+        if (ep.isEmpty && episodes.isNotEmpty) ep = episodes.first.url;
+        if (ep.isEmpty) {
+          throw const SourceException('no episodes');
+        }
+        args = args.copyWith(ep: ep, title: title);
+        state = state.copyWith(args: args);
+      }
+
       final stream = await manager.callWatch(entry, args.ep);
       if (stream == null) {
         throw const SourceException('plugin returned no stream');
       }
 
-      var episodes = const <Episode>[];
-      var index = -1;
-      var description = '';
-      var cover = '';
-      try {
-        final detail = await manager.callDetail(entry, args.bangumi);
-        if (detail != null) {
-          episodes = detail.episodes;
-          index = episodes.indexWhere((e) => e.url == args.ep);
-          description = detail.description;
-          cover = detail.cover;
-        }
-      } on Object {
-        // detail 未实现/失败：选集列表留空，不影响播放。
-      }
+      await loadDetail();
+      if (title.isNotEmpty) args = args.copyWith(title: title);
+      final index = episodes.indexWhere((e) => e.url == args.ep);
 
       final history = await ref
           .read(watchHistoryRepositoryProvider)
@@ -264,6 +306,7 @@ class PlayerController extends Notifier<PlayerViewState> {
       }
 
       state = state.copyWith(
+        args: args,
         loading: false,
         episodes: episodes,
         currentEpIndex: index,

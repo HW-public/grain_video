@@ -1,14 +1,16 @@
 import 'package:flutter/material.dart';
 
 import '../theme/tokens.dart';
-import 'cached_image.dart';
+import 'adaptive_cover.dart';
+import 'cover_ratio.dart';
 
-/// 共享封面卡片（设计稿横滑行卡片范式）：
-/// 16:9 封面（[AppTokens.coverRatioVideo]）+ 标题 + update 角标，整卡可点。
+/// 共享封面卡片（设计稿卡片范式，用户拍板 2026-12-01：网格随海报比例变化）：
+/// 封面高度 = 卡宽 ÷ 图片真实宽高比（竖海报高、横海报矮），标题 + update 角标。
 ///
-/// 横滑条（继续观看 / 各插件「最近更新」）共用本组件；
-/// 封面一律 [CachedImage]（磁盘缓存，占位在组件内部）。
-class BangumiCard extends StatelessWidget {
+/// 比例经 [CoverRatio] 解析（全 App 按 URL 缓存）；未解析前按 2:3 竖海报
+/// 占位，解析完成即重建。极端比例钳制到 [CoverRatio.minRatio, maxRatio]，
+/// 超出部分由 [AdaptiveCover] 的模糊铺底兜底。
+class BangumiCard extends StatefulWidget {
   const BangumiCard({
     super.key,
     required this.coverUrl,
@@ -35,50 +37,87 @@ class BangumiCard extends StatelessWidget {
   /// 0~1 播放进度；非空时在封面底缘内嵌进度条。
   final double? progress;
 
-  /// 卡片总宽；封面高度由 16:9 推出。
+  /// 卡片总宽；封面高度由图片比例推出。
   final double width;
 
   final VoidCallback? onTap;
 
+  /// 封面比例未解析前的回退值（竖海报为主，先按 2:3 占位减少跳动）。
+  static const double fallbackCoverRatio = AppTokens.coverRatioComic;
+
   /// 角标底 `rgba(22,36,31,.72)`（设计稿角标底 #16241F 72%）。
   static const Color badgeBackground = Color(0xB816241F);
 
-  /// 定高网格的卡高预算（搜索网格 mainAxisExtent 用）——与 build 内部
-  /// 布局严格同源：封面 + 间距6 + 标题行18 + （副标间距2 + 副标行15）。
-  /// 文字行高已在 build 内用 height 钉死；但文本排版会把行高**向上取整**
-  /// 到整数像素（实测 21.6→22），预算同步 ceil 才恒 ≥ 实际内容。
+  /// 卡片在给定宽度与封面比例下的总高（骨架屏/自绘网格预算用）——
+  /// 与 build 内部布局严格同源：封面 + 间距6 + 标题行18 +（副标间距2 + 副标行15）。
+  /// 文本排版会把行高**向上取整**到整数像素（实测 21.6→22），预算同步 ceil。
   static double gridHeight(
     double width,
     TextScaler scaler, {
     bool hasSubtitle = true,
+    double coverRatio = fallbackCoverRatio,
   }) {
-    return width / AppTokens.coverRatioVideo +
+    return width / coverRatio +
         (AppTokens.space1 + 2) +
         scaler.scale(18).ceilToDouble() +
         (hasSubtitle ? 2 + scaler.scale(15).ceilToDouble() : 0);
   }
 
   @override
+  State<BangumiCard> createState() => _BangumiCardState();
+}
+
+class _BangumiCardState extends State<BangumiCard> {
+  double? _coverRatio;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadRatio();
+  }
+
+  @override
+  void didUpdateWidget(BangumiCard oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.coverUrl != widget.coverUrl) {
+      _loadRatio();
+    }
+  }
+
+  void _loadRatio() {
+    _coverRatio = CoverRatio.of(widget.coverUrl);
+    CoverRatio.resolve(widget.coverUrl, (ratio) {
+      if (!mounted) return;
+      setState(() => _coverRatio = ratio);
+    });
+  }
+
+  @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
+    final ratio = CoverRatio.clamp(
+      _coverRatio ?? BangumiCard.fallbackCoverRatio,
+    );
+    final coverHeight = widget.width / ratio;
     return SizedBox(
-      width: width,
+      width: widget.width,
       child: InkWell(
-        onTap: onTap,
+        onTap: widget.onTap,
         borderRadius: BorderRadius.circular(AppTokens.radiusCard),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           mainAxisSize: MainAxisSize.min,
           children: [
             _Cover(
-              coverUrl: coverUrl,
-              update: update,
-              progress: progress,
-              width: width,
+              coverUrl: widget.coverUrl,
+              update: widget.update,
+              progress: widget.progress,
+              width: widget.width,
+              height: coverHeight,
             ),
             const SizedBox(height: AppTokens.space1 + 2),
             Text(
-              title,
+              widget.title,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: TextStyle(
@@ -90,10 +129,10 @@ class BangumiCard extends StatelessWidget {
                 height: 18 / 13,
               ),
             ),
-            if (subtitle.isNotEmpty) ...[
+            if (widget.subtitle.isNotEmpty) ...[
               const SizedBox(height: 2),
               Text(
-                subtitle,
+                widget.subtitle,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(
@@ -117,12 +156,14 @@ class _Cover extends StatelessWidget {
     required this.update,
     required this.progress,
     required this.width,
+    required this.height,
   });
 
   final String coverUrl;
   final String update;
   final double? progress;
   final double width;
+  final double height;
 
   @override
   Widget build(BuildContext context) {
@@ -131,18 +172,14 @@ class _Cover extends StatelessWidget {
       borderRadius: BorderRadius.circular(AppTokens.radiusCard),
       child: SizedBox(
         width: width,
-        height: width / AppTokens.coverRatioVideo,
+        height: height,
         child: Stack(
           fit: StackFit.expand,
           children: [
             if (coverUrl.isEmpty)
               const _CoverPlaceholder()
             else
-              CachedImage(
-                url: coverUrl,
-                width: width,
-                height: width / AppTokens.coverRatioVideo,
-              ),
+              AdaptiveCover(url: coverUrl, width: width, height: height),
             if (update.isNotEmpty)
               Positioned(
                 top: 6,
