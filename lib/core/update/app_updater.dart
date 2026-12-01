@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:dio/dio.dart';
@@ -28,6 +29,56 @@ abstract final class AppUpdater {
     BaseOptions(connectTimeout: const Duration(seconds: 8)),
   );
 
+  /// 发版时随 Release 发布的元数据文件（tag + 是否强制）。
+  /// `/releases/latest/download/...` 不消耗 GitHub API 配额，
+  /// 可绕开匿名 API 每小时 60 次的限流（真机 403 实测）。
+  static const _latestJsonUrl =
+      'https://github.com/HW-public/grain_video/releases/latest/download/latest.json';
+
+  static const _releaseDownloadBase =
+      'https://github.com/HW-public/grain_video/releases/download/';
+
+  /// 发布资产固定命名（与 CI 产物一致），用于按设备 ABI 拼下载地址。
+  static const _assetNames = [
+    'app-arm64-v8a-release.apk',
+    'app-armeabi-v7a-release.apk',
+    'app-x86_64-release.apk',
+    'app-release.apk',
+  ];
+
+  /// 走 latest.json（无 API 配额）；不存在/解析失败返回 null 交由 API 链兜底。
+  static Future<AppRelease?> _fetchViaLatestJson() async {
+    for (final prefix in _mirrorPrefixes) {
+      final host = prefix.isEmpty ? 'github.com' : Uri.parse(prefix).host;
+      try {
+        final res = await _dio.get<String>(
+          prefix + _latestJsonUrl,
+          options: Options(responseType: ResponseType.plain),
+        );
+        final map = jsonDecode(res.data ?? '') as Map<String, dynamic>;
+        final tag = (map['tag'] as String? ?? '').trim();
+        if (tag.isEmpty) continue;
+        final assets = {
+          for (final name in _assetNames)
+            name: '$_releaseDownloadBase$tag/$name',
+        };
+        final apkUrl = AppRelease.pickApkAsset(assets);
+        if (apkUrl == null) continue;
+        final force = map['force'] == true;
+        AppLogger.i('update', 'latest.json <- $host tag=$tag force=$force');
+        return AppRelease(
+          tagName: tag,
+          notes: '',
+          apkUrl: apkUrl,
+          force: force,
+        );
+      } on Object catch (e) {
+        AppLogger.w('update', 'latest.json via $host failed', e);
+      }
+    }
+    return null;
+  }
+
   /// 已读取的版本号（x.y.z）；未预载时为空串。
   /// 版本唯一来源 = pubspec，禁止在页面里写死常量。
   static String get cachedVersion => _cachedVersion;
@@ -46,6 +97,9 @@ abstract final class AppUpdater {
   /// 拉最新 release（镜像链）；仓库尚无发布（404）返回 null——
   /// 那不是失败，是「无更新」。
   static Future<AppRelease?> fetchLatestRelease() async {
+    // 首选 latest.json（不吃 API 配额）；失败再走 API 镜像链。
+    final viaJson = await _fetchViaLatestJson();
+    if (viaJson != null) return viaJson;
     Object? lastError;
     for (final prefix in _mirrorPrefixes) {
       final host = prefix.isEmpty ? 'api.github.com' : Uri.parse(prefix).host;

@@ -74,6 +74,18 @@ jobs:
       # universal 兜底包：不知道选哪个 ABI 的用户无脑下这个（全兼容，体积大）。
       - run: flutter build apk --release
 
+      # App 升级检查读 latest.json（/releases/latest/download/ 不吃 API 配额），
+      # force 由 release-notes/<tag>.md 首行 [force] 推导。
+      - name: Write latest.json
+        run: |
+          FORCE=false
+          NOTES="release-notes/${GITHUB_REF_NAME}.md"
+          if [ -f "$NOTES" ] && head -n1 "$NOTES" | grep -q '^\[force\]'; then
+            FORCE=true
+          fi
+          printf '{"tag":"%s","force":%s}\n' "${GITHUB_REF_NAME}" "$FORCE" > latest.json
+          cat latest.json
+
       # 正文由独立工作流 update-release-notes.yml 从 release-notes/<tag>.md
       # 写入（不重构建）；此处只负责出包与创建 Release。
       - name: Create GitHub Release
@@ -82,4 +94,5 @@ jobs:
           files: |
             build/app/outputs/flutter-apk/app-*-release.apk
             build/app/outputs/flutter-apk/app-release.apk
+            latest.json
           generate_release_notes: true
