@@ -74,33 +74,12 @@ jobs:
       # universal 兜底包：不知道选哪个 ABI 的用户无脑下这个（全兼容，体积大）。
       - run: flutter build apk --release
 
-      # 正文优先级：仓库内 release-notes/<tag>.md → tag 注解 → 自动生成。
-      # 正文随代码提交可回溯；打 tag 本身不用带内容。[force] 仍按首行识别。
-      - name: Read release notes
-        id: notes
-        run: |
-          FILE="release-notes/${GITHUB_REF_NAME}.md"
-          if [ -f "$FILE" ]; then
-            BODY=$(cat "$FILE")
-          else
-            BODY=$(git tag -l --format='%(contents)' "$GITHUB_REF_NAME")
-          fi
-          if [ -z "$BODY" ]; then
-            echo "empty=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "empty=false" >> "$GITHUB_OUTPUT"
-            {
-              echo "body<<RELEASE_NOTES_EOF"
-              echo "$BODY"
-              echo "RELEASE_NOTES_EOF"
-            } >> "$GITHUB_OUTPUT"
-          fi
-
+      # 正文由独立工作流 update-release-notes.yml 从 release-notes/<tag>.md
+      # 写入（不重构建）；此处只负责出包与创建 Release。
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           files: |
             build/app/outputs/flutter-apk/app-*-release.apk
             build/app/outputs/flutter-apk/app-release.apk
-          body: ${{ steps.notes.outputs.body }}
-          generate_release_notes: ${{ steps.notes.outputs.empty == 'true' }}
+          generate_release_notes: true
