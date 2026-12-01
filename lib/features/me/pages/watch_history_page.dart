@@ -9,6 +9,7 @@ import '../../../core/widgets/app_dialog.dart';
 import '../../../core/widgets/adaptive_cover.dart';
 import '../../../core/widgets/hero_cover.dart';
 import '../../../core/widgets/async_view.dart';
+import '../../../core/widgets/skeleton.dart';
 import '../../../core/widgets/swipe_delete_tile.dart';
 import '../../../data/db/database.dart';
 import '../utils/date_format.dart';
@@ -50,6 +51,7 @@ class WatchHistoryPage extends ConsumerWidget {
       ),
       body: AsyncView(
         value: history,
+        loading: const SkeletonListRows(),
         onRetry: () => ref.read(watchHistoryListProvider.notifier).refresh(),
         builder: (context, items) {
           if (items.isEmpty) {

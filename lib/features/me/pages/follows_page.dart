@@ -8,6 +8,7 @@ import '../../../core/theme/tokens.dart';
 import '../../../core/widgets/adaptive_cover.dart';
 import '../../../core/widgets/hero_cover.dart';
 import '../../../core/widgets/async_view.dart';
+import '../../../core/widgets/skeleton.dart';
 import '../../../data/db/database.dart';
 import '../utils/date_format.dart';
 import '../providers/me_providers.dart';
@@ -28,6 +29,14 @@ class FollowsPage extends ConsumerWidget {
       ),
       body: AsyncView(
         value: follows,
+        loading: const SkeletonListRows(
+          coverWidth: 64,
+          coverHeight: 96,
+          rowGap: AppTokens.space3,
+          padding: EdgeInsets.all(AppTokens.space4),
+          showSummary: false,
+        ),
+        onRetry: () => ref.invalidate(followsListProvider),
         builder: (context, items) {
           if (items.isEmpty) {
             return MeEmptyState(

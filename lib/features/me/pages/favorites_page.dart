@@ -8,6 +8,7 @@ import '../../../core/theme/tokens.dart';
 import '../../../core/widgets/adaptive_cover.dart';
 import '../../../core/widgets/hero_cover.dart';
 import '../../../core/widgets/async_view.dart';
+import '../../../core/widgets/skeleton.dart';
 import '../../../data/db/database.dart';
 import '../../../data/db/repositories.dart';
 import '../utils/date_format.dart';
@@ -85,6 +86,8 @@ class _FavoritesPageState extends ConsumerState<FavoritesPage> {
           : null,
       body: AsyncView(
         value: favorites,
+        loading: const SkeletonListRows(),
+        onRetry: () => ref.invalidate(favoritesListProvider),
         builder: (context, items) {
           if (items.isEmpty) {
             return MeEmptyState(

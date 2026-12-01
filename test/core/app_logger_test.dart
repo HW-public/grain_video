@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:grain_video/core/services/app_logger.dart';
 
@@ -55,6 +56,33 @@ void main() {
     );
     await AppLogger.init(dir: tmp);
     expect(AppLogger.entries.any((e) => e.message == 'history error'), isTrue);
+  });
+
+  test('历史错误回读不重复打印控制台，新错误仍正常输出', () async {
+    final file = File('${tmp.path}/logs/error.log');
+    await file.create(recursive: true);
+    await file.writeAsString(
+      '${DateTime.now().toIso8601String()}|E|plugin|history error\n',
+    );
+    await AppLogger.clear();
+    await file.create(recursive: true);
+    await file.writeAsString(
+      '${DateTime.now().toIso8601String()}|E|plugin|history error\n',
+    );
+
+    final printed = <String>[];
+    final original = debugPrint;
+    debugPrint = (message, {wrapWidth}) {
+      if (message != null) printed.add(message);
+    };
+    addTearDown(() => debugPrint = original);
+
+    await AppLogger.init(dir: tmp);
+    expect(AppLogger.entries.any((e) => e.message == 'history error'), isTrue);
+    expect(printed.where((line) => line.contains('history error')), isEmpty);
+
+    AppLogger.e('plugin', 'fresh error');
+    expect(printed.any((line) => line.contains('fresh error')), isTrue);
   });
 
   test('导出格式：[HH:mm:ss] [级别] [tag] 消息', () {

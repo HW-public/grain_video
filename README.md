@@ -1,7 +1,7 @@
 # 禾禾影视（grain_video）
 
-Flutter 多端视频应用（追番/影视聚合），包名 `top.wprop.grain_video`。
-Android / Windows 双端可用，内容全部来自 WASM 扩展插件。
+基于 Flutter 的跨平台追番/影视聚合应用，采用 WASM 插件沙箱接入内容源。
+支持 Android 与 Windows，插件可由多种语言编写。
 
 ## 功能
 

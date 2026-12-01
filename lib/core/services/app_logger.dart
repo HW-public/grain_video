@@ -71,11 +71,12 @@ abstract final class AppLogger {
             firstNewline > 0 ? tail.substring(firstNewline + 1) : tail,
           );
         }
-        // 回读历史错误进环（解析失败的行跳过）。
+        // 回读历史错误进环（解析失败的行跳过）。仅供「运行日志」查看，
+        // 不再镜像到控制台，否则旧插件错误会在热重启日志里伪装成新请求。
         final lines = await _errorFile!.readAsLines();
         for (final line in lines) {
           final entry = _parse(line);
-          if (entry != null) _append(entry, persist: false);
+          if (entry != null) _append(entry, persist: false, mirror: false);
         }
       }
     } on Object {
@@ -108,10 +109,14 @@ abstract final class AppLogger {
     );
   }
 
-  static void _append(LogEntry entry, {bool persist = true}) {
+  static void _append(
+    LogEntry entry, {
+    bool persist = true,
+    bool mirror = true,
+  }) {
     if (_ring.length >= _cap) _ring.removeFirst();
     _ring.add(entry);
-    if (kDebugMode) {
+    if (mirror && kDebugMode) {
       debugPrint('[${entry.levelLetter}] [${entry.tag}] ${entry.message}');
     }
     if (persist && entry.level == LogLevel.error) {
