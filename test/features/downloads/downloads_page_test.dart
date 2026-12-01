@@ -56,4 +56,47 @@ void main() {
     expect(tags, hasLength(2));
     expect(tags.toSet(), hasLength(2), reason: '同屏重复 tag 会让 Hero 动画崩溃');
   });
+
+  testWidgets('失败任务显示刷新重试按钮，点击走续下入口', (tester) async {
+    final db = AppDatabase.forTesting(NativeDatabase.memory());
+    addTearDown(db.close);
+    final repo = DownloadsRepository(db);
+    final row = await repo.insert(
+      sourcePackage: 'com.example.fake',
+      bangumiUrl: 'https://example.com/1',
+      episodeUrl: 'ep-1',
+      title: '测试番剧',
+      episodeTitle: '第1集',
+    );
+    await repo.updateStatus(row.id, 'failed', errorMsg: 'network: offline');
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [databaseProvider.overrideWithValue(db)],
+        child: MaterialApp(
+          localizationsDelegates: [
+            FlutterI18nDelegate(
+              translationLoader: FileTranslationLoader(
+                basePath: 'assets/l10n',
+                fallbackFile: 'zh',
+                useCountryCode: false,
+              ),
+            ),
+            GlobalMaterialLocalizations.delegate,
+            GlobalWidgetsLocalizations.delegate,
+            GlobalCupertinoLocalizations.delegate,
+          ],
+          supportedLocales: const [Locale('zh')],
+          home: const DownloadsPage(),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.byIcon(Icons.refresh), findsOneWidget);
+    expect(find.byIcon(Icons.play_arrow), findsNothing);
+    await tester.tap(find.byIcon(Icons.refresh));
+    await tester.pump();
+    expect(tester.takeException(), isNull);
+  });
 }

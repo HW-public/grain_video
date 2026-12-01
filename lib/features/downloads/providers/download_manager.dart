@@ -225,7 +225,21 @@ class DownloadManager extends Notifier<List<Download>> {
       if (!token.isCancelled) {
         await _repo.markDone(row.id, file.path);
         _patch(row.id, status: 'done', localPath: file.path);
-        unawaited(NotificationService.showDownloadDone(row.id, row.title));
+        unawaited(
+          NotificationService.showDownloadDone(
+            row.id,
+            row.episodeTitle.isEmpty
+                ? row.title
+                : '${row.title} · ${row.episodeTitle}',
+            openParams: {
+              'ep': file.path,
+              'src': row.sourcePackage,
+              'title': row.title,
+              'bangumi': row.bangumiUrl,
+              'cover': row.cover,
+            },
+          ),
+        );
         AppLogger.i('download', '#${row.id} done: ${file.lengthSync()} bytes');
       }
     } on DioException catch (e) {

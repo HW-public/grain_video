@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
+import 'core/services/notification_service.dart';
 import 'core/update/update_check.dart';
 import 'core/widgets/app_bottom_nav.dart';
 import 'core/widgets/app_tab_scope.dart';
@@ -24,6 +25,15 @@ class _HeHeAppShellState extends State<HeHeAppShell> {
   @override
   void initState() {
     super.initState();
+    // 下载完成通知点击 → 当前路由栈压入本地播放页；冷启动暂存的通知
+    // 在注册时补发。回调捕获 shell State，先查 mounted 再读 context。
+    NotificationService.registerDownloadHandler((location) {
+      // 冷启动补发可能发生在 initState，等首帧结束再操作 Navigator。
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted || location.isEmpty) return;
+        GoRouter.of(context).push(location);
+      });
+    });
     // 启动后静默检查 App 更新（首帧渲染完再发请求，不拖启动）。
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (_updateChecked || !mounted) return;

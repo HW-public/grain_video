@@ -364,15 +364,23 @@ class _DownloadRow extends ConsumerWidget {
         ),
         null,
       ),
-      'paused' || 'failed' => (
-        item.status == 'failed'
-            ? AppTokens.danger
-            : cs.onSurface.withValues(alpha: 0.65),
+      'paused' => (
+        cs.onSurface.withValues(alpha: 0.65),
         IconButton(
           icon: Icon(Icons.play_arrow, color: cs.primary),
           onPressed: () => manager.retry(item.id),
         ),
         // 有半成品点行试播（续下走右侧 ▶ 钮）；没有则点行即续下。
+        canPlay ? () => _playLocal(context) : () => manager.retry(item.id),
+      ),
+      'failed' => (
+        AppTokens.danger,
+        IconButton(
+          tooltip: FlutterI18n.translate(context, 'common.retry'),
+          // 失败态与暂停续播区分：刷新箭头明确表示重新尝试。
+          icon: Icon(Icons.refresh, color: cs.primary),
+          onPressed: () => manager.retry(item.id),
+        ),
         canPlay ? () => _playLocal(context) : () => manager.retry(item.id),
       ),
       _ => (
