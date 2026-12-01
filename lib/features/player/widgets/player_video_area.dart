@@ -66,7 +66,11 @@ class PlayerVideoArea extends ConsumerWidget {
       children: [
         Center(
           child: AspectRatio(
-            aspectRatio: 16 / 9,
+            // 跟随视频真实比例（竖屏源不再塞进 16:9 框）；
+            // 元数据未就绪前按 16:9 兜底。
+            aspectRatio: (state.videoWidth > 0 && state.videoHeight > 0)
+                ? state.videoWidth / state.videoHeight
+                : AppTokens.coverRatioVideo,
             child: Video(
               controller: controller,
               // 画面比例三态（适应/铺满/拉伸），控制行可切。
@@ -238,7 +242,8 @@ class PlayerVideoArea extends ConsumerWidget {
                 ),
               ),
               padding: const EdgeInsets.fromLTRB(16, 24, 8, 8),
-              child: const ImmersiveControls(),
+              // 全屏态 onFullscreen 语义为「退出全屏」。
+              child: ImmersiveControls(onExitFullscreen: onFullscreen),
             ),
           )
         else if (immersive && state.locked)

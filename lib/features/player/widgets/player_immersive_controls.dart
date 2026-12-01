@@ -9,10 +9,13 @@ import '../providers/player_providers.dart';
 import 'player_controls.dart';
 import 'player_ep_sheet.dart';
 
-/// 横屏底部：进度条 + 「选集 · 倍速 · 锁屏」控制条（帧 21:21；
-/// 画质/投屏无底层能力未做——ABI 单流、无 cast）。
+/// 全屏底部：进度条 + 「选集 · 倍速 · 比例 · 锁屏 · 退出全屏」控制条
+/// （帧 21:21；画质/投屏无底层能力未做——ABI 单流、无 cast）。
+/// [onExitFullscreen] 为空时不渲染退出按钮（兼容旧调用）。
 class ImmersiveControls extends ConsumerWidget {
-  const ImmersiveControls({super.key});
+  const ImmersiveControls({super.key, this.onExitFullscreen});
+
+  final VoidCallback? onExitFullscreen;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -70,6 +73,17 @@ class ImmersiveControls extends ConsumerWidget {
                           .toggleLock(),
                     ),
                   ),
+                  if (onExitFullscreen != null)
+                    Expanded(
+                      child: _BarAction(
+                        icon: Icons.fullscreen_exit,
+                        label: FlutterI18n.translate(
+                          context,
+                          'player.exitFullscreen',
+                        ),
+                        onTap: onExitFullscreen!,
+                      ),
+                    ),
                 ],
               ),
             ),

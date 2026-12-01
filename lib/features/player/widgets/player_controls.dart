@@ -237,7 +237,16 @@ class PlayerCtrlRow extends ConsumerWidget {
           color: iconColor,
           padding: iconBtnPadding,
           constraints: iconBtnConstraints,
-          icon: Icon(fullscreen ? Icons.fullscreen_exit : Icons.fullscreen),
+          // 图标跟随视频源方向（用户拍板 2026-12-01）：竖屏源用旋转 90°
+          // 的全屏图标提示「竖屏全屏」，横屏源保持标准图标。
+          icon: state.isPortraitSource
+              ? RotatedBox(
+                  quarterTurns: 1,
+                  child: Icon(
+                    fullscreen ? Icons.fullscreen_exit : Icons.fullscreen,
+                  ),
+                )
+              : Icon(fullscreen ? Icons.fullscreen_exit : Icons.fullscreen),
           onPressed: onFullscreen,
         ),
       ],

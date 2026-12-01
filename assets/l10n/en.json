@@ -194,6 +194,7 @@
     "episodes": "Episodes",
     "speed": "Speed",
     "lock": "Lock",
+    "exitFullscreen": "Exit fullscreen",
     "hintLeft": "Double-tap −10s\nHold 0.5x slow",
     "hintCenter": "Double-tap play/pause",
     "hintRight": "Double-tap +10s\nHold 2.0x speed",

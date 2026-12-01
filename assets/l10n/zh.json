@@ -194,6 +194,7 @@
     "episodes": "选集",
     "speed": "倍速",
     "lock": "锁屏",
+    "exitFullscreen": "退出全屏",
     "hintLeft": "双击 −10s\n长按 0.5x 慢放",
     "hintCenter": "双击 暂停/播放",
     "hintRight": "双击 +10s\n长按 2.0x 倍速",

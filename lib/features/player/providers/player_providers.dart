@@ -59,6 +59,11 @@ class PlayerViewState {
     this.description = '',
     this.cover = '',
 
+    /// 视频真实尺寸（media_kit 元数据；未知为 0）。用于画面比例
+    /// （竖屏源不塞进 16:9 框）与全屏方向判定。
+    this.videoWidth = 0,
+    this.videoHeight = 0,
+
     /// 真实起播（position > 0 && duration > 0 的首个 tick）。
     this.started = false,
     this.rate = 1.0,
@@ -81,6 +86,14 @@ class PlayerViewState {
 
   /// 条目封面（callDetail 返回；进度落库时写入历史/追番，首页轮播用）。
   final String cover;
+
+  /// 视频真实宽高（未知为 0）。
+  final int videoWidth;
+  final int videoHeight;
+
+  /// 视频源是否为竖屏（高 > 宽）；尺寸未知时按横屏处理。
+  bool get isPortraitSource => videoWidth > 0 && videoHeight > videoWidth;
+
   final bool started;
   final double rate;
   final bool locked;
@@ -97,6 +110,8 @@ class PlayerViewState {
     int? currentEpIndex,
     String? description,
     String? cover,
+    int? videoWidth,
+    int? videoHeight,
     bool? started,
     double? rate,
     bool? locked,
@@ -110,6 +125,8 @@ class PlayerViewState {
       currentEpIndex: currentEpIndex ?? this.currentEpIndex,
       description: description ?? this.description,
       cover: cover ?? this.cover,
+      videoWidth: videoWidth ?? this.videoWidth,
+      videoHeight: videoHeight ?? this.videoHeight,
       started: started ?? this.started,
       rate: rate ?? this.rate,
       locked: locked ?? this.locked,
@@ -192,6 +209,8 @@ final playerControllerProvider =
 class PlayerController extends Notifier<PlayerViewState> {
   StreamSubscription<Duration>? _positionSub;
   StreamSubscription<String>? _errorSub;
+  StreamSubscription<int?>? _widthSub;
+  StreamSubscription<int?>? _heightSub;
 
   Duration _position = Duration.zero;
   Duration _duration = Duration.zero;
@@ -203,6 +222,8 @@ class PlayerController extends Notifier<PlayerViewState> {
     ref.onDispose(() {
       unawaited(_positionSub?.cancel());
       unawaited(_errorSub?.cancel());
+      unawaited(_widthSub?.cancel());
+      unawaited(_heightSub?.cancel());
     });
     // 初始按加载中渲染：load() 在首帧后触发，避免未取流时构建视频区。
     return const PlayerViewState(loading: true);
@@ -422,6 +443,17 @@ class PlayerController extends Notifier<PlayerViewState> {
           _seekApplied = true;
           unawaited(player.seek(_resumePosition));
         }
+      }
+    });
+    // 视频真实尺寸：画面比例自适应 + 全屏方向判定（竖屏源竖屏全屏）。
+    _widthSub = player.stream.width.listen((w) {
+      if (w != null && w > 0 && w != state.videoWidth) {
+        state = state.copyWith(videoWidth: w);
+      }
+    });
+    _heightSub = player.stream.height.listen((h) {
+      if (h != null && h > 0 && h != state.videoHeight) {
+        state = state.copyWith(videoHeight: h);
       }
     });
     _errorSub = player.stream.error.listen((message) {

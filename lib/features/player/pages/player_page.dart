@@ -84,10 +84,7 @@ class _PlayerPageState extends ConsumerState<PlayerPage> {
   /// 竖屏源（高 > 宽）保持竖屏全屏，其余进入横屏全屏。
   /// 视频尺寸取自播后 media_kit 的元数据；未知（0）时按横屏处理。
   Future<void> _enterImmersive() async {
-    final player = ref.read(playerProvider);
-    final w = player.state.width;
-    final h = player.state.height;
-    final portraitSource = w > 0 && h > w;
+    final portraitSource = ref.read(playerControllerProvider).isPortraitSource;
     setState(() {
       _immersive = true;
       _controlsVisible = true;
@@ -147,7 +144,7 @@ class _PlayerPageState extends ConsumerState<PlayerPage> {
     }
     if (state.hasError) return _PlayerErrorView(error: state.error!);
 
-    final page = _immersive ? _buildLandscape(state) : _buildPortrait(state);
+    final page = _immersive ? _buildFullscreen(state) : _buildPortrait(state);
     if (!_showGestureHint) return page;
     return Stack(
       children: [
@@ -353,7 +350,7 @@ class _PlayerPageState extends ConsumerState<PlayerPage> {
     return Scaffold(
       backgroundColor: AppTokens.darkBg,
       body: PopScope(
-        // 横屏下返回键先退出全屏，再退页面。
+        // 全屏下返回键先退出全屏，再退页面。
         canPop: false,
         onPopInvokedWithResult: (didPop, _) {
           if (!didPop) unawaited(_exitImmersive());
@@ -365,6 +362,8 @@ class _PlayerPageState extends ConsumerState<PlayerPage> {
           onToggleControls: () =>
               setState(() => _controlsVisible = !_controlsVisible),
           onBack: () => unawaited(_exitImmersive()),
+          // 控制条「退出全屏」按钮（竖屏/横屏全屏通用）。
+          onFullscreen: () => unawaited(_exitImmersive()),
         ),
       ),
     );
