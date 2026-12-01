@@ -48,7 +48,10 @@ class SliverEpisodeList extends StatelessWidget {
             if (!isFirst)
               Padding(
                 padding: const EdgeInsets.only(left: AppTokens.space4),
-                child: Container(height: 1, color: Theme.of(context).dividerColor),
+                child: Container(
+                  height: 1,
+                  color: Theme.of(context).dividerColor,
+                ),
               ),
             DecoratedBox(
               decoration: BoxDecoration(

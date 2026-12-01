@@ -112,6 +112,7 @@ class PlayerVideoArea extends ConsumerWidget {
                     IconButton(
                       tooltip: 'back',
                       color: Colors.white,
+                      iconSize: 20,
                       icon: const Icon(Icons.arrow_back),
                       onPressed: onBack,
                     ),
@@ -147,6 +148,7 @@ class PlayerVideoArea extends ConsumerWidget {
                   IconButton(
                     tooltip: 'settings',
                     color: Colors.white,
+                    iconSize: 20,
                     icon: const Icon(Icons.more_vert),
                     onPressed: () => showPlayerSpeedSheet(context),
                   ),
@@ -156,19 +158,20 @@ class PlayerVideoArea extends ConsumerWidget {
           ),
         ],
         if (immersive && controlsVisible && !state.locked) ...[
-          // 左右跳段圆钮（帧 21:21：⏪<<15s / 30s>>⏩ 带文字标签）。
+          // 左右跳段圆钮（用户拍板 2026-12-01：前进/后退统一 10s，
+          // 与双击手势一致）。
           const Align(
             alignment: Alignment.centerLeft,
             child: Padding(
               padding: EdgeInsets.only(left: 30),
-              child: _MidSkipButton(seconds: -15, label: '<< 15s'),
+              child: _MidSkipButton(seconds: -10, label: '<< 10s'),
             ),
           ),
           const Align(
             alignment: Alignment.centerRight,
             child: Padding(
               padding: EdgeInsets.only(right: 30),
-              child: _MidSkipButton(seconds: 30, label: '30s >>'),
+              child: _MidSkipButton(seconds: 10, label: '10s >>'),
             ),
           ),
           // 三区手势提示（帧 21:21 底部灰字）。
@@ -210,18 +213,20 @@ class PlayerVideoArea extends ConsumerWidget {
                 onTap: () =>
                     ref.read(playerControllerProvider.notifier).toggle(),
                 child: Container(
-                  width: 64,
-                  height: 64,
+                  // 用户拍板 2026-12-01：中央键收敛（64→48），白底降透明度、
+                  // 阴影减淡，不再在竖屏小视频区里成为视觉主角。
+                  width: 48,
+                  height: 48,
                   decoration: BoxDecoration(
-                    color: Colors.white.withValues(alpha: 0.92),
+                    color: Colors.white.withValues(alpha: 0.88),
                     shape: BoxShape.circle,
                     boxShadow: const [
-                      BoxShadow(blurRadius: 24, color: Color(0x66000000)),
+                      BoxShadow(blurRadius: 12, color: Color(0x33000000)),
                     ],
                   ),
                   child: Icon(
                     playing ? Icons.pause : Icons.play_arrow,
-                    size: 32,
+                    size: 24,
                     color: AppTokens.darkBg,
                   ),
                 ),
@@ -256,9 +261,10 @@ class PlayerVideoArea extends ConsumerWidget {
                 tooltip: 'unlock',
                 style: IconButton.styleFrom(
                   backgroundColor: Colors.white.withValues(alpha: 0.13),
-                  minimumSize: const Size(52, 52),
+                  minimumSize: const Size(44, 44),
                 ),
                 color: Colors.white,
+                iconSize: 20,
                 icon: const Icon(Icons.lock_outline),
                 onPressed: () =>
                     ref.read(playerControllerProvider.notifier).toggleLock(),
@@ -336,10 +342,10 @@ class _MidSkipButton extends ConsumerWidget {
         IconButton.filledTonal(
           style: IconButton.styleFrom(
             backgroundColor: Colors.white.withValues(alpha: 0.13),
-            minimumSize: const Size(52, 52),
+            minimumSize: const Size(44, 44),
           ),
           color: Colors.white,
-          iconSize: 22,
+          iconSize: 18,
           icon: Icon(seconds < 0 ? Icons.fast_rewind : Icons.fast_forward),
           onPressed: () => unawaited(
             ref

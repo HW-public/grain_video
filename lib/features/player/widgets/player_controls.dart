@@ -165,7 +165,8 @@ class PlayerCtrlRow extends ConsumerWidget {
       children: [
         IconButton(
           tooltip: playing ? 'pause' : 'play',
-          iconSize: 28,
+          // 用户拍板 2026-12-01：控制层图标整体收敛（28→24）。
+          iconSize: 24,
           color: iconColor,
           padding: iconBtnPadding,
           constraints: iconBtnConstraints,
@@ -177,7 +178,7 @@ class PlayerCtrlRow extends ConsumerWidget {
           // 下一集：纯图标（用户拍板 2026-11-26，不要文字）。
           IconButton(
             tooltip: FlutterI18n.translate(context, 'player.next'),
-            iconSize: 24,
+            iconSize: 22,
             color: iconColor,
             padding: iconBtnPadding,
             constraints: iconBtnConstraints,
