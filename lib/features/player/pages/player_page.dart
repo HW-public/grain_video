@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -29,10 +30,18 @@ class PlayerPage extends ConsumerStatefulWidget {
   ConsumerState<PlayerPage> createState() => _PlayerPageState();
 }
 
-class _PlayerPageState extends ConsumerState<PlayerPage> {
+class _PlayerPageState extends ConsumerState<PlayerPage>
+    with SingleTickerProviderStateMixin {
   bool _immersive = false;
   bool _controlsVisible = false;
   Timer? _progressTimer;
+
+  /// 全屏过渡动画（用户拍板 2026-12-01：虚拟旋转）：
+  /// 0=竖屏小窗，1=全屏。横屏源在过渡中同步旋转 90°；
+  /// 设备方向全程锁竖屏（内容旋转而非设备旋转），动画完全可控。
+  /// 必须在 initState 创建（late 惰性初始化会在 dispose 时才创建
+  /// Controller，触发「已卸载控件查祖先」断言）。
+  late final AnimationController _fs;
 
   /// 首次进播放页的手势浮层（D4）：true = 待展示。
   late bool _showGestureHint = !AppSettings.gestureHintShown;
@@ -50,6 +59,12 @@ class _PlayerPageState extends ConsumerState<PlayerPage> {
   @override
   void initState() {
     super.initState();
+    _fs = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 320),
+    );
+    // 虚拟旋转全屏：播放页全程锁竖屏，横屏全屏由内容旋转实现。
+    unawaited(_setOrientations(const [DeviceOrientation.portraitUp]));
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) {
         unawaited(controller.load(widget.args));
@@ -60,6 +75,7 @@ class _PlayerPageState extends ConsumerState<PlayerPage> {
   @override
   void dispose() {
     _progressTimer?.cancel();
+    _fs.dispose();
     // 退出播放页：先暂停单例 Player（否则返回后视频还在出声），再落库。
     _controller?.pauseOnExit();
     unawaited(_controller?.saveProgress());
@@ -80,23 +96,15 @@ class _PlayerPageState extends ConsumerState<PlayerPage> {
     }
   }
 
-  /// 全屏（用户拍板 2026-12-01）：按视频源方向选全屏模式——
-  /// 竖屏源（高 > 宽）保持竖屏全屏，其余进入横屏全屏。
-  /// 视频尺寸取自播后 media_kit 的元数据；未知（0）时按横屏处理。
+  /// 进入全屏（用户拍板 2026-12-01：虚拟旋转过渡动画）：
+  /// 设备保持竖屏；横屏源由内容层旋转 90° 铺满，竖屏源直接展开。
+  /// 过渡由 [_fs] 驱动（320ms 缓动），退出反向播放。
   Future<void> _enterImmersive() async {
-    final portraitSource = ref.read(playerControllerProvider).isPortraitSource;
     setState(() {
       _immersive = true;
       _controlsVisible = true;
     });
-    await _setOrientations(
-      portraitSource
-          ? const [DeviceOrientation.portraitUp]
-          : const [
-              DeviceOrientation.landscapeLeft,
-              DeviceOrientation.landscapeRight,
-            ],
-    );
+    unawaited(_fs.forward());
     await SystemChrome.setEnabledSystemUIMode(
       SystemUiMode.immersiveSticky,
     ).catchError((Object _) => SystemUiMode.manual);
@@ -104,6 +112,7 @@ class _PlayerPageState extends ConsumerState<PlayerPage> {
 
   Future<void> _exitImmersive() async {
     setState(() => _immersive = false);
+    unawaited(_fs.reverse());
     await _restoreOrientations();
   }
 
@@ -144,7 +153,7 @@ class _PlayerPageState extends ConsumerState<PlayerPage> {
     }
     if (state.hasError) return _PlayerErrorView(error: state.error!);
 
-    final page = _immersive ? _buildFullscreen(state) : _buildPortrait(state);
+    final page = _buildShell(state);
     if (!_showGestureHint) return page;
     return Stack(
       children: [
@@ -159,42 +168,128 @@ class _PlayerPageState extends ConsumerState<PlayerPage> {
     );
   }
 
-  /// 竖屏：顶部 16:9 视频区（darkBg 留黑，点击浮现控制层）
-  /// + 下方标题/剧集信息（亮底 body，圆角顶角）。
-  Widget _buildPortrait(PlayerViewState state) {
+  /// 单壳布局（用户拍板 2026-12-01：虚拟旋转 + 可控过渡动画）：
+  ///
+  /// 视频层全程常驻同一元素（media_kit 输出面不重建，无黑闪），由
+  /// [_fs] 驱动矩形与角度插值：竖屏源从「顶部 16:9」展开铺满；
+  /// 横屏源按 (屏高 × 屏宽) 布局并同步旋转 90°——旋转后边界恰好铺满
+  /// 竖屏窗口，设备本身全程锁定竖屏。正文层进全屏时 [Offstage] 保活
+  /// （不销毁选集列表），且画在视频下层：退出动画期间视频收回时，
+  /// 正文已就位，不会闪到视频上面。
+  ///
+  /// 手势/进度条无需改坐标：Flutter 拖拽识别在旋转后的局部坐标系里
+  /// 判定方向（monodrag.dart 的 _getPrimaryValueFromOffset(movedLocally)），
+  /// 用户把手机转过来后，视角内的左右滑即局部水平方向。
+  Widget _buildShell(PlayerViewState state) {
+    final scaffoldBg = _immersive
+        ? AppTokens.darkBg
+        : Theme.of(context).scaffoldBackgroundColor;
+    return Scaffold(
+      backgroundColor: scaffoldBg,
+      body: PopScope(
+        // 全屏下返回键先退出全屏，再退页面。
+        canPop: !_immersive,
+        onPopInvokedWithResult: (didPop, _) {
+          if (!didPop) unawaited(_exitImmersive());
+        },
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final screenW = constraints.maxWidth;
+            final screenH = constraints.maxHeight;
+            final portraitVideoHeight = (screenW / AppTokens.coverRatioVideo)
+                .clamp(0.0, screenH)
+                .toDouble();
+            return AnimatedBuilder(
+              animation: _fs,
+              builder: (context, _) {
+                final t = Curves.easeInOutCubic.transform(_fs.value);
+                // 初始：顶部 16:9 横条；终态：竖屏源铺满 / 横屏源旋转铺满。
+                final portraitSource = state.isPortraitSource;
+                final targetW = portraitSource ? screenW : screenH;
+                final targetH = portraitSource ? screenH : screenW;
+                double lerp(double a, double b) => a + (b - a) * t;
+                final w = lerp(screenW, targetW);
+                final h = lerp(portraitVideoHeight, targetH);
+                final angle = portraitSource ? 0.0 : t * (math.pi / 2);
+                // 中心从「顶部横条的中线」移到屏幕中心。
+                final cx = screenW / 2;
+                final cy = lerp(portraitVideoHeight / 2, screenH / 2);
+                return Stack(
+                  children: [
+                    Positioned(
+                      top: portraitVideoHeight,
+                      left: 0,
+                      right: 0,
+                      bottom: 0,
+                      child: Offstage(
+                        offstage: _immersive,
+                        child: const _PortraitBody(),
+                      ),
+                    ),
+                    Positioned(
+                      left: cx - w / 2,
+                      top: cy - h / 2,
+                      width: w,
+                      height: h,
+                      child: Transform.rotate(
+                        angle: angle,
+                        child: PlayerVideoArea(
+                          title: state.args.title,
+                          immersive: _immersive,
+                          controlsVisible: _controlsVisible,
+                          onToggleControls: () => setState(
+                            () => _controlsVisible = !_controlsVisible,
+                          ),
+                          // 竖屏顶栏返回（帧 21:18 左上 ‹）；
+                          // 全屏顶栏返回退出全屏。
+                          onBack: _immersive
+                              ? () => unawaited(_exitImmersive())
+                              : () => Navigator.of(context).maybePop(),
+                          // 竖屏全屏键=进入全屏；全屏控制条=退出全屏。
+                          onFullscreen: _immersive
+                              ? () => unawaited(_exitImmersive())
+                              : _enterImmersive,
+                        ),
+                      ),
+                    ),
+                  ],
+                );
+              },
+            );
+          },
+        ),
+      ),
+    );
+  }
+}
+
+/// 竖屏正文层：标题/集数 + 收藏追番 + 选集列表（行内下载）+ 简介。
+/// 独立 ConsumerWidget：控制层显隐的 setState 不会重建它（避免 252 行
+/// 选集列表跟着控制条闪烁/掉帧）。
+class _PortraitBody extends ConsumerWidget {
+  const _PortraitBody();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final state = ref.watch(playerControllerProvider);
     final args = state.args;
     final cs = Theme.of(context).colorScheme;
     final episodeTitle = ref
         .read(playerControllerProvider.notifier)
         .currentEpisodeTitle;
 
-    return Scaffold(
-      backgroundColor: Theme.of(context).scaffoldBackgroundColor,
-      body: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          AspectRatio(
-            aspectRatio: AppTokens.coverRatioVideo,
-            child: PlayerVideoArea(
-              title: args.title,
-              controlsVisible: _controlsVisible,
-              onToggleControls: () =>
-                  setState(() => _controlsVisible = !_controlsVisible),
-              onFullscreen: _enterImmersive,
-              // 竖屏顶栏返回（帧 21:18 左上 ‹）。
-              onBack: () => Navigator.of(context).maybePop(),
-            ),
-          ),
-          Expanded(
-            child: Container(
-              decoration: BoxDecoration(
-                color: cs.surface,
-                borderRadius: const BorderRadius.vertical(
-                  top: Radius.circular(24),
-                ),
-              ),
-              child: ListView(
-                padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
+    return Container(
+      decoration: BoxDecoration(
+        color: cs.surface,
+        borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      child: CustomScrollView(
+        slivers: [
+          SliverPadding(
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+            sliver: SliverToBoxAdapter(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Center(
                     child: Container(
@@ -263,9 +358,8 @@ class _PlayerPageState extends ConsumerState<PlayerPage> {
                     ),
                   ],
                   const SizedBox(height: AppTokens.space3),
-                  // 用户拍板 2026-12-01：详情页并入播放页——视频下方直接承接
-                  // 详情内容：收藏/追番 → 选集列表（行内下载）→ 简介。
-                  // 控制条「选集」按钮仍可快速打开选集弹层。
+                  // 用户拍板 2026-12-01：详情页并入播放页——视频下方直接
+                  // 承接详情内容：收藏/追番 → 选集列表（行内下载）→ 简介。
                   BangumiActionBar(
                     bangumi: BangumiRef(src: args.src, url: args.bangumi),
                     detail: BangumiDetail(
@@ -305,26 +399,40 @@ class _PlayerPageState extends ConsumerState<PlayerPage> {
                       ],
                     ),
                     const SizedBox(height: AppTokens.space3),
-                    EpisodeList(
-                      titles: [for (final e in state.episodes) e.title],
-                      urls: [for (final e in state.episodes) e.url],
-                      currentIndex: state.currentEpIndex,
-                      onTap: (i) => unawaited(
-                        ref
-                            .read(playerControllerProvider.notifier)
-                            .switchEpisode(state.episodes[i].url),
-                      ),
-                      downloadParamsOf: (i) => {
-                        'pkg': args.src,
-                        'bangumi': args.bangumi,
-                        'ep': state.episodes[i].url,
-                        'title': args.title,
-                        'cover': state.cover,
-                        'eptitle': state.episodes[i].title,
-                      },
-                    ),
-                    const SizedBox(height: AppTokens.space4),
                   ],
+                ],
+              ),
+            ),
+          ),
+          // 选集：懒加载 sliver（252 集只建视口内的行，杜绝主线程卡死）。
+          if (state.episodes.isNotEmpty)
+            SliverPadding(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              sliver: SliverEpisodeList(
+                titles: [for (final e in state.episodes) e.title],
+                urls: [for (final e in state.episodes) e.url],
+                currentIndex: state.currentEpIndex,
+                onTap: (i) => unawaited(
+                  ref
+                      .read(playerControllerProvider.notifier)
+                      .switchEpisode(state.episodes[i].url),
+                ),
+                downloadParamsOf: (i) => {
+                  'pkg': args.src,
+                  'bangumi': args.bangumi,
+                  'ep': state.episodes[i].url,
+                  'title': args.title,
+                  'cover': state.cover,
+                  'eptitle': state.episodes[i].title,
+                },
+              ),
+            ),
+          SliverPadding(
+            padding: const EdgeInsets.fromLTRB(16, 16, 16, 16),
+            sliver: SliverToBoxAdapter(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
                   Text(
                     FlutterI18n.translate(context, 'player.synopsis'),
                     style: TextStyle(
@@ -340,31 +448,6 @@ class _PlayerPageState extends ConsumerState<PlayerPage> {
             ),
           ),
         ],
-      ),
-    );
-  }
-
-  /// 全屏：黑底满屏视频 + 顶部/底部遮罩控制条，‹ 退出全屏。
-  /// 横屏源进横屏全屏；竖屏源保持竖屏全屏（同一套沉浸控件）。
-  Widget _buildFullscreen(PlayerViewState state) {
-    return Scaffold(
-      backgroundColor: AppTokens.darkBg,
-      body: PopScope(
-        // 全屏下返回键先退出全屏，再退页面。
-        canPop: false,
-        onPopInvokedWithResult: (didPop, _) {
-          if (!didPop) unawaited(_exitImmersive());
-        },
-        child: PlayerVideoArea(
-          title: state.args.title,
-          immersive: true,
-          controlsVisible: _controlsVisible,
-          onToggleControls: () =>
-              setState(() => _controlsVisible = !_controlsVisible),
-          onBack: () => unawaited(_exitImmersive()),
-          // 控制条「退出全屏」按钮（竖屏/横屏全屏通用）。
-          onFullscreen: () => unawaited(_exitImmersive()),
-        ),
       ),
     );
   }

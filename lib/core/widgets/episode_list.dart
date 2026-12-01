@@ -6,11 +6,14 @@ import 'package:flutter_i18n/flutter_i18n.dart';
 import '../services/download_gateway.dart';
 import '../theme/tokens.dart';
 
-/// 选集列表（详情页与播放页共用的唯一实现）：
-/// 白卡列表、行高 48、当前集主色加粗；行尾下载图标经 [DownloadGateway]
-/// 就地入队（与播放器选集弹层同契约），已入队显示实心勾。
-class EpisodeList extends StatelessWidget {
-  const EpisodeList({
+/// 选集列表（懒加载 Sliver 版，播放页使用）：
+/// 白卡底（首行/末行圆角）、行高 48、当前集主色加粗；行尾下载图标经
+/// [DownloadGateway] 就地入队，已入队显示实心勾。
+///
+/// 必须走 Sliver：252 集时逐行全部构建会卡死主线程（真机抓到
+/// Skipped 935 frames），SliverList.builder 只构建视口内的行。
+class SliverEpisodeList extends StatelessWidget {
+  const SliverEpisodeList({
     super.key,
     required this.titles,
     required this.urls,
@@ -34,34 +37,40 @@ class EpisodeList extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
-    return Container(
-      decoration: BoxDecoration(
-        color: cs.surface,
-        borderRadius: BorderRadius.circular(AppTokens.radiusCard),
-      ),
-      clipBehavior: Clip.antiAlias,
-      child: Column(
-        children: [
-          for (var i = 0; i < urls.length; i++) ...[
-            if (i > 0)
+    return SliverList.builder(
+      itemCount: urls.length,
+      itemBuilder: (context, i) {
+        final isFirst = i == 0;
+        final isLast = i == urls.length - 1;
+        return Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (!isFirst)
               Padding(
                 padding: const EdgeInsets.only(left: AppTokens.space4),
-                child: Container(
-                  height: 1,
-                  color: Theme.of(context).dividerColor,
+                child: Container(height: 1, color: Theme.of(context).dividerColor),
+              ),
+            DecoratedBox(
+              decoration: BoxDecoration(
+                color: cs.surface,
+                // 首行上圆角、末行下圆角，模拟整卡白底。
+                borderRadius: BorderRadius.vertical(
+                  top: Radius.circular(isFirst ? AppTokens.radiusCard : 0),
+                  bottom: Radius.circular(isLast ? AppTokens.radiusCard : 0),
                 ),
               ),
-            _EpisodeRow(
-              label: (i < titles.length && titles[i].isNotEmpty)
-                  ? titles[i]
-                  : urls[i],
-              selected: i == currentIndex,
-              onTap: () => onTap(i),
-              downloadParams: downloadParamsOf(i),
+              child: _EpisodeRow(
+                label: (i < titles.length && titles[i].isNotEmpty)
+                    ? titles[i]
+                    : urls[i],
+                selected: i == currentIndex,
+                onTap: () => onTap(i),
+                downloadParams: downloadParamsOf(i),
+              ),
             ),
           ],
-        ],
-      ),
+        );
+      },
     );
   }
 }
@@ -123,6 +132,7 @@ class _EpisodeRow extends StatelessWidget {
 
 /// 行内下载按钮：点按入队（图标下载→对勾 900ms），已入队显示实心勾。
 /// 下载状态变化经 [DownloadGateway.version] 触发重建。
+/// 不用 Tooltip：长列表逐行创建 Tooltip 成本高（真机卡顿来源之一）。
 class _EnqueueDownloadButton extends StatefulWidget {
   const _EnqueueDownloadButton({required this.params});
 
@@ -178,13 +188,9 @@ class _EnqueueDownloadButtonState extends State<_EnqueueDownloadButton> {
             ) ??
             false;
         if (enqueued) {
-          return Tooltip(
-            message: FlutterI18n.translate(context, 'downloads.enqueued'),
-            child: Icon(Icons.check_circle, size: 18, color: cs.primary),
-          );
+          return Icon(Icons.check_circle, size: 18, color: cs.primary);
         }
         return IconButton(
-          tooltip: FlutterI18n.translate(context, 'downloads.enqueue'),
           visualDensity: VisualDensity.compact,
           onPressed: _tap,
           icon: _busy
