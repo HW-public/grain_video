@@ -86,7 +86,8 @@ Gradle 镜像：全局 `init.d/mirrors.gradle` 已配。
 
 打 `v*` tag 推送即触发 release 工作流：构建签名 APK
 （arm64-v8a / armeabi-v7a / x86_64 三个 ABI 分包 + 通用包）并创建
-GitHub Release；wasm 原生库从 grain_engine 仓的 `wasm-run-*` Release 拉取。
+GitHub Release；wasm 原生库已 git 跟踪（`android/app/src/main/jniLibs/`，
+16KB 页大小对齐版本），无需额外下载。
 应用内升级按设备 ABI 自动选包；Release body 首行加 `[force]` 为强制更新。
 
 Release 正文与构建解耦：正文写在仓库 `release-notes/<tag>.md`（随代码提交、

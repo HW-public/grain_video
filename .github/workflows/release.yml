@@ -39,31 +39,7 @@ jobs:
           echo "${{ secrets.KEY_PROPERTIES }}" | base64 -d > android/key.properties
           echo "${{ secrets.KEYSTORE_JKS }}" | base64 -d > android/app/grain_video.jks
 
-      # WASM 原生库：jniLibs 不入 git，发布在 grain_engine 仓的
-      # wasm-run-<版本> Release（用 android/publish_wasm_run_libs.ps1 生成）。
-      - name: Fetch wasm_run jniLibs
-        run: |
-          set -e
-          for url in \
-            "https://github.com/HW-public/grain_engine/releases/download/wasm-run-0.1.0%2B2/jniLibs.zip" \
-            "https://ghfast.top/https://github.com/HW-public/grain_engine/releases/download/wasm-run-0.1.0%2B2/jniLibs.zip"; do
-            if curl -fL --connect-timeout 10 -o /tmp/jniLibs.zip "$url"; then break; fi
-          done
-          # Windows Compress-Archive 打的 zip 用反斜杠分隔符，Linux unzip
-          # 直接报错退出（v1.0.0 首跑实炸）；用 Python 解包并归一化为正斜杠。
-          python3 - <<'PY'
-          import os, zipfile
-          with zipfile.ZipFile('/tmp/jniLibs.zip') as z:
-              for info in z.infolist():
-                  name = info.filename.replace('\\', '/')
-                  target = os.path.join('android/app/src/main', name)
-                  if name.endswith('/'):
-                      os.makedirs(target, exist_ok=True)
-                      continue
-                  os.makedirs(os.path.dirname(target), exist_ok=True)
-                  with z.open(info) as src, open(target, 'wb') as dst:
-                      dst.write(src.read())
-          PY
+      # WASM 原生库：jniLibs 已 git 跟踪（16KB 对齐版本），无需额外下载。
 
       - run: flutter pub get
 

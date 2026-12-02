@@ -61,6 +61,13 @@ android {
             }
         }
     }
+
+    // Android 15+ 16KB 页大小合规：原生库以未压缩 + 16KB 页对齐方式打包。
+    packagingOptions {
+        jniLibs {
+            useLegacyPackaging = false
+        }
+    }
 }
 
 flutter {
