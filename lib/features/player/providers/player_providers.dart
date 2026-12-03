@@ -213,23 +213,42 @@ final playerTuningProvider = Provider<Future<void>>((ref) {
   return _tuneBuffering(ref.watch(playerProvider));
 });
 
-/// mpv 缓冲调优：默认 demuxer 前读偏保守，高码率源周期性欠载卡顿。
-/// 仅原生端生效（导出层 NativePlayer 是条件桩，dynamic 直达 + 超时兜底）。
+/// mpv 缓冲调优：media_kit 默认 `network-timeout=5` + 磁盘缓存，在弱网/
+/// HLS 源上会周期性重连/落盘，表现为「每隔几秒卡一下」。这里统一放大
+/// 缓存并改为纯内存缓存。仅原生端生效（dynamic 直达 + 超时兜底）。
 Future<void> _tuneBuffering(Player player) async {
+  final native = player as dynamic;
+  const props = <String, String>{
+    // 手机存储上的磁盘缓存会让 HLS 分片反复落盘，播放抖动；改纯内存。
+    'cache-on-disk': 'no',
+    'cache': 'yes',
+    'cache-secs': '30',
+    // 欠载后只需 1s 数据即可恢复（默认更久，用户感知就是「卡一下」）。
+    'cache-pause-wait': '1',
+    // media_kit 默认 5s：弱网下每 5s 丢连接→重连→再缓冲。
+    'network-timeout': '30',
+    'demuxer-readahead-secs': '60',
+    'demuxer-max-bytes': '268435456',
+    'demuxer-max-back-bytes': '67108864',
+    'demuxer-lavf-buffersize': '4194304',
+  };
+  Future<void> apply(String key, String value) async {
+    try {
+      await (native.setProperty(key, value) as Future).timeout(
+        const Duration(seconds: 2),
+        onTimeout: () {},
+      );
+    } on Object catch (err) {
+      AppLogger.w('player', 'mpv tune failed: $key', err);
+    }
+  }
+
   try {
-    final native = player as dynamic;
-    const timeout = Duration(seconds: 2);
-    await native
-        .setProperty('demuxer-readahead-secs', '30')
-        .timeout(timeout, onTimeout: () {});
-    await native
-        .setProperty('demuxer-max-bytes', '157286400')
-        .timeout(timeout, onTimeout: () {});
-    await native
-        .setProperty('demuxer-max-back-bytes', '52428800')
-        .timeout(timeout, onTimeout: () {});
-  } on Object {
+    await Future.wait([for (final e in props.entries) apply(e.key, e.value)]);
+    AppLogger.i('player', 'mpv buffering tuned');
+  } on Object catch (e) {
     // 测试 stub / 非原生端：跳过调优。
+    AppLogger.w('player', 'mpv buffering tune skipped', e);
   }
 }
 
