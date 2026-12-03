@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:screen_brightness/screen_brightness.dart';
 
+import '../../../core/services/system_volume.dart';
 import '../../../core/theme/tokens.dart';
 import '../providers/player_providers.dart';
 import 'player_controls.dart';
@@ -172,7 +173,9 @@ class _PlayerGesturesState extends ConsumerState<PlayerGestures> {
       );
     } else {
       _verticalMode = _VerticalMode.volume;
-      _verticalBase = ref.read(playerProvider).state.volume / 100;
+      // 音量手势作用到系统媒体音量（用户要求）；无原生通道时退回播放器音量。
+      final system = await SystemVolume.get();
+      _verticalBase = system ?? ref.read(playerProvider).state.volume / 100;
     }
     _verticalBase = _verticalBase.clamp(0.0, 1.0);
     _verticalValue = _verticalBase;
@@ -189,7 +192,9 @@ class _PlayerGesturesState extends ConsumerState<PlayerGestures> {
           .setApplicationScreenBrightness(next)
           .catchError((Object _) {});
     } else {
-      await ref.read(playerProvider).setVolume(next * 100);
+      // 先走系统媒体音量；通道不可用时退回播放器内部音量（桌面/测试）。
+      final ok = await SystemVolume.set(next);
+      if (!ok) await ref.read(playerProvider).setVolume(next * 100);
     }
   }
 

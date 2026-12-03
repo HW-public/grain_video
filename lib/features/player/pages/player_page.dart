@@ -5,7 +5,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_i18n/flutter_i18n.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:screen_brightness/screen_brightness.dart';
 
+import '../../../core/services/system_volume.dart';
 import '../../../core/theme/tokens.dart';
 import '../../../core/exceptions/error_text.dart';
 import '../../../core/settings/app_settings.dart';
@@ -32,7 +34,15 @@ class PlayerPage extends ConsumerStatefulWidget {
 }
 
 class _PlayerPageState extends ConsumerState<PlayerPage>
-    with SingleTickerProviderStateMixin {
+    with SingleTickerProviderStateMixin, WidgetsBindingObserver {
+  /// 播放页系统栏样式：状态栏/导航栏黑色 + 浅色图标（全屏与详情共用）。
+  static const _darkOverlayStyle = SystemUiOverlayStyle(
+    statusBarColor: Colors.black,
+    statusBarIconBrightness: Brightness.light,
+    systemNavigationBarColor: Colors.black,
+    systemNavigationBarIconBrightness: Brightness.light,
+  );
+
   bool _immersive = false;
   bool _controlsVisible = false;
   Timer? _progressTimer;
@@ -50,6 +60,15 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
   /// build() 期缓存 notifier，dispose 里禁用 ref（riverpod 3 规则）。
   PlayerController? _controller;
 
+  /// 进入播放页时的系统亮度/音量快照。用户要求：切后台、关闭、退出时
+  /// 亮度和音量都恢复到这个初始值。音量同时保留播放器内部音量快照
+  /// （桌面/无原生通道时手势走播放器音量）。
+  double? _initialSystemBrightness;
+  double? _initialSystemVolume;
+
+  /// 延迟清掉窗口亮度覆盖的定时器（详见 [_scheduleBrightnessReset]）。
+  Timer? _brightnessOverrideReset;
+
   PlayerController get controller {
     final c = _controller;
     if (c != null) return c;
@@ -60,6 +79,7 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _fs = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 320),
@@ -76,21 +96,110 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
       ).catchError((Object _) => SystemUiMode.edgeToEdge),
     );
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) {
-        unawaited(controller.load(widget.args));
-      }
+      if (!mounted) return;
+      unawaited(controller.load(widget.args));
+      // 记录进入播放页时的系统亮度/音量，切后台/退出时恢复。独立异步，
+      // 不阻塞起播（测试环境无平台通道时静默跳过）。
+      unawaited(_captureInitialAvState());
     });
+  }
+
+  Future<void> _captureInitialAvState() async {
+    try {
+      _initialSystemBrightness = await ScreenBrightness().system;
+    } on Object {
+      // 系统亮度读不到时退回当前应用亮度（无覆盖时即系统亮度）。
+      try {
+        _initialSystemBrightness = await ScreenBrightness().application;
+      } on Object {
+        // 平台不支持：只做窗口级还原。
+      }
+    }
+    final volume = await SystemVolume.get();
+    if (mounted && volume != null) _initialSystemVolume = volume;
   }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _progressTimer?.cancel();
     _fs.dispose();
     // 退出播放页：先暂停单例 Player（否则返回后视频还在出声），再落库。
     _controller?.pauseOnExit();
     unawaited(_controller?.saveProgress());
     unawaited(_restoreOrientations());
+    // 退出播放页：音量与亮度恢复到进入时的初始值。
+    unawaited(_restoreAvState());
     super.dispose();
+  }
+
+  /// 切后台暂停：Android 上 media_kit 不会自动停声，后台继续播放既费电
+  /// 也容易被用户感知为「退出了还在放」。回到前台保持暂停，由用户手动继续。
+  /// 同时把音量/亮度恢复进入播放页时的初始值（用户要求：切后台即恢复）。
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    // inactive 是切后台前最早的窗口失焦时机：在这里就暂停并还原音量/
+    // 亮度（等 paused 再暂停会比其它播放器慢一拍，用户实测能听出来）。
+    if (state == AppLifecycleState.inactive ||
+        state == AppLifecycleState.paused ||
+        state == AppLifecycleState.hidden) {
+      _controller?.pauseOnExit();
+      unawaited(_controller?.saveProgress());
+      // 亮度先写入窗口（该 ROM 会同步到系统亮度设置），暂不清覆盖；
+      // 立即 reset 会把刚写入的系统亮度又还原掉（实测切后台失败）。
+      unawaited(_restoreAvState(keepBrightnessOverride: true));
+    }
+    if (state == AppLifecycleState.resumed) {
+      // 回前台：清掉窗口亮度覆盖，让窗口重新跟随系统亮度。
+      unawaited(
+        ScreenBrightness().resetApplicationScreenBrightness().catchError(
+          (Object _) {},
+        ),
+      );
+    }
+  }
+
+  /// 恢复进入播放页时的音量与亮度。
+  ///
+  /// 亮度：个别 ROM 上窗口级亮度会同步到系统亮度设置，因此先按初始值
+  /// 回写一次窗口亮度；切后台时保留窗口覆盖（立即 reset 会把系统亮度
+  /// 又改回去），回前台/退页后再清掉覆盖。
+  /// 音量：先恢复系统媒体音量（手势直接改的就是它），再恢复播放器
+  /// 内部音量（无原生通道时的回退路径）。
+  Future<void> _restoreAvState({bool keepBrightnessOverride = false}) async {
+    final brightness = _initialSystemBrightness;
+    try {
+      if (brightness != null) {
+        await ScreenBrightness().setApplicationScreenBrightness(
+          brightness.clamp(0.0, 1.0),
+        );
+        if (keepBrightnessOverride) {
+          _brightnessOverrideReset?.cancel();
+        } else {
+          _scheduleBrightnessReset();
+        }
+      }
+    } on Object {
+      // 平台不支持或权限缺失：跳过。
+    }
+    final systemVolume = _initialSystemVolume;
+    if (systemVolume != null) {
+      await SystemVolume.set(systemVolume);
+    }
+    _controller?.restoreInitialVolume();
+  }
+
+  /// 延迟清掉窗口亮度覆盖：给系统同步亮度设置留一拍，避免立即 reset
+  /// 把刚恢复的系统亮度又抵消（真机实测切后台不恢复的根因）。
+  void _scheduleBrightnessReset() {
+    _brightnessOverrideReset?.cancel();
+    _brightnessOverrideReset = Timer(const Duration(milliseconds: 700), () {
+      unawaited(
+        ScreenBrightness().resetApplicationScreenBrightness().catchError(
+          (Object _) {},
+        ),
+      );
+    });
   }
 
   /// 起播后开始 5s 周期落库；出错/未起播时停表。
@@ -106,23 +215,39 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
     }
   }
 
-  /// 进入全屏（用户拍板 2026-12-01：虚拟旋转过渡动画）：
-  /// 设备保持竖屏；横屏源由内容层旋转 90° 铺满，竖屏源直接展开。
-  /// 过渡由 [_fs] 驱动（320ms 缓动），退出反向播放。
+  /// 横屏源是否走真实横屏（已拿到视频尺寸且宽>高）。
+  bool _isLandscapeSource(PlayerViewState state) =>
+      state.videoWidth > 0 && state.videoHeight > 0 && !state.isPortraitSource;
+
+  /// 进入全屏（用户 2026-12-03 拍板改为主流做法）：
+  /// - 横屏源：请求系统真实横屏，窗口/系统手势/导航随系统一起横置，
+  ///   转场由系统方向旋转完成（不再做内容虚拟旋转）；
+  /// - 竖屏源：窗口保持竖屏，用 [_fs] 做 320ms 尺寸展开动画。
   Future<void> _enterImmersive() async {
+    final landscape = _isLandscapeSource(ref.read(playerControllerProvider));
     setState(() {
       _immersive = true;
       _controlsVisible = true;
     });
-    unawaited(_fs.forward());
+    if (landscape) {
+      _fs.value = 0;
+      await _setOrientations(const [
+        DeviceOrientation.landscapeLeft,
+        DeviceOrientation.landscapeRight,
+      ]);
+    } else {
+      unawaited(_fs.forward());
+    }
     await SystemChrome.setEnabledSystemUIMode(
       SystemUiMode.immersiveSticky,
-    ).catchError((Object _) => SystemUiMode.manual);
+    ).catchError((Object _) => SystemUiMode.edgeToEdge);
   }
 
   Future<void> _exitImmersive() async {
+    final state = ref.read(playerControllerProvider);
     setState(() => _immersive = false);
-    unawaited(_fs.reverse());
+    if (!_isLandscapeSource(state)) unawaited(_fs.reverse());
+    // 横屏源：转回竖屏（系统旋转动画），竖屏源只恢复系统栏。
     await _restoreOrientations();
   }
 
@@ -240,18 +365,44 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
   /// 判定方向（monodrag.dart 的 _getPrimaryValueFromOffset(movedLocally)），
   /// 用户把手机转过来后，视角内的左右滑即局部水平方向。
   Widget _buildShell(PlayerViewState state) {
+    // 真实横屏全屏：横屏源 + 窗口已被系统转横时，整窗只放播放器。
+    // 系统状态栏/导航/手势都按横屏窗口走（home 手势在横屏底部）；
+    // 退出全屏的瞬间窗口还没转回竖屏，也走这里，避免用竖屏公式排横屏窗口。
+    final windowLandscape =
+        MediaQuery.orientationOf(context) == Orientation.landscape;
+    if (windowLandscape &&
+        state.videoWidth > 0 &&
+        state.videoHeight > 0 &&
+        !state.isPortraitSource) {
+      return AnnotatedRegion<SystemUiOverlayStyle>(
+        value: _darkOverlayStyle,
+        child: Scaffold(
+          backgroundColor: AppTokens.darkBg,
+          body: PopScope(
+            canPop: !_immersive,
+            onPopInvokedWithResult: (didPop, _) {
+              if (!didPop) unawaited(_exitImmersive());
+            },
+            child: PlayerVideoArea(
+              title: state.args.title,
+              immersive: true,
+              controlsVisible: _controlsVisible,
+              onToggleControls: () =>
+                  setState(() => _controlsVisible = !_controlsVisible),
+              onBack: () => unawaited(_exitImmersive()),
+              onFullscreen: () => unawaited(_exitImmersive()),
+            ),
+          ),
+        ),
+      );
+    }
     final scaffoldBg = _immersive
         ? AppTokens.darkBg
         : Theme.of(context).scaffoldBackgroundColor;
     return AnnotatedRegion<SystemUiOverlayStyle>(
       // 播放页状态栏固定黑色：浅色图标 + 顶部黑条（边到边下颜色 API 被忽略，
       // 用实体条占据状态栏高度；全屏沉浸时系统栏隐藏，不加条）。
-      value: const SystemUiOverlayStyle(
-        statusBarColor: Colors.black,
-        statusBarIconBrightness: Brightness.light,
-        systemNavigationBarColor: Colors.black,
-        systemNavigationBarIconBrightness: Brightness.light,
-      ),
+      value: _darkOverlayStyle,
       child: Scaffold(
         backgroundColor: scaffoldBg,
         body: PopScope(

@@ -249,6 +249,10 @@ class PlayerController extends Notifier<PlayerViewState> {
   Duration _resumePosition = Duration.zero;
   bool _seekApplied = true;
 
+  /// 本次进入播放页时的播放器音量：切后台/退出时恢复（用户要求）。
+  /// 在首次 [_open] 时记录（此时 Player 才真正创建，测试环境不会触发）。
+  double? _initialVolume;
+
   @override
   PlayerViewState build() {
     ref.onDispose(() {
@@ -276,6 +280,8 @@ class PlayerController extends Notifier<PlayerViewState> {
       return;
     }
     state = PlayerViewState(args: args, loading: true);
+    // 新一次进入播放页：重新记录初始音量（首次 _open 时取当前值）。
+    _initialVolume = null;
     // 下载管理：本地已下载文件直放，不走路插件解析（无选集/不预载）。
     if (File(args.ep).existsSync()) {
       // media_kit/mpv 对本地文件要求 file:// URI（裸绝对路径在 Android
@@ -449,6 +455,8 @@ class PlayerController extends Notifier<PlayerViewState> {
   /// 起播判定只用 position > 0 && duration > 0。
   Future<void> _open(StreamInfo stream, {required int resumeMs}) async {
     final player = ref.read(playerProvider);
+    // 记录本次进页的初始音量（换集不会覆盖，仍以进页时为准）。
+    _initialVolume ??= player.state.volume;
     _attachStreamListeners(player);
     _resumePosition = Duration(milliseconds: resumeMs);
     _seekApplied = resumeMs <= 0;
@@ -519,6 +527,18 @@ class PlayerController extends Notifier<PlayerViewState> {
       unawaited(ref.read(playerProvider).pause());
     } on Object {
       // 无播放器实例（未起播/测试环境）：无需暂停。
+    }
+  }
+
+  /// 恢复进入播放页时的播放器音量（切后台/退出播放页时调用）。
+  /// 用户要求：音量调节只在播放页生效，离开即回到初始值。
+  void restoreInitialVolume() {
+    final volume = _initialVolume;
+    if (volume == null) return;
+    try {
+      unawaited(ref.read(playerProvider).setVolume(volume.clamp(0.0, 100.0)));
+    } on Object {
+      // 无播放器实例（未起播/测试环境）：跳过。
     }
   }
 
