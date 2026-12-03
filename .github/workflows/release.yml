@@ -21,9 +21,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      # grain_video 对 grain_engine 是 path 依赖：检出到上级目录。
-      - name: Checkout grain_engine sibling
-        run: git clone --depth 1 https://github.com/HW-public/grain_engine.git ../grain_engine
+      # 引擎通过 GitHub Release 产物分发（版本见 .engine-version）。
+      - name: Fetch grain_engine release
+        run: bash tool/fetch_engine.sh
 
       - uses: actions/setup-java@v4
         with:
@@ -32,14 +32,14 @@ jobs:
 
       - uses: subosito/flutter-action@v2
         with:
-          flutter-version: '3.32.0'
+          flutter-version: '3.50.1'
 
       - name: Restore signing secrets
         run: |
           echo "${{ secrets.KEY_PROPERTIES }}" | base64 -d > android/key.properties
           echo "${{ secrets.KEYSTORE_JKS }}" | base64 -d > android/app/grain_video.jks
 
-      # WASM 原生库：jniLibs 已 git 跟踪（16KB 对齐版本），无需额外下载。
+      # WASM 原生库由 grain_engine 插件模块随包分发（16KB 对齐），无需额外下载。
 
       - run: flutter pub get
 

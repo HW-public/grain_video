@@ -1,4 +1,5 @@
 import java.util.Properties
+import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
     id("com.android.application")
@@ -11,7 +12,7 @@ android {
     namespace = "top.wprop.grain_video"
     // media_kit 1.2.6 系要求 compileSdk 36 / NDK 27（本机均已安装）
     compileSdk = 36
-    ndkVersion = "27.0.12077973"
+    ndkVersion = "28.2.13676358"
 
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_11
@@ -20,15 +21,17 @@ android {
         isCoreLibraryDesugaringEnabled = true
     }
 
-    kotlinOptions {
-        jvmTarget = JavaVersion.VERSION_11.toString()
+    kotlin {
+        compilerOptions {
+            jvmTarget.set(JvmTarget.JVM_11)
+        }
     }
 
     defaultConfig {
         applicationId = "top.wprop.grain_video"
         // minSdk 21；targetSdk 34（2026-11-19 用户决策：lint 强制 + Google Play 要求；
         // 原 28 为 BT server 钉法，若 Phase 3 BT 行为有异再回验）
-        minSdk = 21
+        minSdk = flutter.minSdkVersion
         targetSdk = 34
         versionCode = flutter.versionCode
         versionName = flutter.versionName

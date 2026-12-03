@@ -45,6 +45,6 @@ final stream = await mgr.callWatch(plugins.first, detail!.episodes.first.url);
 ## Android 状态
 
 Windows/macOS/Linux 经 grain_engine 内嵌原生库零配置运行。
-Android 需 `libwasm_run_dart.so` 进 APK（插件化打包，见 grain_engine
+Android 需 `libgrain_wasm_dart.so` 进 APK（插件化打包，见 grain_engine
 Roadmap）；在此之前扩展功能仅桌面端可用，Android 端装载会抛
-`UnsupportedError`（wasm_run 查找失败）。
+`UnsupportedError`（grain_wasm 查找失败）。

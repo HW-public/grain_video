@@ -42,14 +42,15 @@ dependencies:
   flutter_staggered_grid_view: ^0.7.0 # 搜索结果瀑布流（卡片随海报比例）
 
   # WASM 插件引擎（唯一插件线路），独立仓库维护。
-  # 联调期用 path 依赖；grain_video 发布前 grain_engine 需先发 pub.dev。
+  # 引擎通过 GitHub Release 产物分发（不发布 pub）：先跑 tool/fetch_engine.sh
+  # 解压到 .deps/，版本见 .engine-version。
   grain_engine:
-    path: ../grain_engine
+    path: .deps/grain_engine # 由 tool/fetch_engine.sh 拉取（版本见 .engine-version）
   crypto: ^3.0.8
   cryptography: ^2.9.0
   flutter_local_notifications: ^19.0.0 # 下载完成系统通知（Android）
 
-# wasm_run 0.1.0+2 经 flutter_rust_bridge → puppeteer 依赖 petitparser ^5/^6，
+# flutter_rust_bridge → puppeteer 依赖 petitparser ^5/^6，
 # 与 flutter_i18n → toml 0.17 的 petitparser ^7 冲突。puppeteer 仅被 frb 的
 # 构建工具链引用，运行时（io 平台）不执行其代码路径，升级 petitparser 无实际影响。
 dependency_overrides:

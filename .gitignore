@@ -49,8 +49,10 @@ android/key.properties
 *.jks
 *.keystore
 
-# wasm_run Android 原生库（16KB 对齐版本，git 直接跟踪；重建用 android/build_wasm_run_so.sh）
-# android/app/src/main/jniLibs/
+# 原生库由 grain_engine 插件模块分发（android/src/main/jniLibs），App 侧不再维护 jniLibs
 
 # DevTools 本地设置（机器/会话级，自动生成）
 devtools_options.yaml
+
+# grain_engine 发布产物（tool/fetch_engine.sh 解压到此）
+.deps/

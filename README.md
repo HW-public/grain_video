@@ -29,7 +29,7 @@
   AssemblyScript / C / C# / Zig……），无单一语言绑定
 - 插件 = `.wasm` 二进制 + 内嵌元数据（custom section），装载即读元数据，零执行
 - 宿主经 [grain_engine](https://github.com/HW-public/grain_engine)
-  （wasm_run / wasmtime FFI）装载；插件仅能调用宿主显式暴露的能力
+  （grain_wasm / wasmtime FFI）装载；插件仅能调用宿主显式暴露的能力
   （http / xpath / crypto / log），线性内存隔离 + 燃料（指令数）上限，
   沙箱为 VM 级硬保证
 - 插件分发：[grain_plugins](https://github.com/HW-public/grain_plugins)
@@ -67,7 +67,13 @@ DDL 快照测试；宿主日志内存环 + 错误级落盘，「我的 → 运�
 
 ## 开发
 
+引擎（grain_engine）不发布 pub，通过 GitHub Release 产物分发：
+
 ```bash
+# 首次或引擎版本更新后：拉取引擎到 .deps/（版本见 .engine-version）
+bash tool/fetch_engine.sh
+flutter pub get
+
 # 运行
 flutter run -d windows          # Windows 桌面（窗口自动 1080x720 居中）
 flutter run -d <device-id>      # Android 模拟器/真机
@@ -86,8 +92,8 @@ Gradle 镜像：全局 `init.d/mirrors.gradle` 已配。
 
 打 `v*` tag 推送即触发 release 工作流：构建签名 APK
 （arm64-v8a / armeabi-v7a / x86_64 三个 ABI 分包 + 通用包）并创建
-GitHub Release；wasm 原生库已 git 跟踪（`android/app/src/main/jniLibs/`，
-16KB 页大小对齐版本），无需额外下载。
+GitHub Release；wasm 原生库由 grain_engine 插件模块随包分发
+（`grain_engine/android/src/main/jniLibs/`，16KB 页大小对齐），无需额外下载。
 应用内升级按设备 ABI 自动选包；Release body 首行加 `[force]` 为强制更新。
 
 Release 正文与构建解耦：正文写在仓库 `release-notes/<tag>.md`（随代码提交、

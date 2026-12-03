@@ -1,65 +1,76 @@
 # Android 构建说明
 
-## wasm_run 原生库（libwasm_run_dart.so）
+## grain_wasm 原生库（libgrain_wasm_dart.so）
 
-grain_video 的扩展系统基于 WASM 插件（grain_plugins），运行时依赖 pub 包
-`wasm_run` 执行 WASM。wasm_run 通过 flutter_rust_bridge 的 ffi 加载原生库，
-pub.dev 只发布 Windows 的预编译 `wasm_run_dart.dll`（Windows 端零配置），
-Android 没有预编译产物，需要自己用 NDK clang 交叉编译。
+grain_video 的扩展系统基于 WASM 插件（grain_plugins），运行时依赖
+grain_engine 内的 WASM 运行时执行插件。
 
-Android 上 wasm_run 的加载顺序（`lib/src/ffi/io.dart`）：
+原生库**不属于本 App 的 jniLibs**：grain_engine 是一个 Flutter 插件，
+Android 模块在 `grain_engine/android/src/main/jniLibs/<abi>/`，
+App 依赖 grain_engine 后由 Flutter 工具链自动合并进 APK。
 
-1. 环境变量指定的路径
-2. `DynamicLibrary.open('wasm_run_dart')` —— 裸库名，Android 解析为
-   `System.loadLibrary`，从 APK 的 `lib/<abi>/libwasm_run_dart.so` 加载
+Android 上的加载顺序（grain_engine 内 `lib/src/grain_wasm/src/ffi/io.dart`）：
+
+1. 环境变量 `GRAIN_WASM_DART_DYNAMIC_LIBRARY` 指定的路径
+2. 裸库名 `libgrain_wasm_dart.so` —— Android 从 APK 的 `lib/<abi>/` 加载
 3. `.dart_tool` / localTesting 路径
 
-因此把 so 按 ABI 放进 `app/src/main/jniLibs/` 即可命中，无需改任何 Dart/宿主代码。
+### 来源与更新
 
-### 构建
-
-要求：Rust（已装 `aarch64-linux-android` / `x86_64-linux-android` target）、
-NDK `27.0.12077973`（与 `app/build.gradle.kts` 的 ndkVersion 一致，可用
-`NDK_HOME` 环境变量覆盖）、Windows Git Bash。
-
-另需 libclang.dll：frb 的 build.rs 会调用 Dart 的 ffigen 生成 FFI 桥接代码，
-ffigen 只从 `C:\Program Files\LLVM\bin` 或
-`%USERPROFILE%\scoop\apps\llvm\current\bin` 找 libclang.dll（ffigen 的约定
-搜索路径，装了 scoop 的 llvm 天然命中）。本机解包了官方
-LLVM-18.1.8-win64.exe 的 `bin/libclang.dll` 到后者（SHA256 与 winget 官方
-清单一致）；若已装 LLVM 或 scoop llvm 则无需处理。
+原生库随 **grain_engine 的 Release 产物**分发（产物内含插件模块与
+`jniLibs`）。App 侧的常规更新流程：
 
 ```bash
-bash android/build_wasm_run_so.sh
+# 修改 .engine-version 为目标版本后
+bash tool/fetch_engine.sh   # 下载引擎 Release 到 .deps/
+flutter pub get
 ```
 
-脚本把 pub 缓存里的 `wasm_run-0.1.0+2` 整包拷到临时目录（frb 1.82.x 的
-build.rs 要求所在 Dart 项目根有 `pubspec.lock`，整包拷贝正好满足它以及
-`lib/src/bridge_generated*.dart` 等全部相对路径约定），然后用 NDK 的
-`android21` clang 包装器交叉编译两个 ABI（minSdk 21）：
+只有需要**修改引擎原生库**时，才在 grain_engine 源码仓库操作：
 
-- `aarch64-linux-android` → `arm64-v8a`（真机）
-- `x86_64-linux-android` → `x86_64`（模拟器）
+```bash
+cd native/runtime
+ANDROID_NDK_HOME=D:/Android/Sdk/ndk/29.0.13113456 ./build_android.sh jniLibs
+cp -r jniLibs/* ../android/src/main/jniLibs/   # 16KB 对齐产物
+# 然后发布新版本：tool/package_release.sh → GitHub Release
+```
 
-首次构建需下载 wasmtime 14 / frb codegen 等依赖，单 ABI 约 5~15 分钟。
+要求：Rust（`aarch64-linux-android` / `armv7-linux-androideabi` /
+`x86_64-linux-android` target）、`cargo-ndk`、NDK r28+。
+
+脚本行为：arm64-v8a / x86_64 用 wasmtime 后端；armeabi-v7a 用 wasmi 后端
+（wasmtime 不支持 armv7），并同步切换 `src/api.rs`。
 
 ### 产物
 
 ```
-android/app/src/main/jniLibs/arm64-v8a/libwasm_run_dart.so
-android/app/src/main/jniLibs/x86_64/libwasm_run_dart.so
+grain_engine/android/src/main/jniLibs/arm64-v8a/libgrain_wasm_dart.so
+grain_engine/android/src/main/jniLibs/armeabi-v7a/libgrain_wasm_dart.so
+grain_engine/android/src/main/jniLibs/x86_64/libgrain_wasm_dart.so
 ```
 
-so 单 ABI 约 20MB（wasmtime 静态链接），两个 ABI 使 debug APK 增重约 40MB。
-该目录已加入 `.gitignore`（大体积二进制不入库），首次构建须跑上述脚本。
+App 侧不需要任何 jniLibs 目录。
 
-验证 so 是否打进 APK：
+### 校验
 
 ```bash
-unzip -l build/app/outputs/flutter-apk/app-debug.apk | grep wasm_run
+# ELF 对齐（源文件在 grain_engine）
+readelf -lW grain_engine/android/src/main/jniLibs/arm64-v8a/libgrain_wasm_dart.so | grep LOAD
+# align 应为 0x4000
+
+# 确认打进 APK
+unzip -l build/app/outputs/flutter-apk/app-debug.apk | grep libgrain_wasm_dart
 ```
+
+### 缓存注意
+
+替换插件 jniLibs 的 `.so` 后直接构建，APK 可能仍是旧库（Gradle
+`stripped_native_libs` 中间产物不失效）。删
+`build/app/intermediates/{merged_native_libs,merged_jni_libs,stripped_native_libs}`
+或 `flutter clean` 后重建。
 
 ### 与 Windows 的关系
 
-Windows 桌面端继续用 pub 缓存自带/工程目录的 `wasm_run_dart.dll`，与本目录
-下的 Android so 互不影响；两条链路共用同一份 wasm_run Dart 源码与 API。
+Windows 桌面端用 grain_engine 内嵌的 `native/windows-x64/grain_wasm_dart.dll`
+（由 `native_bootstrap.dart` 拷到 `.dart_tool/grain_wasm/` 后加载）；
+两条链路共用同一份运行时源码。
