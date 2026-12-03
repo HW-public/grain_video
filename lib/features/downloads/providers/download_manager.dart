@@ -249,7 +249,7 @@ class DownloadManager extends Notifier<List<Download>> {
       final dir = Directory(
         '${(await getApplicationDocumentsDirectory()).path}/downloads',
       )..createSync(recursive: true);
-      final isHls = row.streamUrl.contains('.m3u8');
+      final isHls = await _looksLikeHls(row.streamUrl);
       String ext;
       if (isHls) {
         ext = 'ts';
@@ -318,6 +318,28 @@ class DownloadManager extends Notifier<List<Download>> {
       _tokens.remove(row.id);
       _activeCount--;
     }
+  }
+
+  /// 判断直链是否为 HLS：先看 URL 字面量，再 HEAD 看 content-type /
+  /// 重定向后的最终 URL（有些源返回 /playlist?token= 或 302 到 m3u8）。
+  Future<bool> _looksLikeHls(String url) async {
+    if (url.contains('.m3u8')) return true;
+    try {
+      final res = await _dio.head<void>(
+        url,
+        options: Options(
+          receiveTimeout: const Duration(seconds: 10),
+          validateStatus: (status) => status != null && status < 500,
+        ),
+      );
+      final contentType =
+          res.headers.value(Headers.contentTypeHeader)?.toLowerCase() ?? '';
+      if (contentType.contains('mpegurl')) return true;
+      if (res.realUri.toString().contains('.m3u8')) return true;
+    } on Object {
+      // HEAD 不被支持/网络失败：退回 URL 判断，由下载失败兜底。
+    }
+    return false;
   }
 
   Future<void> _downloadFile(

@@ -810,6 +810,26 @@ class _PortraitBodyState extends ConsumerState<_PortraitBody> {
               ),
             ),
           ),
+          // 详情失败（ep 直入）时选集为空：给一个只重试选集的入口，
+          // 不打断正在播放的视频。
+          if (state.episodes.isEmpty && state.detailFailed)
+            SliverPadding(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              sliver: SliverToBoxAdapter(
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: TextButton.icon(
+                    onPressed: () => unawaited(
+                      ref
+                          .read(playerControllerProvider.notifier)
+                          .retryLoadDetail(),
+                    ),
+                    icon: const Icon(Icons.refresh, size: 18),
+                    label: const Text('选集加载失败，点击重试'),
+                  ),
+                ),
+              ),
+            ),
           // 选集：懒加载 sliver（252 集只建视口内的行，杜绝主线程卡死）。
           if (state.episodes.isNotEmpty)
             SliverPadding(

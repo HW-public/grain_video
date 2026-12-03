@@ -395,8 +395,9 @@ class PlayerController extends Notifier<PlayerViewState> {
         final selectedIndex = episodes.indexWhere((e) => e.url == ep);
         if (selectedIndex >= 0 && selectedIndex + 1 < episodes.length) {
           final selectedHistory = history.where((h) => h.episodeUrl == ep);
-          final watched =
-              selectedHistory.isNotEmpty ? selectedHistory.first : null;
+          final watched = selectedHistory.isNotEmpty
+              ? selectedHistory.first
+              : null;
           final finished =
               watched != null &&
               watched.durationMs > 0 &&
@@ -415,8 +416,10 @@ class PlayerController extends Notifier<PlayerViewState> {
       try {
         await loadDetail();
       } on Object catch (e) {
-        // 已拿到 stream，详情失败不阻断播放，只记日志（episodes 留空）。
+        // 已拿到 stream，详情失败不阻断播放；标记失败让 UI 提供
+        // 「重试加载选集」入口（episodes 此时为空）。
         AppLogger.w('player', 'load detail after watch failed', e);
+        state = state.copyWith(detailFailed: true);
       }
       if (title.isNotEmpty) args = args.copyWith(title: title);
       final index = episodes.indexWhere((e) => e.url == args.ep);
@@ -451,6 +454,38 @@ class PlayerController extends Notifier<PlayerViewState> {
       if (epoch != _requestEpoch) return;
       AppLogger.e('player', 'load failed', e);
       state = state.copyWith(loading: false, error: e);
+    }
+  }
+
+  /// 重试加载详情/选集（ep 直入时详情失败、选集区为空的重试入口）。
+  Future<void> retryLoadDetail() async {
+    final args = state.args;
+    if (!args.isValid || args.bangumi.isEmpty) return;
+    final entry = ref
+        .read(pluginManagerProvider)
+        .where((e) => e.info.package == args.src)
+        .firstOrNull;
+    if (entry == null) return;
+    state = state.copyWith(detailFailed: false);
+    try {
+      final detail = await ref
+          .read(pluginManagerProvider.notifier)
+          .callDetail(entry, args.bangumi);
+      if (detail == null) {
+        state = state.copyWith(detailFailed: true);
+        return;
+      }
+      final index = detail.episodes.indexWhere((e) => e.url == state.args.ep);
+      state = state.copyWith(
+        episodes: detail.episodes,
+        description: detail.description,
+        cover: detail.cover,
+        currentEpIndex: index >= 0 ? index : state.currentEpIndex,
+        detailFailed: false,
+      );
+    } on Object catch (e) {
+      AppLogger.w('player', 'retry detail failed', e);
+      state = state.copyWith(detailFailed: true);
     }
   }
 
