@@ -23,17 +23,28 @@ class CachedImage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // memCache* 的单位是**物理像素**（ResizeImage 默认 useLogicalSize=false）。
+    // 直接传逻辑尺寸会在高 DPI 真机上按 1/DPR 解码再放大——线上封面发糊
+    // 的根因。这里乘 devicePixelRatio，按屏幕实际像素解码。
+    //
+    // 另外只给一边尺寸：width/height 同时给会被 exact 策略解码成卡框
+    // 比例（类似 BoxFit.fill），原图比例被拉伸；另一边留给原图推导。
+    final dpr = MediaQuery.devicePixelRatioOf(context);
+    int? toPhysical(double? logical) =>
+        (logical != null && logical.isFinite && logical > 0)
+        ? (logical * dpr).round()
+        : null;
+    final cacheWidth = toPhysical(width);
+    final cacheHeight = cacheWidth == null ? toPhysical(height) : null;
     return CachedNetworkImage(
       cacheManager: AppImageCache.instance,
       imageUrl: url,
       width: width,
       height: height,
       fit: fit,
-      // 按显示尺寸解码，省内存（无限宽/高时回退原图）。
-      memCacheWidth: width != null && width!.isFinite ? width!.round() : null,
-      memCacheHeight: height != null && height!.isFinite
-          ? height!.round()
-          : null,
+      // 按显示尺寸解码，省内存（未给尺寸时回退原图）。
+      memCacheWidth: cacheWidth,
+      memCacheHeight: cacheHeight,
       placeholder: (_, _) => const _ImagePlaceholder(),
       errorWidget: (_, _, _) => const _ImagePlaceholder(),
     );
