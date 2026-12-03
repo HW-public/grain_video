@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:screen_brightness/screen_brightness.dart';
 
+import '../../../core/services/player_av_session.dart';
 import '../../../core/services/system_volume.dart';
 import '../../../core/theme/tokens.dart';
 import '../providers/player_providers.dart';
@@ -188,10 +189,12 @@ class _PlayerGesturesState extends ConsumerState<PlayerGestures> {
     final next = (_verticalValue - d.delta.dy / 240).clamp(0.0, 1.0);
     setState(() => _verticalValue = next);
     if (mode == _VerticalMode.brightness) {
+      PlayerAvSession.brightnessTouched = true;
       await ScreenBrightness()
           .setApplicationScreenBrightness(next)
           .catchError((Object _) {});
     } else {
+      PlayerAvSession.volumeTouched = true;
       // 先走系统媒体音量；通道不可用时退回播放器内部音量（桌面/测试）。
       final ok = await SystemVolume.set(next);
       if (!ok) await ref.read(playerProvider).setVolume(next * 100);

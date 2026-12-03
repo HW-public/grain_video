@@ -90,6 +90,35 @@ class PlayerVideoArea extends ConsumerWidget {
                 color: Theme.of(context).colorScheme.primary,
               ),
             ),
+          )
+        // 起播后缓冲/停滞：小加载环 + 提示，不遮控制层。
+        else if (state.buffering || state.stalled)
+          Center(
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+              decoration: BoxDecoration(
+                color: const Color(0x99000000),
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const SizedBox(
+                    width: 18,
+                    height: 18,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      color: Colors.white,
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Text(
+                    state.stalled ? '网络不稳定，正在重试…' : '缓冲中…',
+                    style: const TextStyle(fontSize: 12, color: Colors.white),
+                  ),
+                ],
+              ),
+            ),
           ),
         if (controlsVisible && !state.locked) ...[
           // 顶部遮罩：返回 + 标题（横屏带「源」副标）+ ⋯ 播放设置。

@@ -83,6 +83,16 @@ class PlayerViewState {
 
     /// 画面比例：contain 适应 / cover 铺满裁边 / fill 拉伸。
     this.fit = BoxFit.contain,
+
+    /// 起播后 mpv 处于缓冲（UI 显示小加载环，不遮挡控制层）。
+    this.buffering = false,
+
+    /// position 长时间不推进（起播后看门狗判定），UI 提示网络不稳定。
+    this.stalled = false,
+
+    /// 详情/选集加载失败（ep 直入时详情失败不阻断播放，但选集为空，
+    /// UI 提供「重试加载选集」入口）。
+    this.detailFailed = false,
   });
 
   final PlayerArgs args;
@@ -108,6 +118,9 @@ class PlayerViewState {
   final double rate;
   final bool locked;
   final BoxFit fit;
+  final bool buffering;
+  final bool stalled;
+  final bool detailFailed;
 
   bool get hasError => error != null;
   bool get isReady => !loading && error == null && args.isValid;
@@ -126,6 +139,9 @@ class PlayerViewState {
     double? rate,
     bool? locked,
     BoxFit? fit,
+    bool? buffering,
+    bool? stalled,
+    bool? detailFailed,
   }) {
     return PlayerViewState(
       args: args ?? this.args,
@@ -141,6 +157,9 @@ class PlayerViewState {
       rate: rate ?? this.rate,
       locked: locked ?? this.locked,
       fit: fit ?? this.fit,
+      buffering: buffering ?? this.buffering,
+      stalled: stalled ?? this.stalled,
+      detailFailed: detailFailed ?? this.detailFailed,
     );
   }
 
@@ -249,9 +268,26 @@ class PlayerController extends Notifier<PlayerViewState> {
   Duration _resumePosition = Duration.zero;
   bool _seekApplied = true;
 
+  /// 新流是否已经 open 完成：open 期间（换集解析/旧媒体尾巴）忽略
+  /// position tick，避免旧集进度把新集的 started 提前置真、吞掉新集错误。
+  bool _mediaReady = false;
+
+  /// 请求代际：快速连点选集/重试时，只有最新请求能落地状态与 open。
+  int _requestEpoch = 0;
+
   /// 本次进入播放页时的播放器音量：切后台/退出时恢复（用户要求）。
   /// 在首次 [_open] 时记录（此时 Player 才真正创建，测试环境不会触发）。
   double? _initialVolume;
+
+  /// 起播前的错误缓冲：mpv 的网络读超时可能是瞬时的，先等一拍，
+  /// 期间若成功起播就丢弃，避免把正在恢复的播放误判成整页错误。
+  Timer? _pendingErrorTimer;
+
+  /// 起播后停滞看门狗：position 长时间不推进时提示/降级，
+  /// 避免「画面定格、无错误、无重试入口」。
+  Timer? _stallWatch;
+  DateTime? _lastProgressAt;
+  StreamSubscription<bool>? _bufferingSub;
 
   @override
   PlayerViewState build() {
@@ -260,6 +296,9 @@ class PlayerController extends Notifier<PlayerViewState> {
       unawaited(_errorSub?.cancel());
       unawaited(_widthSub?.cancel());
       unawaited(_heightSub?.cancel());
+      unawaited(_bufferingSub?.cancel());
+      _pendingErrorTimer?.cancel();
+      _stallWatch?.cancel();
     });
     // 初始按加载中渲染：load() 在首帧后触发，避免未取流时构建视频区。
     return const PlayerViewState(loading: true);
@@ -272,6 +311,8 @@ class PlayerController extends Notifier<PlayerViewState> {
   /// 原有时序——先起播、再补详情，不拖慢播放。
   Future<void> load(PlayerArgs args) async {
     ref.read(preloadedStreamsProvider.notifier).clear();
+    // 请求代际：快速连点/重试时，只有最新请求允许落地（打开新流/写状态）。
+    final epoch = ++_requestEpoch;
     if (!args.isEntryValid) {
       state = PlayerViewState(
         args: args,
@@ -280,8 +321,10 @@ class PlayerController extends Notifier<PlayerViewState> {
       return;
     }
     state = PlayerViewState(args: args, loading: true);
-    // 新一次进入播放页：重新记录初始音量（首次 _open 时取当前值）。
+    // 新一次进入播放页：重新记录初始音量（首次 _open 时取当前值），
+    // 并丢弃上一轮的待展示错误。
     _initialVolume = null;
+    _pendingErrorTimer?.cancel();
     // 下载管理：本地已下载文件直放，不走路插件解析（无选集/不预载）。
     if (File(args.ep).existsSync()) {
       // media_kit/mpv 对本地文件要求 file:// URI（裸绝对路径在 Android
@@ -289,7 +332,11 @@ class PlayerController extends Notifier<PlayerViewState> {
       var localUrl = args.ep.replaceAll('\\', '/');
       if (!localUrl.startsWith('/')) localUrl = '/$localUrl';
       state = state.copyWith(loading: false);
-      await _open(StreamInfo(url: 'file://$localUrl'), resumeMs: 0);
+      await _open(
+        StreamInfo(url: 'file://$localUrl'),
+        resumeMs: 0,
+        epoch: epoch,
+      );
       return;
     }
     try {
@@ -333,7 +380,7 @@ class PlayerController extends Notifier<PlayerViewState> {
         final history = await ref
             .read(watchHistoryRepositoryProvider)
             .forBangumi(args.src, args.bangumi);
-        final ep = selectInitialEpisodeUrl(
+        var ep = selectInitialEpisodeUrl(
           episodes: episodes,
           recentEpisodeUrls: history.map((h) => h.episodeUrl),
         );
@@ -343,6 +390,18 @@ class PlayerController extends Notifier<PlayerViewState> {
             error: const SourceException('该条目暂无选集'),
           );
           return;
+        }
+        // 续播集已看完且有下一集：直接选下一集（配合 reseek 归零）。
+        final selectedIndex = episodes.indexWhere((e) => e.url == ep);
+        if (selectedIndex >= 0 && selectedIndex + 1 < episodes.length) {
+          final selectedHistory = history.where((h) => h.episodeUrl == ep);
+          final watched =
+              selectedHistory.isNotEmpty ? selectedHistory.first : null;
+          final finished =
+              watched != null &&
+              watched.durationMs > 0 &&
+              watched.positionMs >= watched.durationMs - 5000;
+          if (finished) ep = episodes[selectedIndex + 1].url;
         }
         args = args.copyWith(ep: ep, title: title);
         state = state.copyWith(args: args);
@@ -367,11 +426,16 @@ class PlayerController extends Notifier<PlayerViewState> {
           .forBangumi(args.src, args.bangumi);
       var resumeMs = 0;
       for (final h in history) {
-        if (h.episodeUrl == args.ep && h.positionMs > resumeMs) {
-          resumeMs = h.positionMs;
-        }
+        if (h.episodeUrl != args.ep) continue;
+        // 上次看到接近片尾：视为看完，从头开始，避免一进来就 seek 到结尾。
+        final finished =
+            h.durationMs > 0 && h.positionMs >= h.durationMs - 5000;
+        final resume = finished ? 0 : h.positionMs;
+        if (resume > resumeMs) resumeMs = resume;
       }
 
+      // 已被更新的请求取代：放弃本次结果，避免旧请求覆盖用户最后选择。
+      if (epoch != _requestEpoch) return;
       state = state.copyWith(
         args: args,
         loading: false,
@@ -380,10 +444,11 @@ class PlayerController extends Notifier<PlayerViewState> {
         description: description,
         cover: cover,
       );
-      await _open(stream, resumeMs: resumeMs);
+      await _open(stream, resumeMs: resumeMs, epoch: epoch);
       // L1/L2：后台预载下一集（不阻塞起播）。
       unawaited(_preloadNext(entry));
     } on Object catch (e) {
+      if (epoch != _requestEpoch) return;
       AppLogger.e('player', 'load failed', e);
       state = state.copyWith(loading: false, error: e);
     }
@@ -391,14 +456,31 @@ class PlayerController extends Notifier<PlayerViewState> {
 
   /// 换集：复用单例 Player，只重新取流 + open()。
   Future<void> switchEpisode(String episodeUrl) async {
+    // 点当前正在播的集：no-op，避免从头重播丢掉观看进度。
+    if (episodeUrl == state.args.ep && state.started) return;
+    final epoch = ++_requestEpoch;
     final args = state.args.copyWith(ep: episodeUrl);
     final index = state.episodes.indexWhere((e) => e.url == episodeUrl);
+    _pendingErrorTimer?.cancel();
+    // 先停旧集：下面解析新流要等待，取流失败时不能出现
+    // 「整页错误 + 旧集声音还在放」；同时清掉旧集进度，避免新集
+    // 尚未起播就被判定 started。
+    try {
+      unawaited(ref.read(playerProvider).pause());
+    } on Object {
+      // 测试环境/未初始化：跳过。
+    }
+    _position = Duration.zero;
+    _duration = Duration.zero;
+    _mediaReady = false;
     state = state.copyWith(
       args: args,
       loading: true,
       error: null,
       currentEpIndex: index,
       started: false,
+      buffering: false,
+      stalled: false,
     );
     try {
       final manager = ref.read(pluginManagerProvider.notifier);
@@ -416,10 +498,13 @@ class PlayerController extends Notifier<PlayerViewState> {
       if (stream == null) {
         throw const SourceException('plugin returned no stream');
       }
+      // 解析期间用户又选了别的集：旧请求作废。
+      if (epoch != _requestEpoch) return;
       state = state.copyWith(loading: false);
-      await _open(stream, resumeMs: 0);
+      await _open(stream, resumeMs: 0, epoch: epoch);
       unawaited(_preloadNext(entry));
     } on Object catch (e) {
+      if (epoch != _requestEpoch) return;
       AppLogger.e('player', 'switch episode failed', e);
       state = state.copyWith(loading: false, error: e);
     }
@@ -434,12 +519,16 @@ class PlayerController extends Notifier<PlayerViewState> {
       final episodes = state.episodes;
       if (index < 0 || index + 1 >= episodes.length) return;
       final nextUrl = episodes[index + 1].url;
+      final originEp = state.args.ep;
       final cached = ref.read(preloadedStreamsProvider);
       if (cached.containsKey(nextUrl)) return;
       final stream = await ref
           .read(pluginManagerProvider.notifier)
           .callWatch(entry, nextUrl);
       if (stream == null) return;
+      // 解析期间用户换了集：这集的"下一集"已不属于当前播放上下文，
+      // 不能再追加进播放单（否则之后会串播/把进度写到错误的集）。
+      if (state.args.ep != originEp) return;
       ref.read(preloadedStreamsProvider.notifier).store(nextUrl, stream);
       // L2：mpv 默认 prefetch-playlist，播放单中的下一项会被预缓冲。
       await ref
@@ -453,19 +542,31 @@ class PlayerController extends Notifier<PlayerViewState> {
 
   /// 打开流：open() 后立即推 playing=true（media_kit 行为），
   /// 起播判定只用 position > 0 && duration > 0。
-  Future<void> _open(StreamInfo stream, {required int resumeMs}) async {
+  Future<void> _open(
+    StreamInfo stream, {
+    required int resumeMs,
+    required int epoch,
+  }) async {
     final player = ref.read(playerProvider);
     // 记录本次进页的初始音量（换集不会覆盖，仍以进页时为准）。
     _initialVolume ??= player.state.volume;
     _attachStreamListeners(player);
+    _mediaReady = false;
+    _position = Duration.zero;
+    _duration = Duration.zero;
+    _lastProgressAt = null;
     _resumePosition = Duration(milliseconds: resumeMs);
     _seekApplied = resumeMs <= 0;
     // 缓冲调优只影响建流参数：等它完成再 open，但设总上限，超时照常起播。
     await ref
         .read(playerTuningProvider)
         .timeout(const Duration(seconds: 4), onTimeout: () {});
+    if (epoch != _requestEpoch) return;
     await _applyProxy(player);
+    if (epoch != _requestEpoch) return;
     await player.open(Media(stream.url, httpHeaders: stream.headers));
+    if (epoch != _requestEpoch) return;
+    _mediaReady = true;
   }
 
   /// mpv 是原生 ffmpeg 网络栈，不走 dart:io 全局代理，须单独下发
@@ -485,16 +586,32 @@ class PlayerController extends Notifier<PlayerViewState> {
   void _attachStreamListeners(Player player) {
     if (_positionSub != null) return;
     _positionSub = player.stream.position.listen((position) {
+      // 新流 open 完成前的 tick（换集解析期间旧媒体的尾巴）不可信，
+      // 既不能推进进度，也不能把新集误判成已起播。
+      if (!_mediaReady) return;
       _position = position;
       _duration = player.state.duration;
+      _lastProgressAt = DateTime.now();
+      if (state.stalled) state = state.copyWith(stalled: false);
       if (!state.started &&
           position > Duration.zero &&
           _duration > Duration.zero) {
-        state = state.copyWith(started: true);
+        // 已成功起播：此前缓存的瞬时错误不再需要展示（含错误页已弹出
+        // 但流随后恢复的情况）。
+        _pendingErrorTimer?.cancel();
+        state = state.copyWith(started: true, error: null);
+        _lastProgressAt = DateTime.now();
+        _startStallWatch();
         if (!_seekApplied) {
           _seekApplied = true;
           unawaited(player.seek(_resumePosition));
         }
+      }
+    });
+    // 缓冲中：UI 显示小加载环（不遮控制层）。
+    _bufferingSub = player.stream.buffering.listen((buffering) {
+      if (buffering != state.buffering) {
+        state = state.copyWith(buffering: buffering);
       }
     });
     // 视频真实尺寸：画面比例自适应 + 全屏方向判定（竖屏源竖屏全屏）。
@@ -509,8 +626,48 @@ class PlayerController extends Notifier<PlayerViewState> {
       }
     });
     _errorSub = player.stream.error.listen((message) {
-      if (message.isNotEmpty && !state.hasError) {
-        state = state.copyWith(error: message);
+      if (message.isEmpty) return;
+      // 起播后的网络类报错多为 mpv 可自愈的瞬时读失败（tcp/ffurl_read
+      // 超时等），mpv 会自行重试，画面/声音通常还在继续。此时升级成
+      // 整页错误会把正在播放的页面顶掉，故只留日志。
+      if (state.started) {
+        AppLogger.w('player', 'transient stream error', message);
+        return;
+      }
+      if (state.hasError) return;
+      // 起播前也先缓一拍：瞬时超时若随后起播成功就不弹整页错误。
+      _pendingErrorTimer?.cancel();
+      _pendingErrorTimer = Timer(const Duration(milliseconds: 1500), () {
+        if (!state.started && !state.hasError) {
+          state = state.copyWith(error: message);
+        }
+      });
+    });
+  }
+
+  /// 起播后停滞看门狗：12s 无进度 → 缓冲提示；30s 仍无 → 降级为可重试
+  /// 错误（否则真正断流会永远定格且没有出口）。
+  void _startStallWatch() {
+    _stallWatch ??= Timer.periodic(const Duration(seconds: 3), (_) {
+      if (!state.started || state.hasError || state.loading) return;
+      final last = _lastProgressAt;
+      if (last == null) return;
+      bool playing;
+      try {
+        playing = ref.read(playerProvider).state.playing;
+      } on Object {
+        return;
+      }
+      if (!playing) return;
+      final idle = DateTime.now().difference(last).inSeconds;
+      if (idle >= 12 && !state.stalled) {
+        state = state.copyWith(stalled: true);
+      }
+      if (idle >= 30) {
+        state = state.copyWith(
+          error: const SourceException('网络连接超时，请重试'),
+          stalled: false,
+        );
       }
     });
   }
@@ -559,6 +716,9 @@ class PlayerController extends Notifier<PlayerViewState> {
   /// 横屏锁屏切换（帧 21:21 控制条「锁屏」）。
   void toggleLock() => state = state.copyWith(locked: !state.locked);
 
+  /// 解锁：退出全屏/退页时调用，避免锁状态泄漏到竖屏页。
+  void unlock() => state = state.copyWith(locked: false);
+
   /// 画面比例三态循环：适应 → 铺满（裁边）→ 拉伸 → 适应。
   static const fitCycle = [BoxFit.contain, BoxFit.cover, BoxFit.fill];
 
@@ -600,16 +760,20 @@ class PlayerController extends Notifier<PlayerViewState> {
             positionMs: positionMs,
             durationMs: durationMs,
           );
-      await ref
-          .read(followsRepositoryProvider)
-          .setProgress(
-            sourcePackage: args.src,
-            bangumiUrl: args.bangumi,
-            title: args.title,
-            cover: state.cover,
-            currentEpisode: state.currentEpIndex + 1,
-            totalEpisode: state.episodes.length,
-          );
+      // 只更新「已追」条目的进度：setProgress 是 delete+insert，
+      // 无条件调用会把每个点播过的条目自动变成追番。
+      final follows = ref.read(followsRepositoryProvider);
+      if (state.episodes.isNotEmpty &&
+          await follows.find(args.src, args.bangumi) != null) {
+        await follows.setProgress(
+          sourcePackage: args.src,
+          bangumiUrl: args.bangumi,
+          title: args.title,
+          cover: state.cover,
+          currentEpisode: state.currentEpIndex + 1,
+          totalEpisode: state.episodes.length,
+        );
+      }
     } on Object {
       // 落库失败不阻塞播放/退出。
     }

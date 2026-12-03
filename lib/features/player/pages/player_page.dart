@@ -7,6 +7,7 @@ import 'package:flutter_i18n/flutter_i18n.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:screen_brightness/screen_brightness.dart';
 
+import '../../../core/services/player_av_session.dart';
 import '../../../core/services/system_volume.dart';
 import '../../../core/theme/tokens.dart';
 import '../../../core/exceptions/error_text.dart';
@@ -69,6 +70,9 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
   /// 延迟清掉窗口亮度覆盖的定时器（详见 [_scheduleBrightnessReset]）。
   Timer? _brightnessOverrideReset;
 
+  /// 错误页出现时是否已安排退出全屏（避免每帧重复调度）。
+  bool _errorExitScheduled = false;
+
   PlayerController get controller {
     final c = _controller;
     if (c != null) return c;
@@ -79,6 +83,8 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
   @override
   void initState() {
     super.initState();
+    // 新一次进页：清掉上一位会话的音量/亮度手势标记。
+    PlayerAvSession.reset();
     WidgetsBinding.instance.addObserver(this);
     _fs = AnimationController(
       vsync: this,
@@ -126,6 +132,7 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
     _fs.dispose();
     // 退出播放页：先暂停单例 Player（否则返回后视频还在出声），再落库。
     _controller?.pauseOnExit();
+    _controller?.unlock();
     unawaited(_controller?.saveProgress());
     unawaited(_restoreOrientations());
     // 退出播放页：音量与亮度恢复到进入时的初始值。
@@ -167,26 +174,34 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
   /// 音量：先恢复系统媒体音量（手势直接改的就是它），再恢复播放器
   /// 内部音量（无原生通道时的回退路径）。
   Future<void> _restoreAvState({bool keepBrightnessOverride = false}) async {
-    final brightness = _initialSystemBrightness;
-    try {
-      if (brightness != null) {
-        await ScreenBrightness().setApplicationScreenBrightness(
-          brightness.clamp(0.0, 1.0),
-        );
-        if (keepBrightnessOverride) {
-          _brightnessOverrideReset?.cancel();
-        } else {
-          _scheduleBrightnessReset();
+    // 只恢复本次会话用手势调过的项：用户若用硬件音量键/其它方式调整过，
+    // 无条件写回初始值会覆盖这些调整。
+    if (PlayerAvSession.brightnessTouched) {
+      final brightness = _initialSystemBrightness;
+      try {
+        if (brightness != null) {
+          await ScreenBrightness().setApplicationScreenBrightness(
+            brightness.clamp(0.0, 1.0),
+          );
+          if (keepBrightnessOverride) {
+            _brightnessOverrideReset?.cancel();
+          } else {
+            _scheduleBrightnessReset();
+          }
         }
+      } on Object {
+        // 平台不支持或权限缺失：跳过。
       }
-    } on Object {
-      // 平台不支持或权限缺失：跳过。
+      PlayerAvSession.brightnessTouched = false;
     }
-    final systemVolume = _initialSystemVolume;
-    if (systemVolume != null) {
-      await SystemVolume.set(systemVolume);
+    if (PlayerAvSession.volumeTouched) {
+      final systemVolume = _initialSystemVolume;
+      if (systemVolume != null) {
+        await SystemVolume.set(systemVolume);
+      }
+      _controller?.restoreInitialVolume();
+      PlayerAvSession.volumeTouched = false;
     }
-    _controller?.restoreInitialVolume();
   }
 
   /// 延迟清掉窗口亮度覆盖：给系统同步亮度设置留一拍，避免立即 reset
@@ -235,6 +250,15 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
         DeviceOrientation.landscapeLeft,
         DeviceOrientation.landscapeRight,
       ]);
+      // 大屏/分屏等环境系统可能拒绝横屏：窗口没转过去就回退到
+      // 虚拟旋转全屏，避免「点了全屏却只剩顶部 16:9 小窗」。
+      Timer(const Duration(milliseconds: 700), () {
+        if (!mounted || !_immersive) return;
+        final size = MediaQuery.sizeOf(context);
+        if (size.width <= size.height) {
+          unawaited(_fs.forward());
+        }
+      });
     } else {
       unawaited(_fs.forward());
     }
@@ -245,8 +269,17 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
 
   Future<void> _exitImmersive() async {
     final state = ref.read(playerControllerProvider);
+    // 退出全屏必须解锁：竖屏没有解锁入口，锁状态会泄漏到竖屏页，
+    // 导致手势层整个不挂载、控制层也隐藏。
+    if (state.locked) {
+      ref.read(playerControllerProvider.notifier).unlock();
+    }
     setState(() => _immersive = false);
-    if (!_isLandscapeSource(state)) unawaited(_fs.reverse());
+    // 竖屏源正常反向动画；横屏源若走了「系统拒绝横屏」的虚拟回退，
+    // 也需要反向动画收回。
+    if (!_isLandscapeSource(state) || _fs.value > 0) {
+      unawaited(_fs.reverse());
+    }
     // 横屏源：转回竖屏（系统旋转动画），竖屏源只恢复系统栏。
     await _restoreOrientations();
   }
@@ -335,7 +368,20 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
         ),
       );
     }
-    if (state.hasError) return _PlayerErrorView(error: state.error!);
+    if (state.hasError) {
+      // 全屏（尤其真实横屏）中出错：先退出沉浸/横屏，否则用户会停在
+      // 一张横置、系统栏隐藏的错误页上。
+      if (_immersive && !_errorExitScheduled) {
+        _errorExitScheduled = true;
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) unawaited(_exitImmersive());
+        });
+      }
+      return _PlayerErrorView(
+        error: state.error!,
+        onBack: () => Navigator.of(context).maybePop(),
+      );
+    }
 
     final page = _buildShell(state);
     if (!_showGestureHint) return page;
@@ -872,60 +918,79 @@ class _PlayerBodySkeleton extends StatelessWidget {
 
 /// 错误态：错误信息 + 重试（取流失败 GrainException 等）。
 class _PlayerErrorView extends ConsumerWidget {
-  const _PlayerErrorView({required this.error});
+  const _PlayerErrorView({required this.error, this.onBack});
 
   final Object error;
+
+  /// 返回入口：错误页可能出现在全屏/横屏中，系统栏不可见时必须能退出。
+  final VoidCallback? onBack;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final cs = Theme.of(context).colorScheme;
     return Scaffold(
       backgroundColor: Theme.of(context).scaffoldBackgroundColor,
-      body: Center(
-        child: Padding(
-          padding: const EdgeInsets.all(24),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(
-                Icons.error_outline,
-                size: 48,
-                color: cs.onSurface.withValues(alpha: 0.65),
-              ),
-              const SizedBox(height: 12),
-              // 错误文案分层（D5）：友好主文案 + 技术细节小字。
-              Text(
-                friendlyError(context, error),
-                textAlign: TextAlign.center,
-                style: TextStyle(
-                  fontSize: 14,
-                  fontWeight: FontWeight.w600,
+      body: Stack(
+        children: [
+          if (onBack != null)
+            SafeArea(
+              child: Align(
+                alignment: Alignment.topLeft,
+                child: IconButton(
+                  tooltip: 'back',
+                  icon: const Icon(Icons.arrow_back),
                   color: cs.onSurface,
+                  onPressed: onBack,
                 ),
               ),
-              const SizedBox(height: 4),
-              Text(
-                error.toString(),
-                textAlign: TextAlign.center,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  fontSize: 11,
-                  color: cs.onSurface.withValues(alpha: 0.45),
-                ),
+            ),
+          Center(
+            child: Padding(
+              padding: const EdgeInsets.all(24),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    Icons.error_outline,
+                    size: 48,
+                    color: cs.onSurface.withValues(alpha: 0.65),
+                  ),
+                  const SizedBox(height: 12),
+                  // 错误文案分层（D5）：友好主文案 + 技术细节小字。
+                  Text(
+                    friendlyError(context, error),
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w600,
+                      color: cs.onSurface,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    error.toString(),
+                    textAlign: TextAlign.center,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 11,
+                      color: cs.onSurface.withValues(alpha: 0.45),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  FilledButton.tonal(
+                    onPressed: () => unawaited(
+                      ref
+                          .read(playerControllerProvider.notifier)
+                          .load(ref.read(playerControllerProvider).args),
+                    ),
+                    child: Text(FlutterI18n.translate(context, 'common.retry')),
+                  ),
+                ],
               ),
-              const SizedBox(height: 12),
-              FilledButton.tonal(
-                onPressed: () => unawaited(
-                  ref
-                      .read(playerControllerProvider.notifier)
-                      .load(ref.read(playerControllerProvider).args),
-                ),
-                child: Text(FlutterI18n.translate(context, 'common.retry')),
-              ),
-            ],
+            ),
           ),
-        ),
+        ],
       ),
     );
   }

@@ -186,15 +186,24 @@ class PlayerCtrlRow extends ConsumerWidget {
     );
     return Row(
       children: [
-        IconButton(
-          tooltip: playing ? 'pause' : 'play',
-          // 用户拍板 2026-12-01：控制层图标整体收敛（28→24）。
-          iconSize: 24,
-          color: iconColor,
-          padding: iconBtnPadding,
-          constraints: iconBtnConstraints,
-          icon: Icon(playing ? Icons.pause : Icons.play_arrow),
-          onPressed: controller.toggle,
+        // 播放/暂停图标必须由 playing 流驱动：暂停后 position 流不再
+        // tick，按 position 重建会让图标停在暂停前的状态。
+        StreamBuilder<bool>(
+          stream: player.stream.playing,
+          initialData: playing,
+          builder: (context, snapshot) {
+            final isPlaying = snapshot.data ?? playing;
+            return IconButton(
+              tooltip: isPlaying ? 'pause' : 'play',
+              // 用户拍板 2026-12-01：控制层图标整体收敛（28→24）。
+              iconSize: 24,
+              color: iconColor,
+              padding: iconBtnPadding,
+              constraints: iconBtnConstraints,
+              icon: Icon(isPlaying ? Icons.pause : Icons.play_arrow),
+              onPressed: controller.toggle,
+            );
+          },
         ),
         // ±10s 按钮已去（用户拍板 2026-11-26）：屏幕双击手势已覆盖。
         if (hasNext)

@@ -31,8 +31,14 @@ bool shouldSoftPauseSegment(double? segmentFraction) =>
     segmentFraction != null && segmentFraction >= kSoftPauseSegmentThreshold;
 
 class DownloadManager extends Notifier<List<Download>> {
-  final _dio = Dio();
+  // 连接阶段也要有超时：仅设 receiveTimeout 时，被丢包/黑洞的连接会
+  // 卡在 0% 数分钟（走系统默认超时）。
+  final _dio = Dio(BaseOptions(connectTimeout: const Duration(seconds: 15)));
   final _tokens = <int, CancelToken>{};
+
+  /// 正在尝试启动的任务：在进入串行闸之前同步占位，防止两次 resume
+  /// 都通过 `_tokens` 检查后并发启动同一个任务（双写同一文件）。
+  final _starting = <int>{};
 
   /// 软暂停集合：当前 HLS 分段已过半时暂停不掐请求，等本段完整落盘
   /// 再停（用户拍板 2026-12-01：过半续完这一段，不足一半直接丢弃）。
@@ -213,17 +219,32 @@ class DownloadManager extends Notifier<List<Download>> {
   }
 
   Future<void> _start(Download row) async {
+    // 同步占位：两次 resume 若都通过 `_tokens` 检查，会在串行闸等待期间
+    // 并发启动同一任务，双写同一文件并各自发完成通知。
+    if (_tokens.containsKey(row.id) || !_starting.add(row.id)) return;
     // 简单并发闸：同时只下 2 个，其余排队等待。
-    while (_activeCount >= 2) {
-      await Future<void>.delayed(const Duration(milliseconds: 500));
-      final latest = await _byId(row.id);
-      if (latest == null || !_activeStates.contains(latest.status)) return;
+    try {
+      while (_activeCount >= 2) {
+        await Future<void>.delayed(const Duration(milliseconds: 500));
+        final latest = await _byId(row.id);
+        if (latest == null || !_activeStates.contains(latest.status)) return;
+      }
+    } finally {
+      _starting.remove(row.id);
     }
     _activeCount++;
     final token = CancelToken();
     _tokens[row.id] = token;
-    await _repo.updateStatus(row.id, 'downloading');
-    _patch(row.id, status: 'downloading');
+    // 状态更新失败也必须归还并发名额，否则队列永久卡在「排队中」。
+    try {
+      await _repo.updateStatus(row.id, 'downloading');
+      _patch(row.id, status: 'downloading');
+    } on Object catch (e) {
+      _tokens.remove(row.id);
+      _activeCount--;
+      await _fail(row.id, 'status update failed: $e');
+      return;
+    }
     try {
       final dir = Directory(
         '${(await getApplicationDocumentsDirectory()).path}/downloads',
