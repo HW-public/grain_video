@@ -65,18 +65,54 @@ abstract final class AppUpdater {
         final apkUrl = AppRelease.pickApkAsset(assets);
         if (apkUrl == null) continue;
         final force = map['force'] == true;
-        AppLogger.i('update', 'latest.json <- $host tag=$tag force=$force');
+        // 更新日志与日期随 latest.json 下发（CI 写入），不再依赖 GitHub API。
+        // 旧元数据缺字段时回退 API 取正文/发布日期。
+        var notes = (map['notes'] as String? ?? '').trim();
+        var date = (map['date'] as String? ?? '').trim();
+        if (notes.isEmpty || date.isEmpty) {
+          final details = await _fetchReleaseDetails(tag);
+          if (notes.isEmpty) notes = details.notes;
+          if (date.isEmpty) date = details.date ?? '';
+        }
+        AppLogger.i(
+          'update',
+          'latest.json <- $host tag=$tag force=$force '
+              'notes=${notes.length} date=${date.isEmpty ? '-' : date}',
+        );
         return AppRelease(
           tagName: tag,
-          notes: '',
+          notes: notes,
           apkUrl: apkUrl,
           force: force,
+          date: date.isEmpty ? null : date,
         );
       } on Object catch (e) {
         AppLogger.w('update', 'latest.json via $host failed', e);
       }
     }
     return null;
+  }
+
+  /// 兜底：从 GitHub API 取指定 tag 的 Release 正文与发布日期。
+  /// 仅在 latest.json 缺 notes/date 字段（旧元数据）时调用；失败返回空值。
+  static Future<({String notes, String? date})> _fetchReleaseDetails(
+    String tag,
+  ) async {
+    try {
+      final res = await _dio.get<Map<String, dynamic>>(
+        'https://api.github.com/repos/HW-public/grain_video/releases/tags/$tag',
+      );
+      var body = (res.data?['body'] as String? ?? '').trim();
+      if (body.startsWith('[force]')) body = body.substring(7).trimLeft();
+      final published = (res.data?['published_at'] as String? ?? '').trim();
+      return (
+        notes: body,
+        date: published.length >= 10 ? published.substring(0, 10) : null,
+      );
+    } on Object catch (e) {
+      AppLogger.w('update', 'fetch release details failed', e);
+      return (notes: '', date: null);
+    }
   }
 
   /// 已读取的版本号（x.y.z）；未预载时为空串。
@@ -163,13 +199,17 @@ abstract final class AppUpdater {
   static Future<File> downloadApk(
     AppRelease release, {
     void Function(double progress)? onProgress,
+    bool preferMirror = true,
   }) async {
     final dir = await _apkDir();
     final file = File(
       '${dir.path}${Platform.pathSeparator}grain_video_${release.version}.apk',
     );
+    final prefixes = preferMirror
+        ? _downloadPrefixes
+        : const ['', 'https://ghfast.top/', 'https://mirror.ghproxy.com/'];
     Object? lastError;
-    for (final prefix in _downloadPrefixes) {
+    for (final prefix in prefixes) {
       final host = prefix.isEmpty ? 'github.com' : Uri.parse(prefix).host;
       try {
         AppLogger.i('update', 'apk download via $host');

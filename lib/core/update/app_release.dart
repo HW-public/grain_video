@@ -7,10 +7,18 @@ class AppRelease {
     required this.notes,
     required this.apkUrl,
     required this.force,
+    this.date,
   });
 
   /// 原始 tag（如 v1.0.1）。
   final String tagName;
+
+  /// 发布/构建日期（YYYY-MM-DD，未知为 null）。
+  final String? date;
+
+  /// Release 页面地址（弹窗「更新日志」外链）。
+  String get pageUrl =>
+      'https://github.com/HW-public/grain_video/releases/tag/$tagName';
 
   /// Release notes（body 去掉 [force] 标记行）。
   final String notes;
@@ -44,7 +52,14 @@ class AppRelease {
       force = true;
       body = body.substring('[force]'.length).trimLeft();
     }
-    return AppRelease(tagName: tag, notes: body, apkUrl: apkUrl, force: force);
+    final published = (json['published_at'] as String? ?? '').trim();
+    return AppRelease(
+      tagName: tag,
+      notes: body,
+      apkUrl: apkUrl,
+      force: force,
+      date: published.length >= 10 ? published.substring(0, 10) : null,
+    );
   }
 
   /// 当前设备 ABI 对应的 Android abi 名（dart:ffi，零插件依赖）。

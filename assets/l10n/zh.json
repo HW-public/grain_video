@@ -216,7 +216,12 @@
     "later": "以后再说",
     "now": "立即更新",
     "downloading": "下载中…",
-    "checkFailed": "检查更新失败，请稍后重试"
+    "checkFailed": "检查更新失败，请稍后重试",
+    "changelog": "更新日志",
+    "downloadSource": "下载源",
+    "sourceMirror": "镜像",
+    "sourceOfficial": "官方",
+    "noAutoCheck": "不再自动检查"
   },
   "onboarding": {
     "skip": "跳过",

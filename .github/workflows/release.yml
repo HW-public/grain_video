@@ -54,13 +54,28 @@ jobs:
       # force 由 release-notes/<tag>.md 首行 [force] 推导。
       - name: Write latest.json
         run: |
-          FORCE=false
-          NOTES="release-notes/${GITHUB_REF_NAME}.md"
-          if [ -f "$NOTES" ] && head -n1 "$NOTES" | grep -q '^\[force\]'; then
-            FORCE=true
-          fi
-          printf '{"tag":"%s","force":%s}\n' "${GITHUB_REF_NAME}" "$FORCE" > latest.json
-          cat latest.json
+          python3 - <<'PY'
+          import datetime, json, os
+          tag = os.environ['GITHUB_REF_NAME']
+          force = False
+          notes = ''
+          path = f'release-notes/{tag}.md'
+          if os.path.exists(path):
+              text = open(path, encoding='utf-8').read()
+              lines = text.splitlines()
+              if lines and lines[0].strip().startswith('[force]'):
+                  force = True
+                  text = '\n'.join(lines[1:])
+              notes = text.strip()
+          date = datetime.datetime.now(datetime.timezone.utc).date().isoformat()
+          with open('latest.json', 'w', encoding='utf-8') as f:
+              json.dump(
+                  {'tag': tag, 'force': force, 'notes': notes, 'date': date},
+                  f,
+                  ensure_ascii=False,
+              )
+          print(open('latest.json', encoding='utf-8').read()[:300])
+          PY
 
       # 正文由独立工作流 update-release-notes.yml 从 release-notes/<tag>.md
       # 写入（不重构建）；此处只负责出包与创建 Release。

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_i18n/flutter_i18n.dart';
 
 import '../services/app_logger.dart';
+import '../settings/app_settings.dart';
 import 'app_updater.dart';
 import 'update_dialog.dart';
 
@@ -33,6 +34,11 @@ Future<void> checkAppUpdate(BuildContext context, {bool silent = false}) async {
       'update',
       'update available tag=${release.tagName} force=${release.force}',
     );
+    // 「不再自动检查」只静默普通更新；强制更新必须提示，否则强更机制形同虚设。
+    if (silent && !AppSettings.autoCheckUpdate && !release.force) {
+      AppLogger.i('update', 'auto-check disabled, skip non-forced prompt');
+      return;
+    }
     if (context.mounted) await AppUpdateDialog.show(context, release);
   } on Object catch (e) {
     // L2：静默检查失败仅留痕；手动检查才给用户反馈。

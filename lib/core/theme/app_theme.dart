@@ -14,6 +14,10 @@ abstract final class AppTheme {
       brightness: Brightness.light,
       primary: palette.primary,
       onPrimary: Colors.white,
+      // 容器角色必须显式给出：缺省会被兜底成 primary，导致
+      // primaryContainer 底上的 primary 图标/文字同色不可见。
+      primaryContainer: palette.primaryContainer,
+      onPrimaryContainer: AppTokens.textPrimary,
       secondary: palette.primarySoft,
       // 规格 04：浅绿底上的深绿字。
       onSecondary: AppTokens.darkBg,
@@ -41,6 +45,8 @@ abstract final class AppTheme {
       brightness: Brightness.dark,
       primary: palette.primarySoft,
       onPrimary: AppTokens.darkBg,
+      primaryContainer: const Color(0xFF2A4438),
+      onPrimaryContainer: const Color(0xFFD5F5E7),
       secondary: palette.primary,
       onSecondary: Colors.white,
       error: AppTokens.danger,

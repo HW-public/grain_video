@@ -20,9 +20,13 @@ abstract final class AppSettings {
   static const _proxyModeKey = 'proxy_mode';
   static const _proxyHostKey = 'proxy_host';
   static const _proxyPortKey = 'proxy_port';
+  static const _autoCheckUpdateKey = 'auto_check_update';
 
   /// 预加载下一集（L1 预解析 + L2 播放列表预缓冲），默认开。
   static bool preloadNext = true;
+
+  /// 启动时静默检查更新，默认开（更新弹窗里的「不再自动检查」）。
+  static bool autoCheckUpdate = true;
 
   /// 网络代理：开关与类型分离（帧 27:212 有独立启用开关）。
   /// mode: http / socks4 / socks5。
@@ -49,6 +53,7 @@ abstract final class AppSettings {
     try {
       final prefs = await SharedPreferences.getInstance();
       preloadNext = prefs.getBool(_preloadNextKey) ?? true;
+      autoCheckUpdate = prefs.getBool(_autoCheckUpdateKey) ?? true;
       paletteName = prefs.getString(_paletteKey) ?? paletteName;
       themeMode = switch (prefs.getString(_themeModeKey)) {
         'dark' => ThemeMode.dark,
@@ -72,6 +77,16 @@ abstract final class AppSettings {
     try {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setBool(_preloadNextKey, value);
+    } on Object {
+      // 持久化失败不阻塞开关。
+    }
+  }
+
+  static Future<void> setAutoCheckUpdate(bool value) async {
+    autoCheckUpdate = value;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setBool(_autoCheckUpdateKey, value);
     } on Object {
       // 持久化失败不阻塞开关。
     }

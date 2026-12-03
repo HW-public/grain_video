@@ -38,6 +38,8 @@ class _HeHeAppShellState extends State<HeHeAppShell> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (_updateChecked || !mounted) return;
       _updateChecked = true;
+      // 始终检查：勾选「不再自动检查」只静默普通更新，
+      // 强制更新仍会提示（见 checkAppUpdate）。
       checkAppUpdate(context, silent: true);
     });
   }

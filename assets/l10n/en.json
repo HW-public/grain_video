@@ -216,7 +216,12 @@
     "later": "Later",
     "now": "Update now",
     "downloading": "Downloading…",
-    "checkFailed": "Update check failed, retry later"
+    "checkFailed": "Update check failed, retry later",
+    "changelog": "Changelog",
+    "downloadSource": "Source",
+    "sourceMirror": "Mirror",
+    "sourceOfficial": "Official",
+    "noAutoCheck": "Don't auto-check"
   },
   "onboarding": {
     "skip": "Skip",
