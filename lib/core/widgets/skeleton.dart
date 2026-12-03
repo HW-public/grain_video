@@ -2,12 +2,13 @@ import 'package:flutter/material.dart';
 
 import '../theme/tokens.dart';
 
-/// 骨架屏套件（帧 86:213 范式：中性灰圆角块 + 呼吸脉冲）。
+/// 骨架屏套件（帧 86:213 范式：中性灰圆角块 + 光带扫过）。
 ///
 /// 加载态用骨架占位替代转圈——布局先行稳定，视觉等待感更轻。
-/// 脉冲由 [SkeletonPulse] 统一驱动：同屏多个骨架共享一个动画节拍。
+/// 动画由 [SkeletonPulse] 统一驱动：整块骨架共享**同一道光带**——光带
+/// 横穿整个骨架区域（不是每个块各扫各的），块只是被光照亮的部分。
 
-/// 脉冲驱动器：包住一组骨架块，子树内所有 [SkeletonBox] 同步呼吸。
+/// 光带驱动器：包住一组骨架块，用整幅 ShaderMask 扫光。
 class SkeletonPulse extends StatefulWidget {
   const SkeletonPulse({super.key, required this.child});
 
@@ -21,8 +22,8 @@ class _SkeletonPulseState extends State<SkeletonPulse>
     with SingleTickerProviderStateMixin {
   late final AnimationController _controller = AnimationController(
     vsync: this,
-    duration: const Duration(milliseconds: 900),
-  )..repeat(reverse: true);
+    duration: const Duration(milliseconds: 1300),
+  )..repeat();
 
   @override
   void dispose() {
@@ -32,32 +33,61 @@ class _SkeletonPulseState extends State<SkeletonPulse>
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final cs = theme.colorScheme;
+    final isDark = theme.brightness == Brightness.dark;
+    // 不透明底色：ShaderMask(srcATop) 按目标 alpha 上色，骨架块须不透明
+    // 才能被整幅光带完整着色；底色与块自身颜色一致，光带外看不出接缝。
+    final base = Color.alphaBlend(
+      cs.onSurface.withValues(alpha: 0.07),
+      theme.scaffoldBackgroundColor,
+    );
+    // 扫过的是「光」：亮色主题高透白提亮，深色主题压低强度。
+    final highlight = Color.alphaBlend(
+      Colors.white.withValues(alpha: isDark ? 0.10 : 0.32),
+      base,
+    );
     return AnimatedBuilder(
       animation: _controller,
-      builder: (context, child) => _PulseScope(
-        // 0.55 ~ 1.0 呼吸区间：低调不晃眼。
-        opacity: 0.55 + 0.45 * _controller.value,
-        child: child!,
-      ),
+      builder: (context, child) {
+        final t = _controller.value;
+        // 光带中心 -1.18 → 1.18（±1 是区域左右边缘），两端都在区域外，
+        // 循环接缝不可见；±0.18 约为区域宽度的 18%，软边过渡。
+        final center = -1.18 + 2.36 * t;
+        return ShaderMask(
+          blendMode: BlendMode.srcATop,
+          shaderCallback: (bounds) => LinearGradient(
+            begin: Alignment(center - 0.18, 0),
+            end: Alignment(center + 0.18, 0),
+            colors: [base, highlight, base],
+            stops: const [0.0, 0.5, 1.0],
+          ).createShader(bounds),
+          child: _PulseScope(progress: t, child: child!),
+        );
+      },
       child: widget.child,
     );
   }
 }
 
 class _PulseScope extends InheritedWidget {
-  const _PulseScope({required this.opacity, required super.child});
+  const _PulseScope({required this.progress, required super.child});
 
-  final double opacity;
+  /// 0..1 的光带进度；无驱动器时为 -1（静态灰块）。
+  final double progress;
 
   static double of(BuildContext context) =>
-      context.dependOnInheritedWidgetOfExactType<_PulseScope>()?.opacity ?? 1.0;
+      context.dependOnInheritedWidgetOfExactType<_PulseScope>()?.progress ??
+      -1.0;
 
+  // 块自身颜色只需区分「在驱动器内（不透明）/裸用（半透明）」，
+  // 无需逐帧重建骨架内容。
   @override
   bool updateShouldNotify(_PulseScope oldWidget) =>
-      opacity != oldWidget.opacity;
+      (progress < 0) != (oldWidget.progress < 0);
 }
 
-/// 单个骨架块：中性灰圆角矩形，随 [SkeletonPulse] 呼吸（无驱动器时常显）。
+/// 单个骨架块：中性灰圆角矩形，随 [SkeletonPulse] 扫光（无驱动器时常显）。
 class SkeletonBox extends StatelessWidget {
   const SkeletonBox({
     super.key,
@@ -72,16 +102,23 @@ class SkeletonBox extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    return Opacity(
-      opacity: _PulseScope.of(context),
-      child: Container(
-        width: width,
-        height: height,
-        decoration: BoxDecoration(
-          color: cs.onSurface.withValues(alpha: 0.07),
-          borderRadius: BorderRadius.circular(radius),
-        ),
+    final theme = Theme.of(context);
+    final cs = theme.colorScheme;
+    final t = _PulseScope.of(context);
+    // 在 SkeletonPulse 内：不透明底色，交给整幅 ShaderMask 上色；
+    // 裸用（无驱动器）：保持原来的半透明灰块。
+    final color = t < 0
+        ? cs.onSurface.withValues(alpha: 0.07)
+        : Color.alphaBlend(
+            cs.onSurface.withValues(alpha: 0.07),
+            theme.scaffoldBackgroundColor,
+          );
+    return Container(
+      width: width,
+      height: height,
+      decoration: BoxDecoration(
+        color: color,
+        borderRadius: BorderRadius.circular(radius),
       ),
     );
   }

@@ -9,9 +9,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/theme/tokens.dart';
 import '../../../core/exceptions/error_text.dart';
 import '../../../core/settings/app_settings.dart';
-import '../../../core/widgets/cached_image.dart';
 import '../../../core/widgets/episode_list.dart';
-import '../../../core/widgets/hero_cover.dart';
+import '../../../core/widgets/skeleton.dart';
 import '../../../extension/models.dart';
 import '../providers/bangumi_providers.dart';
 import '../providers/player_providers.dart';
@@ -149,45 +148,65 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
     final state = ref.watch(playerControllerProvider);
     _syncProgressTimer(state);
 
-    if (state.loading) {
-      // 加载态保留 Hero 落点：海报飞入视频区后停留，loading 结束切到
-      // 正式页时同一 tag 无缝交接，再淡出。否则点击后只看到 loading，
-      // 共享元素动画完全丢失。
-      final cover = state.cover.isNotEmpty ? state.cover : widget.args.cover;
-      return Scaffold(
-        backgroundColor: AppTokens.darkBg,
-        body: LayoutBuilder(
-          builder: (context, constraints) {
-            final coverHeight =
-                (constraints.maxWidth / AppTokens.coverRatioVideo)
-                    .clamp(0.0, constraints.maxHeight)
-                    .toDouble();
-            return Stack(
-              children: [
-                if (cover.isNotEmpty)
-                  Positioned(
-                    top: 0,
-                    left: 0,
-                    right: 0,
-                    height: coverHeight,
-                    child: HeroCover(
-                      tag: widget.args.heroTag,
-                      child: CachedImage(url: cover, fit: BoxFit.cover),
+    // 换集时（loading 但已有选集）不切走整页：正文与选集列表保持，
+    // 只有视频区回到海报态。仅首次进入（选集未就绪）显示加载页。
+    if (state.loading && state.episodes.isEmpty) {
+      // 加载页与正式页同壳：同底色、同一条黑色状态栏条、视频区同高。
+      // 用户决定（2026-12-03）：进页不显示海报，视频区保持深色等待首帧。
+      final cs = Theme.of(context);
+      final topInset = math.max(
+        MediaQuery.paddingOf(context).top,
+        MediaQuery.viewPaddingOf(context).top,
+      );
+      return AnnotatedRegion<SystemUiOverlayStyle>(
+        value: const SystemUiOverlayStyle(
+          statusBarColor: Colors.black,
+          statusBarIconBrightness: Brightness.light,
+        ),
+        child: Scaffold(
+          backgroundColor: cs.scaffoldBackgroundColor,
+          body: LayoutBuilder(
+            builder: (context, constraints) {
+              final bodyHeight = math.max(
+                0.0,
+                constraints.maxHeight - topInset,
+              );
+              final videoHeight =
+                  (constraints.maxWidth / AppTokens.coverRatioVideo)
+                      .clamp(0.0, bodyHeight)
+                      .toDouble();
+              return Column(
+                children: [
+                  Container(height: topInset, color: Colors.black),
+                  Expanded(
+                    child: Stack(
+                      children: [
+                        // 视频区：集数加载阶段只留深色空面——加载状态由下方
+                        // 骨架屏表达；视频区的加载环只在真正取流/等首帧时出现
+                        // （正式页 PlayerVideoArea），两段 loading 不再重复。
+                        Positioned(
+                          top: 0,
+                          left: 0,
+                          right: 0,
+                          height: videoHeight,
+                          child: const ColoredBox(color: AppTokens.darkBg),
+                        ),
+                        // 正文骨架：与正式页同布局，数据就绪直接换成真内容，
+                        // 不再是一大片空白等详情接口。
+                        Positioned(
+                          top: videoHeight,
+                          left: 0,
+                          right: 0,
+                          bottom: 0,
+                          child: const _PlayerBodySkeleton(),
+                        ),
+                      ],
                     ),
                   ),
-                Center(
-                  child: SizedBox(
-                    width: 40,
-                    height: 40,
-                    child: CircularProgressIndicator(
-                      strokeWidth: 3,
-                      color: Theme.of(context).colorScheme.primary,
-                    ),
-                  ),
-                ),
-              ],
-            );
-          },
+                ],
+              );
+            },
+          ),
         ),
       );
     }
@@ -315,42 +334,8 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
                                 ),
                               ),
                             ),
-                            // Hero 落点：入口海报飞入视频区后 260ms 淡出，
-                            // 只作为切入动画的锚点，不常驻播放器。
-                            if (state.cover.isNotEmpty ||
-                                widget.args.cover.isNotEmpty)
-                              Positioned(
-                                left: cx - w / 2,
-                                top: cy - h / 2,
-                                width: w,
-                                height: h,
-                                child: Transform.rotate(
-                                  angle: angle,
-                                  child: IgnorePointer(
-                                    child: TweenAnimationBuilder<double>(
-                                      tween: Tween(begin: 1, end: 0),
-                                      duration: const Duration(
-                                        milliseconds: 260,
-                                      ),
-                                      curve: Curves.easeOut,
-                                      builder: (context, opacity, child) =>
-                                          Opacity(
-                                            opacity: opacity,
-                                            child: child,
-                                          ),
-                                      child: HeroCover(
-                                        tag: widget.args.heroTag,
-                                        child: CachedImage(
-                                          url: state.cover.isNotEmpty
-                                              ? state.cover
-                                              : widget.args.cover,
-                                          fit: BoxFit.cover,
-                                        ),
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                              ),
+                            // 用户决定（2026-12-03）：播放页不显示海报，
+                            // 视频区首帧前保持深色 + 加载环。
                           ],
                         );
                       },
@@ -675,6 +660,59 @@ class _PortraitBodyState extends ConsumerState<_PortraitBody> {
               ),
             ),
           ),
+        ],
+      ),
+    );
+  }
+}
+
+/// 播放页正文骨架：与 [_PortraitBody] 首屏同构（标题/副标题/两枚按钮/
+/// 选集头/chips/列表行），首次详情加载期间占位，减少空白等待感。
+class _PlayerBodySkeleton extends StatelessWidget {
+  const _PlayerBodySkeleton();
+
+  @override
+  Widget build(BuildContext context) {
+    return SkeletonPulse(
+      child: ListView(
+        physics: const NeverScrollableScrollPhysics(),
+        padding: const EdgeInsets.fromLTRB(
+          AppTokens.space4,
+          AppTokens.space3,
+          AppTokens.space4,
+          AppTokens.space4,
+        ),
+        children: [
+          const SkeletonBox(width: 220, height: 22, radius: 6),
+          const SizedBox(height: AppTokens.space2),
+          const SkeletonBox(width: 88, height: 14, radius: 4),
+          const SizedBox(height: AppTokens.space4),
+          const Row(
+            children: [
+              Expanded(child: SkeletonBox(height: 46, radius: 23)),
+              SizedBox(width: AppTokens.space3),
+              Expanded(child: SkeletonBox(height: 46, radius: 23)),
+            ],
+          ),
+          const SizedBox(height: AppTokens.space4),
+          const SkeletonBox(width: 56, height: 16, radius: 4),
+          const SizedBox(height: AppTokens.space3),
+          const Row(
+            children: [
+              SkeletonBox(width: 54, height: 28, radius: 14),
+              SizedBox(width: AppTokens.space2),
+              SkeletonBox(width: 54, height: 28, radius: 14),
+              SizedBox(width: AppTokens.space2),
+              SkeletonBox(width: 54, height: 28, radius: 14),
+              SizedBox(width: AppTokens.space2),
+              SkeletonBox(width: 54, height: 28, radius: 14),
+            ],
+          ),
+          const SizedBox(height: AppTokens.space4),
+          for (var i = 0; i < 6; i++) ...[
+            const SkeletonBox(height: 44, radius: 4),
+            const SizedBox(height: AppTokens.space2),
+          ],
         ],
       ),
     );
