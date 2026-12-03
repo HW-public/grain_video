@@ -5,6 +5,8 @@ import 'package:flutter_i18n/flutter_i18n.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/cache/app_image_cache.dart';
+import '../../../core/exceptions/error_text.dart';
+import '../../../core/services/app_logger.dart';
 import '../../../core/theme/tokens.dart';
 import '../../../core/update/app_updater.dart';
 import '../providers/me_providers.dart';
@@ -22,7 +24,23 @@ class CacheClearPage extends ConsumerWidget {
     final imageBytes = size.value ?? 0;
     final apkBytes = apkSize.value ?? 0;
     final total = imageBytes + apkBytes;
+    final hasSizeError = size.hasError || apkSize.hasError;
     final cs = Theme.of(context).colorScheme;
+
+    // 清理是用户主动动作：失败必须给反馈，不能静默。
+    Future<void> clear(Future<void> Function() action) async {
+      try {
+        await action();
+        ref.invalidate(imageCacheSizeProvider);
+        ref.invalidate(apkCacheSizeProvider);
+      } on Object catch (e) {
+        AppLogger.w('me', 'clear cache failed', e);
+        if (!context.mounted) return;
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(friendlyError(context, e))));
+      }
+    }
 
     return Scaffold(
       appBar: AppBar(
@@ -31,6 +49,14 @@ class CacheClearPage extends ConsumerWidget {
       body: ListView(
         padding: const EdgeInsets.all(AppTokens.space4),
         children: [
+          if (hasSizeError)
+            Padding(
+              padding: const EdgeInsets.only(bottom: AppTokens.space3),
+              child: Text(
+                FlutterI18n.translate(context, 'me.cacheReadFailed'),
+                style: TextStyle(fontSize: 12, color: cs.error),
+              ),
+            ),
           // 汇总卡：左总量大字 + 右环形图。
           Container(
             height: 140,
@@ -90,10 +116,7 @@ class CacheClearPage extends ConsumerWidget {
             bytes: imageBytes,
             total: total,
             fillColor: cs.primary,
-            onClear: () async {
-              await AppImageCache.clear();
-              ref.invalidate(imageCacheSizeProvider);
-            },
+            onClear: () => clear(AppImageCache.clear),
           ),
           const SizedBox(height: AppTokens.space3),
           _CacheBar(
@@ -101,10 +124,7 @@ class CacheClearPage extends ConsumerWidget {
             bytes: apkBytes,
             total: total,
             fillColor: cs.secondary,
-            onClear: () async {
-              await AppUpdater.clearApkCache();
-              ref.invalidate(apkCacheSizeProvider);
-            },
+            onClear: () => clear(AppUpdater.clearApkCache),
           ),
           const SizedBox(height: AppTokens.space4),
           Text(

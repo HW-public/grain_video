@@ -219,11 +219,23 @@ abstract final class AppUpdater {
       final host = prefix.isEmpty ? 'github.com' : Uri.parse(prefix).host;
       try {
         AppLogger.i('update', 'apk download via $host');
+        // 先归零：换源时进度条不能停在上一源的数值，连接阶段也要有反馈。
+        onProgress?.call(0);
+        var lastMilestone = -1;
         await _dio.download(
           prefix + release.apkUrl,
           file.path,
+          // 单块间隔超时：镜像卡住时尽快换下一个源（全局 receiveTimeout 30s 太钝）。
+          options: Options(receiveTimeout: const Duration(seconds: 15)),
           onReceiveProgress: (received, total) {
-            if (total > 0) onProgress?.call(received / total);
+            if (total <= 0) return;
+            final progress = received / total;
+            final milestone = ((progress * 100) ~/ 10) * 10;
+            if (milestone != lastMilestone) {
+              lastMilestone = milestone;
+              AppLogger.i('update', 'apk $host $milestone%');
+            }
+            onProgress?.call(progress);
           },
         );
         if (await file.exists() && await file.length() > 0) {

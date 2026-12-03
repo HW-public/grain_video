@@ -125,11 +125,14 @@ class _EntryCards extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final counts = [
-      ref.watch(favoritesListProvider).value?.length ?? 0,
-      ref.watch(watchHistoryListProvider).value?.length ?? 0,
+    final favorites = ref.watch(favoritesListProvider);
+    final history = ref.watch(watchHistoryListProvider);
+    // 读取失败显示「—」而不是 0：让用户能区分「真的没有」与「读取失败」。
+    final counts = <int?>[
+      favorites.hasError ? null : (favorites.value?.length ?? 0),
+      history.hasError ? null : (history.value?.length ?? 0),
     ];
-    Widget card(int index, int count) => _EntryCard(
+    Widget card(int index, int? count) => _EntryCard(
       icon: _icons[index],
       name: FlutterI18n.translate(context, _nameKeys[index]),
       count: count,
@@ -147,8 +150,7 @@ class _EntryCards extends ConsumerWidget {
           // 任何下载状态变化 version +1 触发重建。
           child: ValueListenableBuilder<int>(
             valueListenable: DownloadGateway.version,
-            builder: (context, _, _) =>
-                card(2, DownloadGateway.count?.call() ?? 0),
+            builder: (context, _, _) => card(2, DownloadGateway.count?.call()),
           ),
         ),
       ],
@@ -166,7 +168,9 @@ class _EntryCard extends StatelessWidget {
 
   final IconData icon;
   final String name;
-  final int count;
+
+  /// 数量；null 表示读取失败（显示「—」而非 0）。
+  final int? count;
   final VoidCallback onTap;
 
   @override
@@ -195,7 +199,7 @@ class _EntryCard extends StatelessWidget {
               ),
               const SizedBox(height: 2),
               Text(
-                '$count ›',
+                '${count ?? '—'} ›',
                 style: TextStyle(
                   fontSize: 11,
                   color: cs.onSurface.withValues(alpha: 0.45),
@@ -271,7 +275,7 @@ class _SettingsCard extends ConsumerWidget {
         // 与缓存清理页同源：实时图片缓存占用。
         value: ref
             .watch(imageCacheSizeProvider)
-            .when(data: formatBytes, loading: () => '', error: (_, _) => ''),
+            .when(data: formatBytes, loading: () => '', error: (_, _) => '—'),
         onTap: () => context.push(MeRoutes.settingsCache),
       ),
       _SettingsRowData(

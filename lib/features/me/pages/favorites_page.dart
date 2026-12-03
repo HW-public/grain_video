@@ -3,7 +3,9 @@ import 'package:flutter_i18n/flutter_i18n.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../core/exceptions/error_text.dart';
 import '../../../core/routes.dart';
+import '../../../core/services/app_logger.dart';
 import '../../../core/theme/tokens.dart';
 import '../../../core/widgets/adaptive_cover.dart';
 import '../../../core/widgets/hero_cover.dart';
@@ -41,16 +43,24 @@ class _FavoritesPageState extends ConsumerState<FavoritesPage> {
     final targets = items
         .where((e) => _selected.contains(e.bangumiUrl))
         .toList();
-    for (final item in targets) {
-      await repo.toggle(
-        sourcePackage: item.sourcePackage,
-        bangumiUrl: item.bangumiUrl,
-        title: item.title,
-        cover: item.cover,
-      );
+    try {
+      for (final item in targets) {
+        await repo.toggle(
+          sourcePackage: item.sourcePackage,
+          bangumiUrl: item.bangumiUrl,
+          title: item.title,
+          cover: item.cover,
+        );
+      }
+      ref.invalidate(favoritesListProvider);
+      _toggleEdit();
+    } on Object catch (e) {
+      AppLogger.w('me', 'remove favorites failed', e);
+      if (!mounted) return;
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(friendlyError(context, e))));
     }
-    ref.invalidate(favoritesListProvider);
-    _toggleEdit();
   }
 
   @override
@@ -136,15 +146,23 @@ class _FavoritesPageState extends ConsumerState<FavoritesPage> {
                     }
                   },
                   onRemove: () async {
-                    await ref
-                        .read(favoritesRepositoryProvider)
-                        .toggle(
-                          sourcePackage: item.sourcePackage,
-                          bangumiUrl: item.bangumiUrl,
-                          title: item.title,
-                          cover: item.cover,
-                        );
-                    ref.invalidate(favoritesListProvider);
+                    try {
+                      await ref
+                          .read(favoritesRepositoryProvider)
+                          .toggle(
+                            sourcePackage: item.sourcePackage,
+                            bangumiUrl: item.bangumiUrl,
+                            title: item.title,
+                            cover: item.cover,
+                          );
+                      ref.invalidate(favoritesListProvider);
+                    } on Object catch (e) {
+                      AppLogger.w('me', 'remove favorite failed', e);
+                      if (!context.mounted) return;
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(content: Text(friendlyError(context, e))),
+                      );
+                    }
                   },
                 ),
               const SizedBox(height: AppTokens.space6),

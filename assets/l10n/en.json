@@ -21,6 +21,7 @@
     "importFailed": "Import failed",
     "reload": "Rescan",
     "reloaded": "Rescanned",
+    "reloadPartial": "{count} extension(s) failed to load",
     "checkUpdates": "Check updates",
     "checkUpdatesFailed": "Update check failed",
     "upToDate": "Already up to date",
@@ -186,6 +187,7 @@
     "uiSection": "Interface",
     "fontSize": "Font size",
     "cacheTotal": "Total cache",
+    "cacheReadFailed": "Failed to read cache info; values may be inaccurate",
     "cacheClearAll": "Clear all cache",
     "licensesDesc": "Built with the following open source projects. Thanks to all contributors.",
     "licensesFooter": "Full license texts are available in each project repository"

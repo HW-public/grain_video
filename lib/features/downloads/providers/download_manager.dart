@@ -390,8 +390,22 @@ class DownloadManager extends Notifier<List<Download>> {
       }
       break;
     }
-    await _repo.updateProgress(id: row.id, receivedBytes: file.lengthSync());
-    _patch(row.id, receivedBytes: file.lengthSync());
+    final length = file.lengthSync();
+    if (length == 0) {
+      throw const SourceException('下载内容为空');
+    }
+    // 200 HTML 错误页 / 未被识别出的 m3u8 清单不能当媒体文件标「已完成」。
+    final headLength = length < 512 ? length : 512;
+    final raf = file.openSync();
+    final headBytes = raf.readSync(headLength);
+    raf.closeSync();
+    final head = String.fromCharCodes(headBytes).trimLeft().toLowerCase();
+    if (head.startsWith('<') || head.startsWith('#extm3u')) {
+      file.deleteSync();
+      throw const SourceException('下载内容不是媒体文件（可能是错误页或播放清单）');
+    }
+    await _repo.updateProgress(id: row.id, receivedBytes: length);
+    _patch(row.id, receivedBytes: length);
   }
 
   /// HLS：拉播放列表（master 取首个变体）→ 顺序下载分段（AES-128 解密）拼接。

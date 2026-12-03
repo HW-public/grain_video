@@ -57,11 +57,16 @@ class PluginManager extends Notifier<List<PluginEntry>> {
   /// 死循环插件约 7 秒内被掐（fuel 耗尽 trap，宿主不受影响）。
   static const int _perCallFuel = 100000000;
 
+  /// 最近一次 [load] 中装载失败的插件数：扩展页刷新后据此提示
+  /// （坏插件不能只从列表里静默消失）。
+  int lastLoadFailures = 0;
+
   /// 装载目录中的全部 .wasm 插件（替换当前已装载的）。
   /// 单个插件失败（非法文件/trap/超时）不影响其余插件。
   Future<void> load({Directory? dir}) async {
     final d = dir ?? await _defaultDir();
     if (!await d.exists()) {
+      lastLoadFailures = 0;
       _sync(const []);
       return;
     }
@@ -74,15 +79,18 @@ class PluginManager extends Notifier<List<PluginEntry>> {
         .toList();
     // 并发装载：插件多时启动不再线性变慢（每个插件独立 WASM 实例，
     // 互不共享状态）；单插件失败跳过不影响其余（L2 留痕）。
+    var failures = 0;
     final loaded = await Future.wait([
       for (final f in files)
         PluginEntry.load(f.path).then<PluginEntry?>((e) => e).catchError((
           Object e,
         ) {
+          failures++;
           AppLogger.w('plugin', 'load failed: ${f.path}', e);
           return null;
         }),
     ]);
+    lastLoadFailures = failures;
     _sync([
       for (final e in loaded)
         if (e != null) e,

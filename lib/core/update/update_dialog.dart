@@ -371,6 +371,8 @@ class _AppUpdateDialogState extends State<AppUpdateDialog> {
     final messenger = ScaffoldMessenger.of(context);
     try {
       AppLogger.i('update', 'tap install ${widget.release.tagName}');
+      // 立即进入下载态（0%）：连接阶段也有进度条反馈，而不是按钮一直显示「更新」。
+      setState(() => _progress = 0);
       final apk = await AppUpdater.downloadApk(
         widget.release,
         onProgress: (p) {

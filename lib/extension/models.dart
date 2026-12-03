@@ -73,28 +73,37 @@ class BangumiItem {
     required this.url,
   });
 
-  /// 解析单条 JSON 对象；缺 title 视为无效（返回 null）。
+  /// 解析单条 JSON 对象；缺 title/url 视为无效（返回 null）。
+  /// url 必填：空 url 的卡片可点，但进播放页只会得到 missing params。
   static BangumiItem? fromJson(Object? json) {
     if (json is! Map) return null;
     final title = json['title'];
+    final url = json['url'];
     if (title is! String || title.isEmpty) return null;
+    if (url is! String || url.isEmpty) return null;
     return BangumiItem._(
       cover: json['cover'] is String ? json['cover'] as String : '',
       title: title,
       update: json['update'] is String ? json['update'] as String : '',
-      url: json['url'] is String ? json['url'] as String : '',
+      url: url,
     );
   }
 
-  /// 解析插件返回的 JSON 数组字符串；元素解析失败（如错误信封）跳过。
+  /// 解析插件返回的 JSON 数组字符串；非 JSON/非数组视为插件异常
+  /// （抛 FormatException，由 PluginManager 边界转成 PluginRuntimeException），
+  /// 单个元素不合法仍跳过。
   static List<BangumiItem> parseList(String raw) {
     Object? json;
     try {
       json = jsonDecode(raw);
-    } catch (_) {
-      json = null;
+    } on FormatException catch (e) {
+      throw FormatException('plugin returned invalid JSON: ${e.message}');
     }
-    if (json is! List) return const [];
+    if (json is! List) {
+      throw FormatException(
+        'plugin expected a JSON array, got ${json.runtimeType}',
+      );
+    }
     return json.map(fromJson).whereType<BangumiItem>().toList();
   }
 
@@ -141,15 +150,22 @@ class BangumiDetail {
     required this.episodes,
   });
 
-  /// 解析失败（非对象）返回 null，由调用方决定错误呈现。
+  /// 解析失败（非法 JSON/非对象）抛 FormatException，由 PluginManager
+  /// 边界转成 PluginRuntimeException；「确实没有选集」仍是空列表。
   static BangumiDetail? parse(String raw) {
     Object? json;
     try {
       json = jsonDecode(raw);
-    } catch (_) {
-      return null;
+    } on FormatException catch (e) {
+      throw FormatException(
+        'plugin returned invalid detail JSON: ${e.message}',
+      );
     }
-    if (json is! Map) return null;
+    if (json is! Map) {
+      throw FormatException(
+        'plugin expected a detail object, got ${json.runtimeType}',
+      );
+    }
     final list = json['episodes'];
     return BangumiDetail(
       title: json['title'] is String ? json['title'] as String : '',

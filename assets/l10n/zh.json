@@ -21,6 +21,7 @@
     "importFailed": "导入失败",
     "reload": "重新扫描",
     "reloaded": "已重新扫描",
+    "reloadPartial": "{count} 个插件装载失败",
     "checkUpdates": "检查更新",
     "checkUpdatesFailed": "检查更新失败",
     "upToDate": "已是最新版本",
@@ -186,6 +187,7 @@
     "uiSection": "界面",
     "fontSize": "字号",
     "cacheTotal": "缓存总量",
+    "cacheReadFailed": "缓存信息读取失败，显示值可能不准确",
     "cacheClearAll": "清理全部缓存",
     "licensesDesc": "本应用基于以下优秀的开源项目构建，感谢所有贡献者。",
     "licensesFooter": "许可证全文详见各项目仓库"

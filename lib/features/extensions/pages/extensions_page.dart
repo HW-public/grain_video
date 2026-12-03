@@ -51,9 +51,18 @@ class _ExtensionsPageState extends ConsumerState<ExtensionsPage> {
               await controller.reload();
               await ref.read(pendingUpdatesProvider.notifier).refresh();
               if (!context.mounted) return;
+              final failed = ref
+                  .read(pluginManagerProvider.notifier)
+                  .lastLoadFailures;
               _toast(
                 context,
-                FlutterI18n.translate(context, 'extensions.reloaded'),
+                failed > 0
+                    ? FlutterI18n.translate(
+                        context,
+                        'extensions.reloadPartial',
+                        translationParams: {'count': '$failed'},
+                      )
+                    : FlutterI18n.translate(context, 'extensions.reloaded'),
               );
             }),
           ),
