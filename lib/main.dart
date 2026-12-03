@@ -17,7 +17,6 @@ import 'core/widgets/splash_page.dart';
 import 'extension/plugin_manager.dart';
 import 'features/downloads/providers/download_manager.dart';
 import 'features/home/providers/home_providers.dart';
-import 'features/player/providers/player_providers.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -31,11 +30,10 @@ Future<void> main() async {
 
   // 启动页先行（品牌露出），初始化完成后切换主应用；保底 900ms 防闪跳。
   final stopwatch = Stopwatch()..start();
-  // 共享容器：splash 与主应用同一 ProviderScope，状态不丢；
-  // 启动即创建单例 Player——mpv 缓冲调优须在首次 open 前完成
-  // （demuxer 属性只在建流时生效），提前创建消除与起播的竞态。
+  // 共享容器：splash 与主应用同一 ProviderScope，状态不丢。
+  // Player 惰性创建（首次进播放页才建）：热重启不再销毁存活的 mpv 核心，
+  // 规避 media_kit dispose 与 mpv 线程的竞态崩溃（上游 #1430）。
   final container = ProviderContainer();
-  container.read(playerProvider); // 同步触发创建 + 后台调优
   // 下载管理器提前建立：注册跨 feature 网关，「我的」入口卡可直接显示下载数。
   container.read(downloadManagerProvider);
   // 启动页真进度通道：预加载各阶段汇报，加载条按真实进度推进。

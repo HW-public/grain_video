@@ -178,13 +178,20 @@ final preloadedStreamsProvider =
 
 /// 单例 [Player]：换集只 open()，绝不 dispose 重建
 /// （Windows 上重建 VideoController 会挂约 200 秒，见 spike-media-kit）。
+///
+/// 惰性创建：首次进播放页才建 Player。启动即创建会让每次热重启都销毁
+/// 一个存活的 mpv 核心，触发上游 dispose 竞态（media_kit #1430）导致
+/// SIGSEGV；惰性化后首页等页面热重启不再崩溃。
 final playerProvider = Provider<Player>((ref) {
   final player = Player();
-  // 缓冲调优必须在首次 open 之前完成（demuxer 属性只在建流时生效）。
-  // 应用启动时 native 初始化快速完成，无起播竞态；失败静默（测试 stub）。
-  unawaited(_tuneBuffering(player));
   ref.onDispose(player.dispose);
   return player;
+});
+
+/// mpv 缓冲调优完成信号：demuxer 属性只在建流时生效，必须在首次 open
+/// 前完成。与 Player 同一时刻启动，`_open` 前 await（总超时兜底）。
+final playerTuningProvider = Provider<Future<void>>((ref) {
+  return _tuneBuffering(ref.watch(playerProvider));
 });
 
 /// mpv 缓冲调优：默认 demuxer 前读偏保守，高码率源周期性欠载卡顿。
@@ -445,6 +452,10 @@ class PlayerController extends Notifier<PlayerViewState> {
     _attachStreamListeners(player);
     _resumePosition = Duration(milliseconds: resumeMs);
     _seekApplied = resumeMs <= 0;
+    // 缓冲调优只影响建流参数：等它完成再 open，但设总上限，超时照常起播。
+    await ref
+        .read(playerTuningProvider)
+        .timeout(const Duration(seconds: 4), onTimeout: () {});
     await _applyProxy(player);
     await player.open(Media(stream.url, httpHeaders: stream.headers));
   }
