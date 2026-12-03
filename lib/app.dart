@@ -44,8 +44,8 @@ class HeHeApp extends ConsumerWidget {
       builder: (context, child) {
         // 外观-字号：全局文字缩放（帧 27:211 界面区字号条）。
         final data = MediaQuery.of(context);
-        // 全局透明状态栏/导航栏：无 AppBar 页面（首页/搜索/我的）不再
-        // 出现默认半透明黑色横条；图标亮度随主题切换。
+        // 边到边：系统栏透明，由各页自己绘制到状态栏下方；图标亮度随主题
+        // 切换（播放页等深色页面在页内用 AnnotatedRegion 覆盖）。
         final brightness = Theme.of(context).brightness;
         return AnnotatedRegion<SystemUiOverlayStyle>(
           value: SystemUiOverlayStyle(

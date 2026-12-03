@@ -1,4 +1,7 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 
 import 'core/services/notification_service.dart';
@@ -25,6 +28,14 @@ class _HeHeAppShellState extends State<HeHeAppShell> {
   @override
   void initState() {
     super.initState();
+    // 进程 attach 后再声明一次边到边：main() 里的调用发生在平台视图就绪前，
+    // 个别真机会丢失，窗口退回旧版布局（状态栏不覆盖内容，insets 为 0），
+    // 播放页黑色状态栏条随之失效。
+    unawaited(
+      SystemChrome.setEnabledSystemUIMode(
+        SystemUiMode.edgeToEdge,
+      ).catchError((Object _) => SystemUiMode.edgeToEdge),
+    );
     // 下载完成通知点击 → 当前路由栈压入本地播放页；冷启动暂存的通知
     // 在注册时补发。回调捕获 shell State，先查 mounted 再读 context。
     NotificationService.registerDownloadHandler((location) {
@@ -48,13 +59,24 @@ class _HeHeAppShellState extends State<HeHeAppShell> {
   Widget build(BuildContext context) {
     return Scaffold(
       // 页面底交给主题 scaffoldBackgroundColor（亮=pageBg / 暗=darkBg）。
-      body: AppTabScope(index: widget.shell.currentIndex, child: widget.shell),
-      bottomNavigationBar: AppBottomNav(
-        currentIndex: widget.shell.currentIndex,
-        onSelect: (i) => widget.shell.goBranch(
-          i,
-          // 重点当前 tab：回到该分支首页。
-          initialLocation: i == widget.shell.currentIndex,
+      // 边到边：内容避开状态栏，底部导航避开系统手势条。
+      body: SafeArea(
+        top: true,
+        bottom: false,
+        child: AppTabScope(
+          index: widget.shell.currentIndex,
+          child: widget.shell,
+        ),
+      ),
+      bottomNavigationBar: SafeArea(
+        top: false,
+        child: AppBottomNav(
+          currentIndex: widget.shell.currentIndex,
+          onSelect: (i) => widget.shell.goBranch(
+            i,
+            // 重点当前 tab：回到该分支首页。
+            initialLocation: i == widget.shell.currentIndex,
+          ),
         ),
       ),
     );

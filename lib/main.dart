@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:media_kit/media_kit.dart';
@@ -20,6 +21,9 @@ import 'features/home/providers/home_providers.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  // Android 15+（含 Android 17）强制边到边：页面铺满全屏，
+  // 状态栏/导航栏透明，由各页安全区避让。
+  SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
   MediaKit.ensureInitialized();
   // 全局代理覆盖尽早安装（须在任何 HttpClient 创建之前）。
   ProxyService.install();

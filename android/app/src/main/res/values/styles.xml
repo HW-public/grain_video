@@ -14,5 +14,10 @@
          This Theme is only used starting with V2 of Flutter's Android embedding. -->
     <style name="NormalTheme" parent="@android:style/Theme.Light.NoTitleBar">
         <item name="android:windowBackground">?android:colorBackground</item>
+        <!-- 状态栏/导航栏跟随页面底色（Android 15+ 忽略 Flutter 侧 statusBarColor） -->
+        <item name="android:statusBarColor">#F4FCF8</item>
+        <item name="android:navigationBarColor">#F4FCF8</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowLightNavigationBar">true</item>
     </style>
 </resources>

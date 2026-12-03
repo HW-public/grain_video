@@ -29,10 +29,11 @@ android {
 
     defaultConfig {
         applicationId = "top.wprop.grain_video"
-        // minSdk 21；targetSdk 34（2026-11-19 用户决策：lint 强制 + Google Play 要求；
-        // 原 28 为 BT server 钉法，若 Phase 3 BT 行为有异再回验）
+        // minSdk 21；targetSdk 36：Android 15+ 对 target>=35 强制边到边；
+        // target<35 在 Android 17 真机会保留旧布局（状态栏不覆盖内容、
+        // insets 为 0，播放页黑条失效）。Google Play 2026-08 起新包也要求 36。
         minSdk = flutter.minSdkVersion
-        targetSdk = 34
+        targetSdk = 36
         versionCode = flutter.versionCode
         versionName = flutter.versionName
     }

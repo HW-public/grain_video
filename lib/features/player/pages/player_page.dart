@@ -67,6 +67,15 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
     );
     // 虚拟旋转全屏：播放页全程锁竖屏，横屏全屏由内容旋转实现。
     unawaited(_setOrientations(const [DeviceOrientation.portraitUp]));
+    // 播放页依赖边到边布局：内容铺到状态栏下，再用实体黑条占住
+    // 状态栏高度（Android 15+ 忽略 statusBarColor）。真机上若窗口仍是
+    // 旧版「状态栏不覆盖内容」布局，MediaQuery.padding.top 为 0，黑条
+    // 画不出来；这里显式切回 edgeToEdge，保证布局与取高一致。
+    unawaited(
+      SystemChrome.setEnabledSystemUIMode(
+        SystemUiMode.edgeToEdge,
+      ).catchError((Object _) => SystemUiMode.edgeToEdge),
+    );
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) {
         unawaited(controller.load(widget.args));
@@ -120,10 +129,12 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
 
   Future<void> _restoreOrientations() async {
     await _setOrientations(const [DeviceOrientation.portraitUp]);
+    // 退出全屏后恢复全应用的边到边模式（首页 SafeArea / 播放页黑条都
+    // 以此为前提）；用 manual 会退回旧布局，真机上状态栏区域不再由
+    // 应用绘制，播放页黑条随之失效。
     await SystemChrome.setEnabledSystemUIMode(
-      SystemUiMode.manual,
-      overlays: SystemUiOverlay.values,
-    ).catchError((Object _) => SystemUiMode.manual);
+      SystemUiMode.edgeToEdge,
+    ).catchError((Object _) => SystemUiMode.edgeToEdge);
   }
 
   /// 测试环境下平台通道无响应，吞掉异常即可。
@@ -213,109 +224,142 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
     final scaffoldBg = _immersive
         ? AppTokens.darkBg
         : Theme.of(context).scaffoldBackgroundColor;
-    return Scaffold(
-      backgroundColor: scaffoldBg,
-      body: PopScope(
-        // 全屏下返回键先退出全屏，再退页面。
-        canPop: !_immersive,
-        onPopInvokedWithResult: (didPop, _) {
-          if (!didPop) unawaited(_exitImmersive());
-        },
-        child: LayoutBuilder(
-          builder: (context, constraints) {
-            final screenW = constraints.maxWidth;
-            final screenH = constraints.maxHeight;
-            final portraitVideoHeight = (screenW / AppTokens.coverRatioVideo)
-                .clamp(0.0, screenH)
-                .toDouble();
-            return AnimatedBuilder(
-              animation: _fs,
-              builder: (context, _) {
-                final t = Curves.easeInOutCubic.transform(_fs.value);
-                // 初始：顶部 16:9 横条；终态：竖屏源铺满 / 横屏源旋转铺满。
-                final portraitSource = state.isPortraitSource;
-                final targetW = portraitSource ? screenW : screenH;
-                final targetH = portraitSource ? screenH : screenW;
-                double lerp(double a, double b) => a + (b - a) * t;
-                final w = lerp(screenW, targetW);
-                final h = lerp(portraitVideoHeight, targetH);
-                final angle = portraitSource ? 0.0 : t * (math.pi / 2);
-                // 中心从「顶部横条的中线」移到屏幕中心。
-                final cx = screenW / 2;
-                final cy = lerp(portraitVideoHeight / 2, screenH / 2);
-                return Stack(
-                  children: [
-                    Positioned(
-                      top: portraitVideoHeight,
-                      left: 0,
-                      right: 0,
-                      bottom: 0,
-                      child: Offstage(
-                        offstage: _immersive,
-                        child: const _PortraitBody(),
-                      ),
-                    ),
-                    Positioned(
-                      left: cx - w / 2,
-                      top: cy - h / 2,
-                      width: w,
-                      height: h,
-                      child: Transform.rotate(
-                        angle: angle,
-                        child: PlayerVideoArea(
-                          title: state.args.title,
-                          immersive: _immersive,
-                          controlsVisible: _controlsVisible,
-                          onToggleControls: () => setState(
-                            () => _controlsVisible = !_controlsVisible,
-                          ),
-                          // 竖屏顶栏返回（帧 21:18 左上 ‹）；
-                          // 全屏顶栏返回退出全屏。
-                          onBack: _immersive
-                              ? () => unawaited(_exitImmersive())
-                              : () => Navigator.of(context).maybePop(),
-                          // 竖屏全屏键=进入全屏；全屏控制条=退出全屏。
-                          onFullscreen: _immersive
-                              ? () => unawaited(_exitImmersive())
-                              : _enterImmersive,
-                        ),
-                      ),
-                    ),
-                    // Hero 落点：入口海报飞入视频区后 260ms 淡出，
-                    // 只作为切入动画的锚点，不常驻播放器。
-                    if (state.cover.isNotEmpty || widget.args.cover.isNotEmpty)
-                      Positioned(
-                        left: cx - w / 2,
-                        top: cy - h / 2,
-                        width: w,
-                        height: h,
-                        child: Transform.rotate(
-                          angle: angle,
-                          child: IgnorePointer(
-                            child: TweenAnimationBuilder<double>(
-                              tween: Tween(begin: 1, end: 0),
-                              duration: const Duration(milliseconds: 260),
-                              curve: Curves.easeOut,
-                              builder: (context, opacity, child) =>
-                                  Opacity(opacity: opacity, child: child),
-                              child: HeroCover(
-                                tag: widget.args.heroTag,
-                                child: CachedImage(
-                                  url: state.cover.isNotEmpty
-                                      ? state.cover
-                                      : widget.args.cover,
-                                  fit: BoxFit.cover,
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      // 播放页状态栏固定黑色：浅色图标 + 顶部黑条（边到边下颜色 API 被忽略，
+      // 用实体条占据状态栏高度；全屏沉浸时系统栏隐藏，不加条）。
+      value: const SystemUiOverlayStyle(
+        statusBarColor: Colors.black,
+        statusBarIconBrightness: Brightness.light,
+        systemNavigationBarColor: Colors.black,
+        systemNavigationBarIconBrightness: Brightness.light,
+      ),
+      child: Scaffold(
+        backgroundColor: scaffoldBg,
+        body: PopScope(
+          // 全屏下返回键先退出全屏，再退页面。
+          canPop: !_immersive,
+          onPopInvokedWithResult: (didPop, _) {
+            if (!didPop) unawaited(_exitImmersive());
+          },
+          child: Column(
+            children: [
+              if (!_immersive)
+                Container(
+                  // viewPadding 不受祖先 SafeArea 消费影响；两者取大，
+                  // 避免个别机型 padding.top 报 0 导致黑条消失。
+                  height: math.max(
+                    MediaQuery.paddingOf(context).top,
+                    MediaQuery.viewPaddingOf(context).top,
+                  ),
+                  color: Colors.black,
+                ),
+              Expanded(
+                child: LayoutBuilder(
+                  builder: (context, constraints) {
+                    final screenW = constraints.maxWidth;
+                    final screenH = constraints.maxHeight;
+                    final portraitVideoHeight =
+                        (screenW / AppTokens.coverRatioVideo)
+                            .clamp(0.0, screenH)
+                            .toDouble();
+                    return AnimatedBuilder(
+                      animation: _fs,
+                      builder: (context, _) {
+                        final t = Curves.easeInOutCubic.transform(_fs.value);
+                        // 初始：顶部 16:9 横条；终态：竖屏源铺满 / 横屏源旋转铺满。
+                        final portraitSource = state.isPortraitSource;
+                        final targetW = portraitSource ? screenW : screenH;
+                        final targetH = portraitSource ? screenH : screenW;
+                        double lerp(double a, double b) => a + (b - a) * t;
+                        final w = lerp(screenW, targetW);
+                        final h = lerp(portraitVideoHeight, targetH);
+                        final angle = portraitSource ? 0.0 : t * (math.pi / 2);
+                        // 中心从「顶部横条的中线」移到屏幕中心。
+                        final cx = screenW / 2;
+                        final cy = lerp(portraitVideoHeight / 2, screenH / 2);
+                        return Stack(
+                          children: [
+                            Positioned(
+                              top: portraitVideoHeight,
+                              left: 0,
+                              right: 0,
+                              bottom: 0,
+                              child: Offstage(
+                                offstage: _immersive,
+                                child: const _PortraitBody(),
+                              ),
+                            ),
+                            Positioned(
+                              left: cx - w / 2,
+                              top: cy - h / 2,
+                              width: w,
+                              height: h,
+                              child: Transform.rotate(
+                                angle: angle,
+                                child: PlayerVideoArea(
+                                  title: state.args.title,
+                                  immersive: _immersive,
+                                  controlsVisible: _controlsVisible,
+                                  onToggleControls: () => setState(
+                                    () => _controlsVisible = !_controlsVisible,
+                                  ),
+                                  // 竖屏顶栏返回（帧 21:18 左上 ‹）；
+                                  // 全屏顶栏返回退出全屏。
+                                  onBack: _immersive
+                                      ? () => unawaited(_exitImmersive())
+                                      : () => Navigator.of(context).maybePop(),
+                                  // 竖屏全屏键=进入全屏；全屏控制条=退出全屏。
+                                  onFullscreen: _immersive
+                                      ? () => unawaited(_exitImmersive())
+                                      : _enterImmersive,
                                 ),
                               ),
                             ),
-                          ),
-                        ),
-                      ),
-                  ],
-                );
-              },
-            );
-          },
+                            // Hero 落点：入口海报飞入视频区后 260ms 淡出，
+                            // 只作为切入动画的锚点，不常驻播放器。
+                            if (state.cover.isNotEmpty ||
+                                widget.args.cover.isNotEmpty)
+                              Positioned(
+                                left: cx - w / 2,
+                                top: cy - h / 2,
+                                width: w,
+                                height: h,
+                                child: Transform.rotate(
+                                  angle: angle,
+                                  child: IgnorePointer(
+                                    child: TweenAnimationBuilder<double>(
+                                      tween: Tween(begin: 1, end: 0),
+                                      duration: const Duration(
+                                        milliseconds: 260,
+                                      ),
+                                      curve: Curves.easeOut,
+                                      builder: (context, opacity, child) =>
+                                          Opacity(
+                                            opacity: opacity,
+                                            child: child,
+                                          ),
+                                      child: HeroCover(
+                                        tag: widget.args.heroTag,
+                                        child: CachedImage(
+                                          url: state.cover.isNotEmpty
+                                              ? state.cover
+                                              : widget.args.cover,
+                                          fit: BoxFit.cover,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                          ],
+                        );
+                      },
+                    );
+                  },
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );
