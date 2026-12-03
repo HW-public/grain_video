@@ -6,6 +6,7 @@ import 'package:crypto/crypto.dart' as crypto;
 import 'package:cryptography/cryptography.dart';
 import 'package:dio/dio.dart';
 
+import '../core/exceptions/app_exception.dart';
 import '../core/services/app_logger.dart';
 import 'plugin_manager.dart';
 
@@ -366,12 +367,5 @@ class PluginRelease {
   String toString() => 'PluginRelease($package $version)';
 }
 
-/// 更新流程异常（网络/格式/校验/装载）。
-class PluginUpdateException implements Exception {
-  const PluginUpdateException(this.message);
-
-  final String message;
-
-  @override
-  String toString() => 'PluginUpdateException: $message';
-}
+// 更新流程异常（PluginUpdateException）已归入 core/exceptions 的异常体系，
+// 由 friendlyError 统一映射用户文案。

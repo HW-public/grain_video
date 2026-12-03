@@ -6,6 +6,7 @@ import 'package:open_filex/open_filex.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:path_provider/path_provider.dart';
 
+import '../exceptions/app_exception.dart';
 import '../services/app_logger.dart';
 import 'app_release.dart';
 
@@ -25,8 +26,13 @@ abstract final class AppUpdater {
     'https://mirror.ghproxy.com/',
   ];
 
+  // 检查/下载都要有超时：镜像站传到一半停滞时不能永久卡住下载弹窗。
   static final _dio = Dio(
-    BaseOptions(connectTimeout: const Duration(seconds: 8)),
+    BaseOptions(
+      connectTimeout: const Duration(seconds: 8),
+      receiveTimeout: const Duration(seconds: 30),
+      sendTimeout: const Duration(seconds: 30),
+    ),
   );
 
   /// 发版时随 Release 发布的元数据文件（tag + 是否强制）。
@@ -231,7 +237,8 @@ abstract final class AppUpdater {
       }
     }
     AppLogger.e('update', 'apk download failed', lastError);
-    throw StateError('下载失败: $lastError');
+    // 类型化异常：UI 走 friendlyError，不再把 "Bad state: ..." 原文抛给用户。
+    throw NetworkException('下载失败', lastError);
   }
 
   /// 调系统安装器安装 APK；用户需授予「安装未知应用」权限。

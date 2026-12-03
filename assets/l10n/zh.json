@@ -10,7 +10,8 @@
     "confirm": "确认",
     "cancel": "取消",
     "loading": "加载中…",
-    "retry": "重试"
+    "retry": "重试",
+    "backHome": "回到首页"
   },
   "extensions": {
     "empty": "还没有安装插件，点右上角 + 导入 .wasm",
@@ -272,7 +273,11 @@
   "error": {
     "network": "网络异常，请检查网络后重试",
     "pluginMissing": "扩展未安装，请先到扩展仓库安装",
+    "pluginUpdate": "扩展更新失败，请稍后重试",
+    "pluginTimeout": "解析超时，请重试",
+    "pluginFailed": "扩展运行出错，请重试",
     "sourceBad": "该源暂时不可用，建议换个源试试",
+    "storage": "存储空间不足或读写失败",
     "unknown": "出错了，请稍后重试"
   },
   "logs": {

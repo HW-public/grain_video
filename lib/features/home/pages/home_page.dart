@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../core/routes.dart';
+import '../../../core/services/app_logger.dart';
 import '../../../core/theme/tokens.dart';
 import '../../../core/widgets/async_view.dart';
 import '../../../extension/plugin_manager.dart';
@@ -20,11 +21,17 @@ class HomePage extends ConsumerWidget {
 
   /// 下拉刷新：继续观看 + 追更提醒 + 合并「最近更新」并发重拉。
   Future<void> _refresh(WidgetRef ref) async {
-    await Future.wait([
-      ref.refresh(recentWatchProvider.future),
-      ref.refresh(followsProvider.future),
-      ref.refresh(mergedLatestProvider.future),
-    ]);
+    try {
+      await Future.wait([
+        ref.refresh(recentWatchProvider.future),
+        ref.refresh(followsProvider.future),
+        ref.refresh(mergedLatestProvider.future),
+      ]);
+    } on Object catch (e) {
+      // RefreshIndicator 不会消费 onRefresh 的错误；这里兜底留痕，
+      // 失败本身由各分区的错误态呈现。
+      AppLogger.w('home', 'refresh failed', e);
+    }
   }
 
   @override

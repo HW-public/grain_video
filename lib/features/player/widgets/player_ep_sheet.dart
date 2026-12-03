@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_i18n/flutter_i18n.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/exceptions/error_text.dart';
 import '../../../core/services/download_gateway.dart';
 import '../../../core/settings/app_settings.dart';
 import '../../../core/theme/tokens.dart';
@@ -303,7 +304,9 @@ class _EnqueueDownloadIconState extends State<_EnqueueDownloadIcon> {
     } catch (e) {
       if (!mounted) return;
       setState(() => _busy = false);
-      messenger.showSnackBar(SnackBar(content: Text('$failedPrefix: $e')));
+      messenger.showSnackBar(
+        SnackBar(content: Text('$failedPrefix: ${friendlyError(context, e)}')),
+      );
     }
   }
 

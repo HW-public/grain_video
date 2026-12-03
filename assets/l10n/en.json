@@ -10,7 +10,8 @@
     "confirm": "OK",
     "cancel": "Cancel",
     "loading": "Loading…",
-    "retry": "Retry"
+    "retry": "Retry",
+    "backHome": "Back to home"
   },
   "extensions": {
     "empty": "No plugins installed. Use + to import a .wasm file.",
@@ -272,7 +273,11 @@
   "error": {
     "network": "Network error. Check your connection and retry",
     "pluginMissing": "Extension not installed. Install it from the repo first",
+    "pluginUpdate": "Extension update failed. Please try again later",
+    "pluginTimeout": "Timed out. Please retry",
+    "pluginFailed": "Extension runtime error. Please retry",
     "sourceBad": "This source is unavailable right now. Try another source",
+    "storage": "Storage is full or unreadable",
     "unknown": "Something went wrong. Please try again later"
   },
   "logs": {

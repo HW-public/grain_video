@@ -6,6 +6,7 @@ import 'package:flutter_staggered_grid_view/flutter_staggered_grid_view.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../core/routes.dart';
+import '../../../core/services/app_logger.dart';
 import '../../../core/theme/tokens.dart';
 import '../../../core/widgets/async_view.dart';
 import '../../../core/widgets/bangumi_card.dart';
@@ -240,6 +241,8 @@ class _LatestGridState extends ConsumerState<_LatestGrid> {
 
     return AsyncView<List<BangumiItem>>(
       value: value,
+      // 首屏失败可就地重试，不用退出重进。
+      onRetry: () => ref.invalidate(sourceLatestProvider(widget.entry)),
       builder: (context, items) {
         if (items.isEmpty) {
           return EmptyState(
@@ -253,8 +256,14 @@ class _LatestGridState extends ConsumerState<_LatestGrid> {
 
         final grid = RefreshIndicator(
           // 下拉刷新：重拉该源第一页（分页状态归位由 build 重建保证）。
-          onRefresh: () =>
-              ref.refresh(sourceLatestProvider(widget.entry).future),
+          // RefreshIndicator 不消费错误，这里兜底避免未捕获异步异常。
+          onRefresh: () async {
+            try {
+              await ref.refresh(sourceLatestProvider(widget.entry).future);
+            } on Object catch (e) {
+              AppLogger.w('source', 'refresh failed', e);
+            }
+          },
           child: NotificationListener<ScrollNotification>(
             onNotification: (n) {
               if (n.metrics.pixels >= n.metrics.maxScrollExtent - 200 &&

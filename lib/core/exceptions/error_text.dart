@@ -11,9 +11,12 @@ String friendlyError(BuildContext context, Object error) {
   final key = switch (AppException.wrap(error)) {
     NetworkException() => 'error.network',
     PluginException() => 'error.pluginMissing',
+    PluginUpdateException() => 'error.pluginUpdate',
+    PluginTimeoutException() => 'error.pluginTimeout',
+    PluginRuntimeException() => 'error.pluginFailed',
     SourceException() => 'error.sourceBad',
     PlaybackException() => 'error.sourceBad',
-    StorageException() => 'error.unknown',
+    StorageException() => 'error.storage',
     UnknownException() => 'error.unknown',
   };
   return FlutterI18n.translate(context, key);

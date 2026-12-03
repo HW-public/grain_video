@@ -74,25 +74,35 @@ class DownloadManager extends Notifier<List<Download>> {
   /// 真实下载循环。恢复为 paused，保留字节/分段/路径，由用户点继续续传；
   /// 不自动启动，避免 App 刚启动就消耗流量。
   Future<void> _restoreInterruptedTasks() async {
-    final rows = await _repo.list();
-    state = rows;
-    final interrupted = rows.where((d) => _activeStates.contains(d.status));
-    var recovered = 0;
-    for (final row in interrupted) {
-      await _repo.updateStatus(row.id, 'paused');
-      _patch(row.id, status: 'paused');
-      recovered++;
-    }
-    if (recovered > 0) {
-      AppLogger.i('download', 'recovered $recovered interrupted task(s)');
+    try {
+      final rows = await _repo.list();
+      state = rows;
+      final interrupted = rows.where((d) => _activeStates.contains(d.status));
+      var recovered = 0;
+      for (final row in interrupted) {
+        await _repo.updateStatus(row.id, 'paused');
+        _patch(row.id, status: 'paused');
+        recovered++;
+      }
+      if (recovered > 0) {
+        AppLogger.i('download', 'recovered $recovered interrupted task(s)');
+      }
+    } on Object catch (e) {
+      // 启动恢复失败不能让「下载」页永远空白：留痕并继续发布版本号。
+      AppLogger.e('download', 'restore interrupted tasks failed', e);
     }
     DownloadGateway.version.value++; // 首载/恢复完成：入口卡等监听方重建
   }
 
   Future<void> _fail(int id, String message) async {
     AppLogger.e('download', '#$id failed: $message');
-    await _repo.updateStatus(id, 'failed', errorMsg: message);
+    // 先更新内存态：DB 写失败也要让 UI 离开「下载中」，避免永久卡住。
     _patch(id, status: 'failed', errorMsg: message);
+    try {
+      await _repo.updateStatus(id, 'failed', errorMsg: message);
+    } on Object catch (e) {
+      AppLogger.e('download', '#$id persist failure state failed', e);
+    }
   }
 
   void _patch(
@@ -519,14 +529,24 @@ class DownloadManager extends Notifier<List<Download>> {
       if (done >= segments.length) _softPause.remove(row.id);
       await sink.flush();
     } finally {
-      await sink.close();
-      // 暂停/失败也要落精确分段数（不走节流）：续传按 doneSegments 跳段，
-      // 节流滞后会重复追加已写分段，拼出的 ts 时间戳回跳、时长只剩断点前。
-      await _repo.updateProgress(
-        id: row.id,
-        doneSegments: done,
-        receivedBytes: received,
-      );
+      // finally 里的收尾失败不能覆盖原始异常（如用户暂停的 cancel）：
+      // 否则暂停会被显示成「失败」，真实错因丢失。
+      try {
+        await sink.close();
+      } on Object catch (e) {
+        AppLogger.w('download', '#${row.id} sink close failed', e);
+      }
+      try {
+        // 暂停/失败也要落精确分段数（不走节流）：续传按 doneSegments 跳段，
+        // 节流滞后会重复追加已写分段，拼出的 ts 时间戳回跳、时长只剩断点前。
+        await _repo.updateProgress(
+          id: row.id,
+          doneSegments: done,
+          receivedBytes: received,
+        );
+      } on Object catch (e) {
+        AppLogger.w('download', '#${row.id} persist progress failed', e);
+      }
       _patch(row.id, doneSegments: done, receivedBytes: received);
     }
   }

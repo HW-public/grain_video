@@ -4,6 +4,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_i18n/flutter_i18n.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/exceptions/error_text.dart';
+import '../../../core/services/app_logger.dart';
 import '../../../core/theme/tokens.dart';
 import '../../../core/widgets/app_dialog.dart';
 import '../../../extension/models.dart';
@@ -101,17 +103,30 @@ class BangumiActionBar extends ConsumerWidget {
                 borderRadius: BorderRadius.circular(AppTokens.radiusButton),
               ),
             ),
-            onPressed: () {
-              unawaited(actions.toggleFavorite(bangumi, detail));
-              // 帧 86:247 底部 Toast 范式：深色胶囊轻提示。
-              showAppToast(
-                context,
-                FlutterI18n.translate(
+            onPressed: () async {
+              try {
+                await actions.toggleFavorite(bangumi, detail);
+                if (!context.mounted) return;
+                // 帧 86:247 底部 Toast 范式：深色胶囊轻提示。
+                showAppToast(
                   context,
-                  favorite ? 'detail.favoriteRemoved' : 'detail.favoriteAdded',
-                ),
-                icon: favorite ? Icons.star_border : Icons.check,
-              );
+                  FlutterI18n.translate(
+                    context,
+                    favorite
+                        ? 'detail.favoriteRemoved'
+                        : 'detail.favoriteAdded',
+                  ),
+                  icon: favorite ? Icons.star_border : Icons.check,
+                );
+              } on Object catch (e) {
+                AppLogger.w('player', 'toggle favorite failed', e);
+                if (!context.mounted) return;
+                showAppToast(
+                  context,
+                  friendlyError(context, e),
+                  icon: Icons.error_outline,
+                );
+              }
             },
             icon: Icon(
               favorite ? Icons.star : Icons.star_border,
@@ -138,7 +153,19 @@ class BangumiActionBar extends ConsumerWidget {
                 borderRadius: BorderRadius.circular(AppTokens.radiusButton),
               ),
             ),
-            onPressed: () => unawaited(actions.toggleFollow(bangumi, detail)),
+            onPressed: () async {
+              try {
+                await actions.toggleFollow(bangumi, detail);
+              } on Object catch (e) {
+                AppLogger.w('player', 'toggle follow failed', e);
+                if (!context.mounted) return;
+                showAppToast(
+                  context,
+                  friendlyError(context, e),
+                  icon: Icons.error_outline,
+                );
+              }
+            },
             icon: Icon(
               followed ? Icons.notifications : Icons.notifications_none,
               size: 18,

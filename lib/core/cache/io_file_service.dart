@@ -10,7 +10,10 @@ import 'package:flutter_cache_manager/flutter_cache_manager.dart';
 /// 实测正常（200 全量 body）。仅替换传输层，缓存元数据/LRU/过期
 /// 仍走 cache_manager 原机制。
 class IOFileService extends FileService {
-  final HttpClient _client = HttpClient();
+  // 连接/空闲超时：否则图床黑洞连接会让封面请求无限挂起（永远占位图）。
+  final HttpClient _client = HttpClient()
+    ..connectionTimeout = const Duration(seconds: 15)
+    ..idleTimeout = const Duration(seconds: 30);
 
   /// 浏览器 UA：部分图床（豆瓣 418 / 各种反盗链）拒绝非浏览器 UA 的裸请求。
   static const _browserUa =
@@ -37,11 +40,13 @@ class IOFileService extends FileService {
     Map<String, String>? headers,
   }) async {
     final uri = Uri.parse(url);
-    final request = await _client.getUrl(uri);
+    final request = await _client
+        .getUrl(uri)
+        .timeout(const Duration(seconds: 20));
     request.headers.set(HttpHeaders.userAgentHeader, _browserUa);
     request.headers.set(HttpHeaders.refererHeader, _refererFor(uri));
     headers?.forEach(request.headers.add);
-    final response = await request.close();
+    final response = await request.close().timeout(const Duration(seconds: 30));
     return _IOGetResponse(response, uri);
   }
 }

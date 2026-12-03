@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/services/app_logger.dart';
 import '../../../data/db/repositories.dart';
 import '../../../extension/models.dart';
 import '../../../extension/plugin_manager.dart';
@@ -89,21 +90,30 @@ final searchResultsProvider = FutureProvider.autoDispose
       final entries = ref.watch(pluginManagerProvider);
 
       var failed = 0;
+      Object? firstError;
       Future<List<SearchHit>> probe(PluginEntry entry) async {
         try {
           final items = await manager.callSearch(entry, keyword);
           return [
             for (final item in items) SearchHit(item: item, source: entry.info),
           ];
-        } on Object {
+        } on Object catch (err) {
           failed++;
+          firstError ??= err;
+          // 单源失败不影响其它源，但必须留痕（L2）。
+          AppLogger.w(
+            'search',
+            'plugin search failed: ${entry.info.package}',
+            err,
+          );
           return const [];
         }
       }
 
       final groups = await Future.wait(entries.map(probe));
       if (entries.isNotEmpty && failed == entries.length) {
-        throw StateError('all plugins failed for "$keyword"');
+        // 保留首个真实错误交给 friendlyError 归类，不要用无类型的 StateError。
+        throw firstError ?? StateError('all plugins failed for "$keyword"');
       }
       return [for (final g in groups) ...g];
     });
@@ -192,7 +202,14 @@ class SourceLatest extends AsyncNotifier<List<BangumiItem>> {
         ...next.where((e) => !seen.contains(e.url)),
       ]);
     } on Object catch (e, st) {
-      state = AsyncError(e, st);
+      AppLogger.w('source', 'load more failed: ${_entry.info.package}', e);
+      // 翻页失败不能把已加载的列表整体替换成错误页：保留现有数据，
+      // 下次触底会再次尝试。
+      if (current.isEmpty) {
+        state = AsyncError(e, st);
+      } else {
+        state = AsyncData(current);
+      }
     }
   }
 }

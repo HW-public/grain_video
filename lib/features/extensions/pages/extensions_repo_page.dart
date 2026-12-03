@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_i18n/flutter_i18n.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/exceptions/error_text.dart';
 import '../../../core/theme/tokens.dart';
 import '../../../core/widgets/async_view.dart';
 import '../../../extension/plugin_manager.dart';
@@ -57,7 +58,8 @@ class _ExtensionsRepoPageState extends ConsumerState<ExtensionsRepoPage> {
           '$importedPrefix: ${imported.info.name} '
           '${imported.info.version}';
     } catch (e) {
-      message = '$failedPrefix: $e';
+      message =
+          '$failedPrefix: ${context.mounted ? friendlyError(context, e) : e}';
     }
     if (!context.mounted) return;
     messenger
@@ -84,7 +86,8 @@ class _ExtensionsRepoPageState extends ConsumerState<ExtensionsRepoPage> {
       ref.invalidate(pluginManagerProvider);
       message = '$installedPrefix: ${release.version}';
     } catch (e) {
-      message = '$failedPrefix: $e';
+      message =
+          '$failedPrefix: ${context.mounted ? friendlyError(context, e) : e}';
     }
     if (!context.mounted) return;
     messenger

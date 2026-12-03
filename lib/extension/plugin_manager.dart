@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:grain_engine/grain_engine.dart';
 import 'package:path_provider/path_provider.dart';
 
+import '../core/exceptions/app_exception.dart' as app;
 import '../core/services/app_logger.dart' hide LogEntry;
 import 'models.dart';
 
@@ -187,31 +188,72 @@ class PluginManager extends Notifier<List<PluginEntry>> {
   /// 指定插件的日志环（guest + 宿主事件统一时间线）。
   List<LogEntry> logsOf(PluginEntry entry) => entry.plugin.logs;
 
-  /// 调 latest；插件超时/逻辑错误抛 [GrainException] 子类，由调用方呈现。
+  /// 调 latest；插件域异常在边界统一转成应用异常体系。
   Future<List<BangumiItem>> callLatest(PluginEntry entry, int page) async {
-    final raw = await entry.plugin.callLatest(page);
-    return BangumiItem.parseList(raw);
+    return _guard(entry, 'callLatest', () async {
+      final raw = await entry.plugin.callLatest(page);
+      return BangumiItem.parseList(raw);
+    });
   }
 
   Future<List<BangumiItem>> callSearch(
     PluginEntry entry,
     String keyword,
   ) async {
-    final raw = await entry.plugin.callSearch(keyword);
-    return BangumiItem.parseList(raw);
+    return _guard(entry, 'callSearch', () async {
+      final raw = await entry.plugin.callSearch(keyword);
+      return BangumiItem.parseList(raw);
+    });
   }
 
   /// 条目详情（插件未实现 detail 时抛 AbiError）。
   Future<BangumiDetail?> callDetail(PluginEntry entry, String url) async {
-    final raw = await entry.plugin.callDetail(url);
-    return BangumiDetail.parse(raw);
+    return _guard(entry, 'callDetail', () async {
+      final raw = await entry.plugin.callDetail(url);
+      return BangumiDetail.parse(raw);
+    });
   }
 
   /// 解析播放直链（插件未实现 watch 时抛 AbiError）。
   Future<StreamInfo?> callWatch(PluginEntry entry, String url) async {
-    final raw = await entry.plugin.callWatch(url);
-    return StreamInfo.parse(raw);
+    return _guard(entry, 'callWatch', () async {
+      final raw = await entry.plugin.callWatch(url);
+      return StreamInfo.parse(raw);
+    });
   }
+
+  /// 插件域异常 → 应用异常体系（UI 只用 friendlyError，不再按字符串猜类型）。
+  Future<T> _guard<T>(
+    PluginEntry entry,
+    String op,
+    Future<T> Function() run,
+  ) async {
+    try {
+      return await run();
+    } on GrainException catch (e) {
+      AppLogger.w('plugin', '$op failed: ${entry.info.package}', e);
+      throw _mapGrainException(e);
+    } on PluginException catch (e) {
+      // 引擎兼容层的旧式错误（v0 错误信封）。
+      AppLogger.w('plugin', '$op failed (legacy): ${entry.info.package}', e);
+      throw app.PluginRuntimeException(e.message, e);
+    } on FormatException catch (e) {
+      AppLogger.w('plugin', '$op bad payload: ${entry.info.package}', e);
+      throw app.PluginRuntimeException(e.message, e);
+    }
+  }
+
+  app.AppException _mapGrainException(GrainException e) => switch (e) {
+    TimeoutError() => app.PluginTimeoutException(e.message, e),
+    SandboxError() => app.PluginRuntimeException(e.message, e),
+    AbiError() => app.PluginRuntimeException(e.message, e),
+    PluginLogicError() => app.PluginRuntimeException(e.message, e),
+    CapabilityError(:final httpStatus) =>
+      httpStatus != null && httpStatus >= 400
+          ? app.SourceException(e.message, e)
+          : app.NetworkException(e.message, e),
+    _ => app.PluginRuntimeException(e.message, e),
+  };
 }
 
 /// 已装载插件条目：实例 + 元数据视图。

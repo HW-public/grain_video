@@ -289,6 +289,13 @@ class PlayerController extends Notifier<PlayerViewState> {
   DateTime? _lastProgressAt;
   StreamSubscription<bool>? _bufferingSub;
 
+  /// 起播超时兜底：open 成功但始终没有首帧（黑洞连接、直播无数据）时
+  /// mpv 可能既不报错也不产生 position tick，不能永远转圈。
+  Timer? _startupWatch;
+
+  /// 用户主动暂停标记：看门狗据此区分「用户暂停」与「流自己停了」。
+  bool _userPaused = false;
+
   @override
   PlayerViewState build() {
     ref.onDispose(() {
@@ -299,6 +306,7 @@ class PlayerController extends Notifier<PlayerViewState> {
       unawaited(_bufferingSub?.cancel());
       _pendingErrorTimer?.cancel();
       _stallWatch?.cancel();
+      _startupWatch?.cancel();
     });
     // 初始按加载中渲染：load() 在首帧后触发，避免未取流时构建视频区。
     return const PlayerViewState(loading: true);
@@ -332,11 +340,19 @@ class PlayerController extends Notifier<PlayerViewState> {
       var localUrl = args.ep.replaceAll('\\', '/');
       if (!localUrl.startsWith('/')) localUrl = '/$localUrl';
       state = state.copyWith(loading: false);
-      await _open(
-        StreamInfo(url: 'file://$localUrl'),
-        resumeMs: 0,
-        epoch: epoch,
-      );
+      // 本地文件打开失败同样要给错误页：原来在 try 外，异常会逃逸且
+      // 页面永远停在加载环。
+      try {
+        await _open(
+          StreamInfo(url: 'file://$localUrl'),
+          resumeMs: 0,
+          epoch: epoch,
+        );
+      } on Object catch (e) {
+        if (epoch != _requestEpoch) return;
+        AppLogger.e('player', 'load local file failed', e);
+        state = state.copyWith(loading: false, error: e);
+      }
       return;
     }
     try {
@@ -465,13 +481,17 @@ class PlayerController extends Notifier<PlayerViewState> {
         .read(pluginManagerProvider)
         .where((e) => e.info.package == args.src)
         .firstOrNull;
-    if (entry == null) return;
+    if (entry == null) {
+      AppLogger.w('player', 'retry detail skipped: plugin missing ${args.src}');
+      return;
+    }
     state = state.copyWith(detailFailed: false);
     try {
       final detail = await ref
           .read(pluginManagerProvider.notifier)
           .callDetail(entry, args.bangumi);
       if (detail == null) {
+        AppLogger.w('player', 'retry detail returned null');
         state = state.copyWith(detailFailed: true);
         return;
       }
@@ -561,14 +581,12 @@ class PlayerController extends Notifier<PlayerViewState> {
           .read(pluginManagerProvider.notifier)
           .callWatch(entry, nextUrl);
       if (stream == null) return;
-      // 解析期间用户换了集：这集的"下一集"已不属于当前播放上下文，
-      // 不能再追加进播放单（否则之后会串播/把进度写到错误的集）。
+      // 解析期间用户换了集：这集的"下一集"已不属于当前播放上下文。
       if (state.args.ep != originEp) return;
+      // 只缓存直链供换集免解析等待；**不加入播放单**——media_kit 会在
+      // 当前项 EOF 后自动推进到下一项，但 App 没有 completed 监听，
+      // 会出现「画面换了、状态/标题仍停在旧集」，进度还会写到错误集。
       ref.read(preloadedStreamsProvider.notifier).store(nextUrl, stream);
-      // L2：mpv 默认 prefetch-playlist，播放单中的下一项会被预缓冲。
-      await ref
-          .read(playerProvider)
-          .add(Media(stream.url, httpHeaders: stream.headers));
     } on Object catch (e) {
       // L2：预载失败不影响当前播放，留痕。
       AppLogger.w('player', 'preload next failed', e);
@@ -590,6 +608,7 @@ class PlayerController extends Notifier<PlayerViewState> {
     _position = Duration.zero;
     _duration = Duration.zero;
     _lastProgressAt = null;
+    _userPaused = false;
     _resumePosition = Duration(milliseconds: resumeMs);
     _seekApplied = resumeMs <= 0;
     // 缓冲调优只影响建流参数：等它完成再 open，但设总上限，超时照常起播。
@@ -602,6 +621,20 @@ class PlayerController extends Notifier<PlayerViewState> {
     await player.open(Media(stream.url, httpHeaders: stream.headers));
     if (epoch != _requestEpoch) return;
     _mediaReady = true;
+    _startStartupWatch(epoch);
+  }
+
+  /// 起播超时兜底：open 成功但 20s 内没有首帧（黑洞连接/直播无数据，
+  /// mpv 不报错也不产生 position tick）→ 可重试错误，避免永远转圈。
+  void _startStartupWatch(int epoch) {
+    _startupWatch?.cancel();
+    _startupWatch = Timer(const Duration(seconds: 20), () {
+      if (epoch != _requestEpoch) return;
+      if (!_mediaReady || state.started || state.hasError || state.loading) {
+        return;
+      }
+      state = state.copyWith(error: const SourceException('起播超时，请重试'));
+    });
   }
 
   /// mpv 是原生 ffmpeg 网络栈，不走 dart:io 全局代理，须单独下发
@@ -631,9 +664,9 @@ class PlayerController extends Notifier<PlayerViewState> {
       if (!state.started &&
           position > Duration.zero &&
           _duration > Duration.zero) {
-        // 已成功起播：此前缓存的瞬时错误不再需要展示（含错误页已弹出
-        // 但流随后恢复的情况）。
+        // 已成功起播：此前缓存的瞬时错误/起播超时都不再需要。
         _pendingErrorTimer?.cancel();
+        _startupWatch?.cancel();
         state = state.copyWith(started: true, error: null);
         _lastProgressAt = DateTime.now();
         _startStallWatch();
@@ -669,10 +702,15 @@ class PlayerController extends Notifier<PlayerViewState> {
         AppLogger.w('player', 'transient stream error', message);
         return;
       }
+      // 换集/加载中：旧媒体残留的错误事件不算到新请求头上。
+      if (state.loading) return;
       if (state.hasError) return;
       // 起播前也先缓一拍：瞬时超时若随后起播成功就不弹整页错误。
+      // 捕获代际：换集后旧流残留的错误事件不能算到新请求头上。
+      final errorEpoch = _requestEpoch;
       _pendingErrorTimer?.cancel();
       _pendingErrorTimer = Timer(const Duration(milliseconds: 1500), () {
+        if (errorEpoch != _requestEpoch) return;
         if (!state.started && !state.hasError) {
           state = state.copyWith(error: message);
         }
@@ -693,7 +731,9 @@ class PlayerController extends Notifier<PlayerViewState> {
       } on Object {
         return;
       }
-      if (!playing) return;
+      // 用户主动暂停时跳过；流自己停了（playing=false 且不是用户暂停）
+      // 继续计时，让定格画面最终降级为可重试错误。
+      if (!playing && _userPaused) return;
       final idle = DateTime.now().difference(last).inSeconds;
       if (idle >= 12 && !state.stalled) {
         state = state.copyWith(stalled: true);
@@ -709,12 +749,16 @@ class PlayerController extends Notifier<PlayerViewState> {
 
   void toggle() {
     final player = ref.read(playerProvider);
-    player.state.playing ? player.pause() : player.play();
+    final wasPlaying = player.state.playing;
+    // 记录用户意图（pause 后 state.playing 可能异步才更新）。
+    _userPaused = wasPlaying;
+    wasPlaying ? player.pause() : player.play();
   }
 
   /// 退出播放页：暂停单例 Player（常驻不销毁，再进快启）。
   /// 测试环境 media_kit 未初始化等场景静默忽略。
   void pauseOnExit() {
+    _userPaused = true;
     try {
       unawaited(ref.read(playerProvider).pause());
     } on Object {

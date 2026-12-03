@@ -28,15 +28,27 @@ typedef SourcedItem = ({BangumiItem item, String sourcePackage});
 /// 单插件失败不影响其余源（该源缺席混排）；全部失败抛错由分区错误态呈现。
 final mergedLatestProvider = FutureProvider<List<SourcedItem>>((ref) async {
   final entries = ref.watch(pluginManagerProvider);
+  var succeeded = 0;
+  Object? firstError;
   final results = await Future.wait(
-    entries.map(
-      (e) => ref
-          .read(pluginManagerProvider.notifier)
-          .callLatest(e, 1)
-          .then((items) => (entry: e, items: items))
-          .catchError((Object _) => (entry: e, items: <BangumiItem>[])),
-    ),
+    entries.map((e) async {
+      try {
+        final items = await ref
+            .read(pluginManagerProvider.notifier)
+            .callLatest(e, 1);
+        succeeded++;
+        return (entry: e, items: items);
+      } on Object catch (err) {
+        // 单源失败不影响其它源，但要留痕；全部失败交给分区错误态。
+        firstError ??= err;
+        AppLogger.w('home', 'latest failed: ${e.info.package}', err);
+        return (entry: e, items: const <BangumiItem>[]);
+      }
+    }),
   );
+  if (entries.isNotEmpty && succeeded == 0) {
+    throw firstError ?? StateError('all sources failed');
+  }
   // 按源轮流交错（源 A1 B1 C1 A2 B2 C2…），避免头部被单一源占满。
   final maxLen = results.fold(
     0,

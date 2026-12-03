@@ -46,7 +46,14 @@ class _DownloadsPageState extends ConsumerState<DownloadsPage> {
               .read(downloadManagerProvider.notifier)
               .enqueueFromQuery(widget.enqueueQuery);
         } catch (e) {
-          messenger.showSnackBar(SnackBar(content: Text('$failedPrefix: $e')));
+          messenger.showSnackBar(
+            SnackBar(
+              content: Text(
+                '$failedPrefix: '
+                '${mounted ? friendlyError(context, e) : e}',
+              ),
+            ),
+          );
         }
         // 清掉入队参数，避免回退重放。
         if (mounted) context.replace(AppRoutes.downloads);

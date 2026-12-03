@@ -53,9 +53,17 @@ sealed class AppException implements Exception {
         raw.contains('playlist') ||
         raw.contains('m3u8') ||
         raw.contains('no stream') ||
-        raw.contains('recognize file format') ||
-        raw.contains('watch')) {
+        raw.contains('recognize file format')) {
       return SourceException(error.toString(), error);
+    }
+    // 文件/存储类：磁盘满、权限、只读、路径不可用。
+    if (raw.contains('file') ||
+        raw.contains('storage') ||
+        raw.contains('disk') ||
+        raw.contains('no space') ||
+        raw.contains('permission denied') ||
+        raw.contains('read-only')) {
+      return StorageException(error.toString(), error);
     }
     return UnknownException(error.toString(), error);
   }
@@ -74,6 +82,21 @@ final class SourceException extends AppException {
 /// 扩展类：未安装、装载失败、沙箱 trap。
 final class PluginException extends AppException {
   const PluginException(super.message, [super.cause]);
+}
+
+/// 扩展更新类：清单拉取/签名校验/下载/装载失败（扩展仓库页面）。
+final class PluginUpdateException extends AppException {
+  const PluginUpdateException(super.message, [super.cause]);
+}
+
+/// 插件运行超时（宿主泵超时，插件挂起）。
+final class PluginTimeoutException extends AppException {
+  const PluginTimeoutException(super.message, [super.cause]);
+}
+
+/// 插件运行失败（沙箱 trap/fuel 耗尽/ABI 不兼容/guest 逻辑错误）。
+final class PluginRuntimeException extends AppException {
+  const PluginRuntimeException(super.message, [super.cause]);
 }
 
 /// 播放类：mpv 起播/解码失败。

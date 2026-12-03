@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_i18n/flutter_i18n.dart';
 
+import '../exceptions/error_text.dart';
 import '../services/download_gateway.dart';
 import '../theme/tokens.dart';
 
@@ -195,7 +196,9 @@ class _EnqueueDownloadButtonState extends State<_EnqueueDownloadButton> {
     } catch (e) {
       if (!mounted) return;
       setState(() => _busy = false);
-      messenger.showSnackBar(SnackBar(content: Text('$failedPrefix: $e')));
+      messenger.showSnackBar(
+        SnackBar(content: Text('$failedPrefix: ${friendlyError(context, e)}')),
+      );
     }
   }
 

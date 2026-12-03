@@ -2,8 +2,10 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_i18n/flutter_i18n.dart';
+import 'package:open_filex/open_filex.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../exceptions/error_text.dart';
 import '../services/app_logger.dart';
 import '../settings/app_settings.dart';
 import '../theme/tokens.dart';
@@ -366,24 +368,34 @@ class _AppUpdateDialogState extends State<AppUpdateDialog> {
   }
 
   Future<void> _downloadAndInstall() async {
+    final messenger = ScaffoldMessenger.of(context);
     try {
       AppLogger.i('update', 'tap install ${widget.release.tagName}');
       final apk = await AppUpdater.downloadApk(
         widget.release,
-        onProgress: (p) => setState(() => _progress = p),
+        onProgress: (p) {
+          if (mounted) setState(() => _progress = p);
+        },
         preferMirror: _preferMirror,
       );
-      if (!mounted) return;
-      Navigator.of(context).pop();
+      // 下载完成后无论弹窗是否还开着都要继续安装：中途关闭弹窗不能
+      // 让「已经下完的 APK」永远不安装。
+      if (mounted) Navigator.of(context).pop();
       final result = await AppUpdater.installApk(apk);
       AppLogger.i('update', 'installer ${result.type.name}: ${result.message}');
+      if (result.type != ResultType.done) {
+        // 安装器没起来（权限/未知）：即使弹窗已关闭也要给反馈。
+        messenger.showSnackBar(
+          SnackBar(content: Text('安装失败：${result.message}')),
+        );
+      }
     } on Object catch (e) {
       AppLogger.e('update', 'download/install failed', e);
       if (mounted) {
         setState(() => _progress = null);
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text('$e')));
+        messenger.showSnackBar(
+          SnackBar(content: Text(friendlyError(context, e))),
+        );
       }
     }
   }

@@ -64,8 +64,10 @@ abstract final class AppLogger {
         // 截断：超上限只留后半（按行对齐）。
         final len = await _errorFile!.length();
         if (len > _maxFileBytes) {
+          // 按字符数截半：文件长度是字节数，中文日志下不能当 substring 下标
+          // （会 RangeError，被外层静默吞掉，error.log 永不截断）。
           final text = await _errorFile!.readAsString();
-          final tail = text.substring(len - _maxFileBytes ~/ 2);
+          final tail = text.substring(text.length ~/ 2);
           final firstNewline = tail.indexOf('\n');
           await _errorFile!.writeAsString(
             firstNewline > 0 ? tail.substring(firstNewline + 1) : tail,

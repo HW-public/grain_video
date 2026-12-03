@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:ui' show PlatformDispatcher;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
@@ -21,6 +22,16 @@ import 'features/home/providers/home_providers.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  // 全局兜底：框架异常与未捕获异步异常至少进入应用日志（「运行日志」可查）。
+  // 返回 false 保留默认上报行为（release 下落 logcat），不吞掉。
+  FlutterError.onError = (details) {
+    FlutterError.presentError(details);
+    AppLogger.e('flutter', details.exceptionAsString(), details.exception);
+  };
+  PlatformDispatcher.instance.onError = (error, stack) {
+    AppLogger.e('async', '$error', error);
+    return false;
+  };
   // Android 15+（含 Android 17）强制边到边：页面铺满全屏，
   // 状态栏/导航栏透明，由各页安全区避让。
   SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
