@@ -32,15 +32,20 @@ jobs:
       - name: Check layer imports
         run: dart run tool/check_imports.dart
 
-      # grain_wasm 已吸收进 grain_engine，直接 cargo 构建 Linux 运行时
-      # （测试需要本地原生库；Android 端由 jniLibs 提供）。
+      # grain_wasm 已吸收进 grain_engine，测试需要本地 Linux 原生库。
+      # 发行产物按「仅运行所需文件」白名单打包，不含 Rust 源码，因此
+      # 按 .engine-version（或 GRAIN_ENGINE_VERSION）克隆引擎仓库同版本
+      # tag 单独构建；Dart 依赖仍来自上面的 Release 产物。
       - name: Build grain_wasm runtime (linux)
         run: |
           set -e
           sudo apt-get update && sudo apt-get install -y libclang-dev
           curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y
           export PATH="$HOME/.cargo/bin:$PATH"
-          cd .deps/grain_engine/native/runtime
+          VER="${GRAIN_ENGINE_VERSION:-$(tr -d ' \r\n' < .engine-version)}"
+          git clone --depth 1 --branch "v$VER" \
+            https://github.com/HW-public/grain_engine.git .engine-src
+          cd .engine-src/native/runtime
           cargo build --release
           echo "GRAIN_WASM_DART_DYNAMIC_LIBRARY=$(pwd)/target/release/libgrain_wasm_dart.so" >> "$GITHUB_ENV"
 
