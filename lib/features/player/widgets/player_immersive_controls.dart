@@ -33,70 +33,76 @@ class ImmersiveControls extends ConsumerWidget {
           final position = player.state.position;
           final duration = controller.displayDuration(player.state.duration);
           return Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            _ImmersiveSeekBar(
-              position: controller.displayPosition(position),
-              duration: duration,
-              buffer: player.state.buffer,
-            ),
-            SizedBox(
-              height: 48,
-              child: Row(
-                children: [
-                  Expanded(
-                    child: _BarAction(
-                      icon: Icons.video_library_outlined,
-                      label: FlutterI18n.translate(context, 'player.episodes'),
-                      onTap: () => showPlayerEpSheet(context),
-                    ),
-                  ),
-                  Expanded(
-                    child: _BarAction(
-                      icon: Icons.speed,
-                      label:
-                          '${FlutterI18n.translate(context, 'player.speed')} '
-                          '${state.rate.toStringAsFixed(state.rate.truncateToDouble() == state.rate ? 1 : 2)}x',
-                      onTap: () => showPlayerSpeedSheet(context),
-                    ),
-                  ),
-                  Expanded(
-                    child: _BarAction(
-                      icon: Icons.aspect_ratio,
-                      label: FlutterI18n.translate(context, switch (state.fit) {
-                        BoxFit.cover => 'player.fitCover',
-                        BoxFit.fill => 'player.fitFill',
-                        _ => 'player.fitContain',
-                      }),
-                      onTap: () => ref
-                          .read(playerControllerProvider.notifier)
-                          .cycleFit(),
-                    ),
-                  ),
-                  Expanded(
-                    child: _BarAction(
-                      icon: Icons.lock_open,
-                      label: FlutterI18n.translate(context, 'player.lock'),
-                      onTap: () => ref
-                          .read(playerControllerProvider.notifier)
-                          .toggleLock(),
-                    ),
-                  ),
-                  if (onExitFullscreen != null)
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              _ImmersiveSeekBar(
+                position: controller.displayPosition(position),
+                duration: duration,
+                buffer: player.state.buffer,
+              ),
+              SizedBox(
+                height: 48,
+                child: Row(
+                  children: [
                     Expanded(
                       child: _BarAction(
-                        icon: Icons.fullscreen_exit,
+                        icon: Icons.video_library_outlined,
                         label: FlutterI18n.translate(
                           context,
-                          'player.exitFullscreen',
+                          'player.episodes',
                         ),
-                        onTap: onExitFullscreen!,
+                        onTap: () => showPlayerEpSheet(context),
                       ),
                     ),
-                ],
+                    Expanded(
+                      child: _BarAction(
+                        icon: Icons.speed,
+                        label:
+                            '${FlutterI18n.translate(context, 'player.speed')} '
+                            '${state.rate.toStringAsFixed(state.rate.truncateToDouble() == state.rate ? 1 : 2)}x',
+                        onTap: () => showPlayerSpeedSheet(context),
+                      ),
+                    ),
+                    Expanded(
+                      child: _BarAction(
+                        icon: Icons.aspect_ratio,
+                        label: FlutterI18n.translate(
+                          context,
+                          switch (state.fit) {
+                            BoxFit.cover => 'player.fitCover',
+                            BoxFit.fill => 'player.fitFill',
+                            _ => 'player.fitContain',
+                          },
+                        ),
+                        onTap: () => ref
+                            .read(playerControllerProvider.notifier)
+                            .cycleFit(),
+                      ),
+                    ),
+                    Expanded(
+                      child: _BarAction(
+                        icon: Icons.lock_open,
+                        label: FlutterI18n.translate(context, 'player.lock'),
+                        onTap: () => ref
+                            .read(playerControllerProvider.notifier)
+                            .toggleLock(),
+                      ),
+                    ),
+                    if (onExitFullscreen != null)
+                      Expanded(
+                        child: _BarAction(
+                          icon: Icons.fullscreen_exit,
+                          label: FlutterI18n.translate(
+                            context,
+                            'player.exitFullscreen',
+                          ),
+                          onTap: onExitFullscreen!,
+                        ),
+                      ),
+                  ],
+                ),
               ),
-            ),
-          ],
+            ],
           );
         },
       ),
@@ -214,10 +220,8 @@ class _ImmersiveSeekBarState extends ConsumerState<_ImmersiveSeekBar> {
                       preview(d.localPosition.dx);
                       _commit();
                     },
-                    onHorizontalDragStart: (d) =>
-                        preview(d.localPosition.dx),
-                    onHorizontalDragUpdate: (d) =>
-                        preview(d.localPosition.dx),
+                    onHorizontalDragStart: (d) => preview(d.localPosition.dx),
+                    onHorizontalDragUpdate: (d) => preview(d.localPosition.dx),
                     onHorizontalDragEnd: (_) => _commit(),
                     onHorizontalDragCancel: () =>
                         setState(() => _dragFraction = null),

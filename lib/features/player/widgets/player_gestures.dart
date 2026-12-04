@@ -135,8 +135,8 @@ class _PlayerGesturesState extends ConsumerState<PlayerGestures> {
     final duration = _controller.displayDuration(player.state.duration);
     if (duration <= Duration.zero) return;
     final position = _controller.displayPosition(player.state.position);
-    _seekStartFraction =
-        (position.inMilliseconds / duration.inMilliseconds).clamp(0.0, 1.0);
+    _seekStartFraction = (position.inMilliseconds / duration.inMilliseconds)
+        .clamp(0.0, 1.0);
     _seekStartX = d.localPosition.dx;
     _seekTarget = position;
     setState(() => _seeking = true);
@@ -303,9 +303,7 @@ class _PlayerGesturesState extends ConsumerState<PlayerGestures> {
                   ),
                   child: Text(
                     '${formatDuration(_seekTarget)} / '
-                    '${formatDuration(
-                      _controller.displayDuration(player.state.duration),
-                    )}',
+                    '${formatDuration(_controller.displayDuration(player.state.duration))}',
                     style: const TextStyle(
                       fontSize: 13,
                       fontWeight: FontWeight.w600,

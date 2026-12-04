@@ -124,7 +124,10 @@ FFmpeg 的 HLS demuxer 不处理 `#EXT-X-DISCONTINUITY`（Trac #5419），广告
 
 ### 4.2 过滤规则
 
-1. 预取主列表 → 第一个变体 → 媒体列表（带原有 Referer/UA）；
+1. 预取主列表 → 第一个变体 → 媒体列表（带原有 Referer/UA）。预取 https
+   列表时优先走本地 CDN 代理：部分源的系统 DNS 解析极不稳定（真机实测
+   ppqrrs.com 连拉 5 次仅 1 次成功，失败时 6s 解析不出 IP），代理自带
+   DNS 兜底与节点优选，失败再回退直连；起播关键路径最多等 6s；
 2. 统计所有分片 URL 的目录，**占比 ≥90% 的目录视为正片**；其余目录的分片
    （广告）连同 `#EXT-X-DISCONTINUITY`、`METHOD=NONE` 一起剔除；
 3. 相对 URL（分片、AES key、`EXT-X-MAP`）全部改写成绝对 URL；
@@ -195,6 +198,12 @@ debug 构建打开 `MPVLogLevel.debug`，并订阅 `player.stream.log` 过滤
 | `[player] seek Xs (from Ys, total Zs)` | seek 目标与实际起跳位置 |
 | `[player] reopen @ Xs` | 过滤列表下以目标位置重开流 |
 | `cache underrun / cache recovered` | 是否发生缓存欠载 |
+| `[hlsfilter] fetch ... failed (proxy)` | 代理预取播放列表失败（会回退直连） |
+
+起播看门狗 30s：慢 CDN 首片（TLS + 拉流）实测可超过 20s，20s 会在慢链路上
+误杀正常起播；30s 内无首帧才判失败。失败时先自动重开 2 次（每次重开重新
+挂 30s 看门狗），仍无首帧才显示「起播超时，请重试」。部分源 CDN 时通时断
+（真机实测同一地址 5 次里 1 次能通），自动重试比让用户手点更容易成功。
 
 release 构建不输出以上调试日志。
 

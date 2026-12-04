@@ -106,8 +106,10 @@ class CdnProxy {
             await _forwardLoopback(client, iterator, head, end, parts[1])) {
           return;
         }
-        client.write('HTTP/1.1 405 Method Not Allowed\r\n'
-            'Connection: close\r\n\r\n');
+        client.write(
+          'HTTP/1.1 405 Method Not Allowed\r\n'
+          'Connection: close\r\n\r\n',
+        );
         await client.flush();
         await iterator.cancel();
         client.destroy();
@@ -247,8 +249,7 @@ class CdnProxy {
       }
       final results = await Future.wait(
         candidates.map(
-          (ip) async =>
-              (ip: ip, speed: await _measure(ip, probeUrl, headers)),
+          (ip) async => (ip: ip, speed: await _measure(ip, probeUrl, headers)),
         ),
       );
       final valid = results.where((e) => e.speed > 0).toList()
@@ -270,8 +271,7 @@ class CdnProxy {
     Uri url,
     Map<String, String> headers,
   ) async {
-    final client = HttpClient()
-      ..connectionTimeout = const Duration(seconds: 4);
+    final client = HttpClient()..connectionTimeout = const Duration(seconds: 4);
     try {
       final request = await client
           .getUrl(url)
@@ -291,11 +291,7 @@ class CdnProxy {
     }
   }
 
-  Future<int> _measure(
-    String ip,
-    Uri url,
-    Map<String, String> headers,
-  ) async {
+  Future<int> _measure(String ip, Uri url, Map<String, String> headers) async {
     Socket? raw;
     try {
       raw = await Socket.connect(
@@ -378,10 +374,7 @@ class CdnProxy {
         ? candidates.first
         : await _fastest(candidates) ?? candidates.first;
     _cache[host] = _Choice(best, now);
-    AppLogger.i(
-      'cdnproxy',
-      '$host -> $best (${candidates.length} candidates)',
-    );
+    AppLogger.i('cdnproxy', '$host -> $best (${candidates.length} candidates)');
     return best;
   }
 
@@ -424,19 +417,21 @@ class CdnProxy {
 
   /// 并行 TCP 探测（握手 RTT），返回最快的 IP；全部失败返回 null。
   Future<String?> _fastest(Iterable<String> ips) async {
-    final results = await Future.wait(ips.map((ip) async {
-      final watch = Stopwatch()..start();
-      Socket? socket;
-      try {
-        socket = await Socket.connect(ip, 443, timeout: _probeTimeout);
-        watch.stop();
-        return (ip, watch.elapsedMicroseconds);
-      } on Object {
-        return (ip, -1);
-      } finally {
-        socket?.destroy();
-      }
-    }));
+    final results = await Future.wait(
+      ips.map((ip) async {
+        final watch = Stopwatch()..start();
+        Socket? socket;
+        try {
+          socket = await Socket.connect(ip, 443, timeout: _probeTimeout);
+          watch.stop();
+          return (ip, watch.elapsedMicroseconds);
+        } on Object {
+          return (ip, -1);
+        } finally {
+          socket?.destroy();
+        }
+      }),
+    );
     final valid = results.where((r) => r.$2 >= 0).toList()
       ..sort((a, b) => a.$2.compareTo(b.$2));
     return valid.isEmpty ? null : valid.first.$1;

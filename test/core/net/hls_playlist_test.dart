@@ -110,8 +110,7 @@ void main() {
         ..writeln('/20260101/MAIN/hls/m$i.ts')
         ..writeln('#EXTINF:2,');
     }
-    b
-      ..writeln('/20260101/PART2/hls/end.ts');
+    b..writeln('/20260101/PART2/hls/end.ts');
     expect(filterHlsPlaylist(b.toString(), base), isNull);
   });
 }

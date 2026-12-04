@@ -151,8 +151,10 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
     unawaited(_playingSub?.cancel());
     _fs.dispose();
     // 退出播放页：先暂停单例 Player（否则返回后视频还在出声），再落库。
+    // 这里不能动 provider state：dispose 处于树构建阶段，会触发
+    // 「Tried to modify a provider while the widget tree was building」。
+    // 锁屏态由下次 load() 的初始状态自动复位，无需 unlock。
     _controller?.pauseOnExit();
-    _controller?.unlock();
     unawaited(_controller?.saveProgress());
     unawaited(_restoreOrientations());
     // 退出播放页：音量与亮度恢复到进入时的初始值。
@@ -574,68 +576,85 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
                       curve: Curves.easeOutCubic,
                       builder: (context, animatedVideoHeight, _) =>
                           AnimatedBuilder(
-                      animation: _fs,
-                      builder: (context, _) {
-                        final t = Curves.easeInOutCubic.transform(_fs.value);
-                        // 初始：顶部 16:9 横条；终态：竖屏源铺满 / 横屏源旋转铺满。
-                        final portraitSource = state.isPortraitSource;
-                        final targetW = portraitSource ? screenW : screenH;
-                        final targetH = portraitSource ? screenH : screenW;
-                        double lerp(double a, double b) => a + (b - a) * t;
-                        final w = lerp(screenW, targetW);
-                        final h = lerp(animatedVideoHeight, targetH);
-                        final angle = portraitSource ? 0.0 : t * (math.pi / 2);
-                        // 中心从「顶部横条的中线」移到屏幕中心。
-                        final cx = screenW / 2;
-                        final cy = lerp(animatedVideoHeight / 2, screenH / 2);
-                        return Stack(
-                          children: [
-                            Positioned(
-                              top: animatedVideoHeight,
-                              left: 0,
-                              right: 0,
-                              bottom: 0,
-                              child: Offstage(
-                                offstage: _immersive,
-                                child: const _PortraitBody(),
-                              ),
-                            ),
-                            Positioned(
-                              left: cx - w / 2,
-                              top: cy - h / 2,
-                              width: w,
-                              height: h,
-                              child: Transform.rotate(
-                                angle: angle,
-                                child: Listener(
-                                  behavior: HitTestBehavior.translucent,
-                                  onPointerDown: (_) => _scheduleAutoHide(),
-                                  onPointerMove: (_) => _scheduleAutoHide(),
-                                  child: PlayerVideoArea(
-                                    title: state.args.title,
-                                    immersive: _immersive,
-                                    controlsVisible: _controlsVisible,
-                                    onToggleControls: _toggleControls,
-                                    // 竖屏顶栏返回（帧 21:18 左上 ‹）；
-                                    // 全屏顶栏返回退出全屏。
-                                    onBack: _immersive
-                                        ? () => unawaited(_exitImmersive())
-                                        : () =>
-                                              Navigator.of(context).maybePop(),
-                                    // 竖屏全屏键=进入全屏；全屏控制条=退出全屏。
-                                    onFullscreen: _immersive
-                                        ? () => unawaited(_exitImmersive())
-                                        : _enterImmersive,
+                            animation: _fs,
+                            builder: (context, _) {
+                              final t = Curves.easeInOutCubic.transform(
+                                _fs.value,
+                              );
+                              // 初始：顶部 16:9 横条；终态：竖屏源铺满 / 横屏源旋转铺满。
+                              final portraitSource = state.isPortraitSource;
+                              final targetW = portraitSource
+                                  ? screenW
+                                  : screenH;
+                              final targetH = portraitSource
+                                  ? screenH
+                                  : screenW;
+                              double lerp(double a, double b) =>
+                                  a + (b - a) * t;
+                              final w = lerp(screenW, targetW);
+                              final h = lerp(animatedVideoHeight, targetH);
+                              final angle = portraitSource
+                                  ? 0.0
+                                  : t * (math.pi / 2);
+                              // 中心从「顶部横条的中线」移到屏幕中心。
+                              final cx = screenW / 2;
+                              final cy = lerp(
+                                animatedVideoHeight / 2,
+                                screenH / 2,
+                              );
+                              return Stack(
+                                children: [
+                                  Positioned(
+                                    top: animatedVideoHeight,
+                                    left: 0,
+                                    right: 0,
+                                    bottom: 0,
+                                    child: Offstage(
+                                      offstage: _immersive,
+                                      child: const _PortraitBody(),
+                                    ),
                                   ),
-                                ),
-                              ),
-                            ),
-                            // 用户决定（2026-12-03）：播放页不显示海报，
-                            // 视频区首帧前保持深色 + 加载环。
-                          ],
-                        );
-                      },
-                    ),
+                                  Positioned(
+                                    left: cx - w / 2,
+                                    top: cy - h / 2,
+                                    width: w,
+                                    height: h,
+                                    child: Transform.rotate(
+                                      angle: angle,
+                                      child: Listener(
+                                        behavior: HitTestBehavior.translucent,
+                                        onPointerDown: (_) =>
+                                            _scheduleAutoHide(),
+                                        onPointerMove: (_) =>
+                                            _scheduleAutoHide(),
+                                        child: PlayerVideoArea(
+                                          title: state.args.title,
+                                          immersive: _immersive,
+                                          controlsVisible: _controlsVisible,
+                                          onToggleControls: _toggleControls,
+                                          // 竖屏顶栏返回（帧 21:18 左上 ‹）；
+                                          // 全屏顶栏返回退出全屏。
+                                          onBack: _immersive
+                                              ? () =>
+                                                    unawaited(_exitImmersive())
+                                              : () => Navigator.of(
+                                                  context,
+                                                ).maybePop(),
+                                          // 竖屏全屏键=进入全屏；全屏控制条=退出全屏。
+                                          onFullscreen: _immersive
+                                              ? () =>
+                                                    unawaited(_exitImmersive())
+                                              : _enterImmersive,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                  // 用户决定（2026-12-03）：播放页不显示海报，
+                                  // 视频区首帧前保持深色 + 加载环。
+                                ],
+                              );
+                            },
+                          ),
                     );
                   },
                 ),
@@ -667,6 +686,11 @@ class _PortraitBodyState extends ConsumerState<_PortraitBody> {
   /// 重建后的第一次对齐检查：PageStorage 恢复了滚动位置就跳过自动定位。
   var _didRestoreScrollCheck = false;
 
+  /// 首次进入播放页不自动滚到当前集（用户 2026-12-04：一进来就被滚走，
+  /// 顶部只剩收藏/追番）。之后切集（signature 变化）才跟随对齐。
+  var _didInitialAlign = false;
+  String? _showSig;
+
   @override
   void dispose() {
     _scroll.dispose();
@@ -682,6 +706,13 @@ class _PortraitBodyState extends ConsumerState<_PortraitBody> {
     final args = state.args;
     final signature = '${args.src}|${args.bangumi}|$index';
     if (_lastAligned == signature) return;
+    // 进入页面（含全屏往返重建）先让正文停在顶部，不抢滚动；
+    // 只记录签名，后续切集再对齐。
+    if (!_didInitialAlign) {
+      _didInitialAlign = true;
+      _lastAligned = signature;
+      return;
+    }
     // 当前不在用户正在查看的分组时，不把页面抢回当前集。
     if (index < _groupStart || index >= _groupStart + episodeGroupSize) return;
     _lastAligned = signature;
@@ -715,6 +746,64 @@ class _PortraitBodyState extends ConsumerState<_PortraitBody> {
         );
       });
     });
+  }
+
+  /// 吸顶的选集头：标题 + 集数 +（长剧集）范围 chips。
+  /// 高度必须与 delegate 的 extent 精确一致（80/44）。
+  Widget _episodeHeader(
+    BuildContext context,
+    PlayerViewState state,
+    ColorScheme cs,
+  ) {
+    final hasChips = state.episodes.length > episodeGroupSize;
+    return Container(
+      color: cs.surface,
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          SizedBox(
+            height: 24,
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Text(
+                  FlutterI18n.translate(context, 'detail.episodes'),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w700,
+                    color: cs.onSurface,
+                  ),
+                ),
+                Text(
+                  FlutterI18n.translate(
+                    context,
+                    'detail.episodeCount',
+                    translationParams: {'count': '${state.episodes.length}'},
+                  ),
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: cs.primary,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          if (hasChips) ...[
+            const SizedBox(height: AppTokens.space2),
+            SizedBox(
+              height: 28,
+              child: _rangeChips(context, state.episodes.length, cs),
+            ),
+          ],
+          const SizedBox(height: AppTokens.space3),
+        ],
+      ),
+    );
   }
 
   /// 长剧集范围 chips；点组只换显示范围并回到组首，不切播放、不重拉详情。
@@ -773,7 +862,15 @@ class _PortraitBodyState extends ConsumerState<_PortraitBody> {
         .read(playerControllerProvider.notifier)
         .currentEpisodeTitle;
     final currentIndex = state.currentEpIndex;
-    final currentSignature = '${args.src}|${args.bangumi}|$currentIndex';
+    // 同一页面实例里换了片（极少见，如卡片直开）：重新视作首次进入。
+    final showSig = '${args.src}|${args.bangumi}';
+    if (_showSig != showSig) {
+      _showSig = showSig;
+      _didInitialAlign = false;
+      _lastAligned = null;
+      _didRestoreScrollCheck = false;
+    }
+    final currentSignature = '$showSig|$currentIndex';
     // 当前集变化（含首次详情到达/自动下一集）时跟随到其所在分组；
     // 用户手动切组而当前集未变时不覆盖选择。
     if (currentIndex >= 0 && _lastAligned != currentSignature) {
@@ -897,40 +994,6 @@ class _PortraitBodyState extends ConsumerState<_PortraitBody> {
                   const SizedBox(height: AppTokens.space2),
                   DescriptionBlock(text: state.description),
                   const SizedBox(height: AppTokens.space4),
-                  if (state.episodes.isNotEmpty) ...[
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Text(
-                          FlutterI18n.translate(context, 'detail.episodes'),
-                          style: TextStyle(
-                            fontSize: 16,
-                            fontWeight: FontWeight.w700,
-                            color: cs.onSurface,
-                          ),
-                        ),
-                        Text(
-                          FlutterI18n.translate(
-                            context,
-                            'detail.episodeCount',
-                            translationParams: {
-                              'count': '${state.episodes.length}',
-                            },
-                          ),
-                          style: TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w600,
-                            color: cs.primary,
-                          ),
-                        ),
-                      ],
-                    ),
-                    if (state.episodes.length > episodeGroupSize) ...[
-                      const SizedBox(height: AppTokens.space2),
-                      _rangeChips(context, state.episodes.length, cs),
-                    ],
-                    const SizedBox(height: AppTokens.space3),
-                  ],
                 ],
               ),
             ),
@@ -958,6 +1021,16 @@ class _PortraitBodyState extends ConsumerState<_PortraitBody> {
                     ),
                   ),
                 ),
+              ),
+            ),
+          // 选集标题 + 范围 chips：吸顶。高度固定，内容用 ClipRect 兜底，
+          // 避免 SliverPersistentHeader 的 layoutExtent 断言。
+          if (state.episodes.isNotEmpty)
+            SliverPersistentHeader(
+              pinned: true,
+              delegate: _StickyEpisodeHeaderDelegate(
+                extent: state.episodes.length > episodeGroupSize ? 80 : 44,
+                child: _episodeHeader(context, state, cs),
               ),
             ),
           // 选集：懒加载 sliver（252 集只建视口内的行，杜绝主线程卡死）。
@@ -1138,4 +1211,34 @@ class _PlayerErrorView extends ConsumerWidget {
       ),
     );
   }
+}
+
+/// 吸顶选集头 delegate：min/max 固定且 build 返回等高 SizedBox，
+/// 避免 pinned header 的 layoutExtent 断言（曾用可变高度白屏）。
+class _StickyEpisodeHeaderDelegate extends SliverPersistentHeaderDelegate {
+  _StickyEpisodeHeaderDelegate({required this.extent, required this.child});
+
+  final double extent;
+  final Widget child;
+
+  @override
+  double get minExtent => extent;
+
+  @override
+  double get maxExtent => extent;
+
+  @override
+  Widget build(
+    BuildContext context,
+    double shrinkOffset,
+    bool overlapsContent,
+  ) {
+    return ClipRect(
+      child: SizedBox(height: extent, child: child),
+    );
+  }
+
+  @override
+  bool shouldRebuild(covariant _StickyEpisodeHeaderDelegate oldDelegate) =>
+      oldDelegate.extent != extent || oldDelegate.child != child;
 }

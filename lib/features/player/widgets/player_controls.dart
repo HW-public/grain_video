@@ -138,11 +138,10 @@ class _PlayerSeekBarState extends State<PlayerSeekBar> {
                   // 拖动中的目标时间气泡（主流做法）。
                   if (_dragFraction != null)
                     Positioned(
-                      left:
-                          (fraction * constraints.maxWidth - 30).clamp(
-                            0.0,
-                            constraints.maxWidth - 60,
-                          ),
+                      left: (fraction * constraints.maxWidth - 30).clamp(
+                        0.0,
+                        constraints.maxWidth - 60,
+                      ),
                       top: -30,
                       child: IgnorePointer(
                         child: Container(

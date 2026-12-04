@@ -305,8 +305,11 @@ Future<void> _tuneBuffering(Player player) async {
   if (failed == 0) {
     AppLogger.i('player', 'mpv buffering tuned (${props.length} props)');
   } else {
-    AppLogger.w('player', 'mpv buffering tuned with $failed/${props.length} '
-        'failures');
+    AppLogger.w(
+      'player',
+      'mpv buffering tuned with $failed/${props.length} '
+          'failures',
+    );
   }
   // 回读关键项：mpv 对无效属性不抛错，只有读回值能证明设置真的生效。
   try {
@@ -414,6 +417,10 @@ class PlayerController extends Notifier<PlayerViewState> {
   /// mpv 可能既不报错也不产生 position tick，不能永远转圈。
   Timer? _startupWatch;
 
+  /// 本次加载内的起播超时自动重试次数（最多 2 次）。部分源 CDN 时通
+  /// 时断：真机实测同一地址 5 次里 1 次能通，自动重开比让用户手点强。
+  int _startupRetries = 0;
+
   /// 用户主动暂停标记：看门狗据此区分「用户暂停」与「流自己停了」。
   bool _userPaused = false;
 
@@ -450,6 +457,7 @@ class PlayerController extends Notifier<PlayerViewState> {
     ref.read(preloadedStreamsProvider.notifier).clear();
     // 请求代际：快速连点/重试时，只有最新请求允许落地（打开新流/写状态）。
     final epoch = ++_requestEpoch;
+    _startupRetries = 0;
     if (!args.isEntryValid) {
       state = PlayerViewState(
         args: args,
@@ -658,6 +666,7 @@ class PlayerController extends Notifier<PlayerViewState> {
       return;
     }
     final epoch = ++_requestEpoch;
+    _startupRetries = 0;
     // 换集窗口内清空媒体引用：双击/拖动 seek 不能落到上一集。
     _activeStream = null;
     _activeMediaUrl = null;
@@ -780,8 +789,7 @@ class PlayerController extends Notifier<PlayerViewState> {
     var mediaUrl = stream.url;
     var localPlaylist = false;
     _durationHint = null;
-    if ((ref.read(proxyProvider).url ?? '').isEmpty &&
-        _isM3u8(stream.url)) {
+    if ((ref.read(proxyProvider).url ?? '').isEmpty && _isM3u8(stream.url)) {
       // 列表预取在起播关键路径上：最多等 6s，慢源先直接播（后台仍会
       // 完成过滤并缓存，下次打开生效）。
       final prepared = await HlsPlaylistServer.instance
@@ -803,10 +811,7 @@ class PlayerController extends Notifier<PlayerViewState> {
       _resumePosition = Duration.zero;
       _seekApplied = true;
     }
-    await preferFuture.timeout(
-      const Duration(seconds: 3),
-      onTimeout: () {},
-    );
+    await preferFuture.timeout(const Duration(seconds: 3), onTimeout: () {});
     if (epoch != _requestEpoch) return;
     await _applyProxy(
       player,
@@ -824,13 +829,21 @@ class PlayerController extends Notifier<PlayerViewState> {
     _startStartupWatch(epoch);
   }
 
-  /// 起播超时兜底：open 成功但 20s 内没有首帧（黑洞连接/直播无数据，
+  /// 起播超时兜底：open 成功但 30s 内没有首帧（黑洞连接/直播无数据，
   /// mpv 不报错也不产生 position tick）→ 可重试错误，避免永远转圈。
+  /// 慢 CDN 首片 TLS+拉流实测可到 20s+，20s 会误杀（真机 vdm8 源）。
   void _startStartupWatch(int epoch) {
     _startupWatch?.cancel();
-    _startupWatch = Timer(const Duration(seconds: 20), () {
+    _startupWatch = Timer(const Duration(seconds: 30), () {
       if (epoch != _requestEpoch) return;
       if (!_mediaReady || state.started || state.hasError || state.loading) {
+        return;
+      }
+      // 慢/抖源自动重开：每次重开由 _reopenAt 重新挂看门狗。
+      if (_startupRetries < 2) {
+        _startupRetries++;
+        AppLogger.i('player', 'startup timeout, auto retry $_startupRetries/2');
+        unawaited(retryPlayback());
         return;
       }
       state = state.copyWith(error: const SourceException('起播超时，请重试'));
@@ -917,9 +930,7 @@ class PlayerController extends Notifier<PlayerViewState> {
       }
       // 旧版 ffmpeg 的 HLS seek 偶发把时间轴推过片尾；主流播放器都
       // 不会让当前时间超过总时长，这里直接夹住，进度落库也一并受控。
-      _position = total > Duration.zero && position > total
-          ? total
-          : position;
+      _position = total > Duration.zero && position > total ? total : position;
       _lastProgressAt = DateTime.now();
       if (state.stalled) state = state.copyWith(stalled: false);
       if (!state.started &&
@@ -1183,7 +1194,8 @@ class PlayerController extends Notifier<PlayerViewState> {
   /// 把 seek 目标限制在 [0, 总时长-10s]，避免拖到片尾触发 HLS demuxer
   /// 的 EOF/回绕边界。
   Duration _clampPosition(Duration target) {
-    final total = _durationHint ?? (_duration > Duration.zero ? _duration : null);
+    final total =
+        _durationHint ?? (_duration > Duration.zero ? _duration : null);
     final lower = target < Duration.zero ? Duration.zero : target;
     if (total != null && total > const Duration(seconds: 20)) {
       final max = total - const Duration(seconds: 10);
@@ -1272,9 +1284,7 @@ class PlayerController extends Notifier<PlayerViewState> {
       AppLogger.w('player', 'reopen seek failed', e);
       _mediaReady = true;
       seekFrame.value = null;
-      state = state.copyWith(
-        error: const SourceException('拖动进度失败，请重试'),
-      );
+      state = state.copyWith(error: const SourceException('拖动进度失败，请重试'));
     }
   }
 

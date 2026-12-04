@@ -6,10 +6,10 @@ import 'package:grain_video/core/net/cdn_proxy.dart';
 void main() {
   group('parseAuthority', () {
     test('host:port', () {
-      expect(
-        parseAuthority('vod1.example.com:443'),
-        (host: 'vod1.example.com', port: 443),
-      );
+      expect(parseAuthority('vod1.example.com:443'), (
+        host: 'vod1.example.com',
+        port: 443,
+      ));
     });
 
     test('ipv6 bracket', () {

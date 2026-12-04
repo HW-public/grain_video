@@ -69,16 +69,13 @@ class PlayerVideoArea extends ConsumerWidget {
         // 不再用 AspectRatio 钉死渲染盒：fit 三态（适应/铺满/拉伸）
         // 需要余量才能生效（cover 才有东西可裁、fill 才有东西可拉伸）。
         SizedBox.expand(
-          child: Video(
-            controller: controller,
-            fit: state.fit,
-            controls: null,
-          ),
+          child: Video(controller: controller, fit: state.fit, controls: null),
         ),
         // seek 重开流时先盖住最后一帧，避免黑屏闪一下。
         ValueListenableBuilder<Uint8List?>(
-          valueListenable:
-              ref.read(playerControllerProvider.notifier).seekFrame,
+          valueListenable: ref
+              .read(playerControllerProvider.notifier)
+              .seekFrame,
           builder: (context, frame, _) {
             return AnimatedSwitcher(
               duration: const Duration(milliseconds: 180),
@@ -162,41 +159,41 @@ class PlayerVideoArea extends ConsumerWidget {
                   children: [
                     // 返回：竖屏（帧 21:18 左上 ‹）与横屏都显示。
                     if (onBack != null)
-                    IconButton(
-                      tooltip: 'back',
-                      color: Colors.white,
-                      iconSize: 20,
-                      icon: const Icon(Icons.arrow_back),
-                      onPressed: onBack,
-                    ),
-                  Expanded(
-                    child: Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          title,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            fontSize: 16,
-                            fontWeight: FontWeight.w600,
-                            color: Colors.white,
-                          ),
-                        ),
-                        if (immersive && state.args.src.isNotEmpty)
+                      IconButton(
+                        tooltip: 'back',
+                        color: Colors.white,
+                        iconSize: 20,
+                        icon: const Icon(Icons.arrow_back),
+                        onPressed: onBack,
+                      ),
+                    Expanded(
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
                           Text(
-                            state.args.src,
+                            title,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontSize: 11,
-                              color: Colors.white.withValues(alpha: 0.7),
+                            style: const TextStyle(
+                              fontSize: 16,
+                              fontWeight: FontWeight.w600,
+                              color: Colors.white,
                             ),
                           ),
-                      ],
+                          if (immersive && state.args.src.isNotEmpty)
+                            Text(
+                              state.args.src,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 11,
+                                color: Colors.white.withValues(alpha: 0.7),
+                              ),
+                            ),
+                        ],
+                      ),
                     ),
-                  ),
                     // ⋯ 播放设置（帧 21:18/21:21 右上角，竖横屏都有）。
                     IconButton(
                       tooltip: 'settings',
@@ -279,9 +276,7 @@ class PlayerVideoArea extends ConsumerWidget {
                   state.currentEpIndex >= 0 &&
                       state.currentEpIndex + 1 < state.episodes.length
                   ? () => unawaited(
-                      ref
-                          .read(playerControllerProvider.notifier)
-                          .nextEpisode(),
+                      ref.read(playerControllerProvider.notifier).nextEpisode(),
                     )
                   : null,
             ),
@@ -470,9 +465,9 @@ class _CenterPlayButtonState extends State<_CenterPlayButton> {
             now.difference(last) < const Duration(milliseconds: 400)) {
           return; // 双击的第二下忽略
         }
-        ProviderScope.containerOf(context)
-            .read(playerControllerProvider.notifier)
-            .toggle();
+        ProviderScope.containerOf(
+          context,
+        ).read(playerControllerProvider.notifier).toggle();
       },
       child: Container(
         width: 48,
@@ -484,11 +479,7 @@ class _CenterPlayButtonState extends State<_CenterPlayButton> {
             BoxShadow(blurRadius: 12, color: Color(0x33000000)),
           ],
         ),
-        child: const Icon(
-          Icons.play_arrow,
-          size: 24,
-          color: AppTokens.darkBg,
-        ),
+        child: const Icon(Icons.play_arrow, size: 24, color: AppTokens.darkBg),
       ),
     );
   }

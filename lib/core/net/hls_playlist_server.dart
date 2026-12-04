@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import '../services/app_logger.dart';
+import 'cdn_proxy.dart';
 
 /// 预取 HLS 播放列表、过滤广告断点段，再由本地 HTTP 提供给 mpv。
 ///
@@ -30,10 +31,7 @@ class HlsPlaylistServer {
 
   /// 预取并过滤播放列表；成功返回本地 URL 与真实总时长，失败返回 null
   /// （调用方回退到原始地址）。
-  Future<PreparedHls?> prepare(
-    String url,
-    Map<String, String> headers,
-  ) async {
+  Future<PreparedHls?> prepare(String url, Map<String, String> headers) async {
     final cached = _cache[url];
     if (cached != null) {
       // 命中过（含「无广告、无需处理」的负缓存）：正缓存 5 分钟，
@@ -84,18 +82,50 @@ class HlsPlaylistServer {
   }
 
   Future<String?> _fetch(Uri uri, Map<String, String> headers) async {
-    final client = HttpClient()
-      ..connectionTimeout = const Duration(seconds: 8);
+    // 部分源的系统 DNS 解析极不稳定（真机实测 ppqrrs.com 5 次里只成功
+    // 1 次，失败时 6s 都解析不出 IP）：https 优先走本地 CDN 代理
+    // （自带 114/百度 DNS 兜底 + 节点优选），失败再回退直连。
+    // 代理只支持 CONNECT（https），http 直接连。
+    final proxyUrl = uri.scheme == 'https'
+        ? await CdnProxy.instance.ensureStarted()
+        : null;
+    if (proxyUrl != null) {
+      final viaProxy = await _fetchOnce(uri, headers, proxyUrl);
+      if (viaProxy != null) return viaProxy;
+    }
+    return _fetchOnce(uri, headers, null);
+  }
+
+  Future<String?> _fetchOnce(
+    Uri uri,
+    Map<String, String> headers,
+    String? proxyUrl,
+  ) async {
+    final client = HttpClient()..connectionTimeout = const Duration(seconds: 8);
+    if (proxyUrl != null) {
+      final proxy = Uri.parse(proxyUrl);
+      client.findProxy = (_) => 'PROXY ${proxy.host}:${proxy.port}';
+    }
     try {
       final request = await client.getUrl(uri).timeout(_fetchTimeout);
       headers.forEach(request.headers.set);
       final response = await request.close().timeout(_fetchTimeout);
       if (response.statusCode != 200) {
-        AppLogger.w('hlsfilter', 'fetch ${uri.host} -> ${response.statusCode}');
+        AppLogger.w(
+          'hlsfilter',
+          'fetch ${uri.host} -> ${response.statusCode}'
+              '${proxyUrl == null ? '' : ' (proxy)'}',
+        );
         return null;
       }
       final text = await utf8.decodeStream(response).timeout(_fetchTimeout);
       return text.trim().isEmpty ? null : text;
+    } on Object catch (e) {
+      AppLogger.d(
+        'hlsfilter',
+        'fetch ${uri.host} failed${proxyUrl == null ? '' : ' (proxy)'}: $e',
+      );
+      return null;
     } finally {
       client.close(force: true);
     }
@@ -160,14 +190,14 @@ class HlsPlaylistServer {
 
   void _handle(HttpRequest request) {
     final path = request.uri.path;
-    final id = path.split('/').firstWhere(
-      (e) => e.isNotEmpty && e != 'playlist.m3u8',
-      orElse: () => '',
-    );
+    final id = path
+        .split('/')
+        .firstWhere(
+          (e) => e.isNotEmpty && e != 'playlist.m3u8',
+          orElse: () => '',
+        );
     // 兼容 /<id>.m3u8 与 /<id> 两种形式。
-    final key = id.endsWith('.m3u8')
-        ? id.substring(0, id.length - 5)
-        : id;
+    final key = id.endsWith('.m3u8') ? id.substring(0, id.length - 5) : id;
     final entry = _entries[key];
     if (entry == null) {
       request.response.statusCode = HttpStatus.notFound;
@@ -308,9 +338,7 @@ String? filterHlsPlaylist(String text, Uri base) {
       currentBlock++;
       continue;
     }
-    out.add(line.startsWith('#EXT-X-MAP')
-        ? _resolveMap(line, base)
-        : line);
+    out.add(line.startsWith('#EXT-X-MAP') ? _resolveMap(line, base) : line);
   }
 
   for (; index < lines.length; index++) {
@@ -336,9 +364,7 @@ String? filterHlsPlaylist(String text, Uri base) {
         emittedKey = activeKey;
       }
       for (final tag in pending) {
-        out.add(tag.startsWith('#EXT-X-MAP')
-            ? _resolveMap(tag, base)
-            : tag);
+        out.add(tag.startsWith('#EXT-X-MAP') ? _resolveMap(tag, base) : tag);
       }
       out.add(uri.toString());
       kept++;

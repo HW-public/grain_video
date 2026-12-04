@@ -121,9 +121,7 @@ class _EpisodeListState extends ConsumerState<_EpisodeList> {
   Widget build(BuildContext context) {
     final episodes = widget.episodes;
     // 跟随控制器：弹层打开期间自动播下一集时高亮不会停在旧行。
-    final currentIndex = ref
-        .watch(playerControllerProvider)
-        .currentEpIndex;
+    final currentIndex = ref.watch(playerControllerProvider).currentEpIndex;
     return ListView.builder(
       controller: _scroll,
       shrinkWrap: true,
@@ -151,10 +149,7 @@ class _EpisodeListState extends ConsumerState<_EpisodeList> {
             mainAxisSize: MainAxisSize.min,
             children: [
               if (current)
-                Icon(
-                  Icons.check,
-                  color: AppTokens.defaultPalette.primary,
-                ),
+                Icon(Icons.check, color: AppTokens.defaultPalette.primary),
               // 下载入口：就地入队 + 图标变勾动画（不跳页）。
               // 当前集也显示（单集番剧否则永远看不到下载入口）。
               _EnqueueDownloadIcon(
