@@ -21,17 +21,22 @@ class ImmersiveControls extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final player = ref.watch(playerProvider);
     final state = ref.watch(playerControllerProvider);
+    final controller = ref.read(playerControllerProvider.notifier);
 
+    // 暂停时 position 不再 tick；缓冲层要继续更新（预取仍在进行），
+    // 所以同时监听 buffer 流，否则拖进度条后缓冲条看起来「不变」。
     return StreamBuilder(
       stream: player.stream.position,
-      builder: (context, _) {
-        final position = player.state.position;
-        final duration = player.state.duration;
-        return Column(
+      builder: (context, _) => StreamBuilder(
+        stream: player.stream.buffer,
+        builder: (context, __) {
+          final position = player.state.position;
+          final duration = controller.displayDuration(player.state.duration);
+          return Column(
           mainAxisSize: MainAxisSize.min,
           children: [
             _ImmersiveSeekBar(
-              position: position,
+              position: controller.displayPosition(position),
               duration: duration,
               buffer: player.state.buffer,
             ),
@@ -92,8 +97,9 @@ class ImmersiveControls extends ConsumerWidget {
               ),
             ),
           ],
-        );
-      },
+          );
+        },
+      ),
     );
   }
 }
@@ -138,7 +144,7 @@ class _BarAction extends StatelessWidget {
   }
 }
 
-/// 横屏进度条：轨道/已播/手柄 + 两侧时间（seek 即跳）。
+/// 横屏进度条：轨道/缓冲层/已播 + 两侧时间（seek 即跳，无手柄）。
 class _ImmersiveSeekBar extends ConsumerStatefulWidget {
   const _ImmersiveSeekBar({
     required this.position,
@@ -157,11 +163,17 @@ class _ImmersiveSeekBar extends ConsumerStatefulWidget {
 class _ImmersiveSeekBarState extends ConsumerState<_ImmersiveSeekBar> {
   double? _dragFraction;
 
-  void _seek(double fraction) {
+  void _preview(double fraction) {
+    setState(() => _dragFraction = fraction.clamp(0.0, 1.0));
+  }
+
+  void _commit() {
+    final fraction = _dragFraction;
+    setState(() => _dragFraction = null);
+    if (fraction == null) return;
     final target = Duration(
       milliseconds: (fraction * widget.duration.inMilliseconds).round(),
     );
-    setState(() => _dragFraction = fraction);
     unawaited(ref.read(playerControllerProvider.notifier).seekTo(target));
   }
 
@@ -172,6 +184,7 @@ class _ImmersiveSeekBarState extends ConsumerState<_ImmersiveSeekBar> {
         ? widget.position.inMilliseconds / duration.inMilliseconds
         : 0.0;
     final fraction = (_dragFraction ?? base).clamp(0.0, 1.0);
+    // buffer 是缓存终点时间戳（绝对值），不是剩余时长。
     final bufferedBase = duration.inMilliseconds > 0
         ? widget.buffer.inMilliseconds / duration.inMilliseconds
         : 0.0;
@@ -180,88 +193,82 @@ class _ImmersiveSeekBarState extends ConsumerState<_ImmersiveSeekBar> {
         ? Duration(milliseconds: (fraction * duration.inMilliseconds).round())
         : widget.position;
 
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        void update(double dx) =>
-            _seek((dx / constraints.maxWidth).clamp(0.0, 1.0));
-        return GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTapDown: (d) => update(d.localPosition.dx),
-          onHorizontalDragUpdate: (d) => update(d.localPosition.dx),
-          onHorizontalDragEnd: (_) => setState(() => _dragFraction = null),
-          onHorizontalDragCancel: () => setState(() => _dragFraction = null),
-          child: SizedBox(
-            height: 32,
-            child: Row(
-              children: [
-                Text(
-                  formatDuration(shown),
-                  style: const TextStyle(fontSize: 11, color: Colors.white),
-                ),
-                Expanded(
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 10),
-                    child: LayoutBuilder(
-                      builder: (context, trackConstraints) {
-                        return Stack(
-                          alignment: Alignment.center,
-                          children: [
-                            Container(
+    return SizedBox(
+      height: 32,
+      child: Row(
+        children: [
+          Text(
+            formatDuration(shown),
+            style: const TextStyle(fontSize: 11, color: Colors.white),
+          ),
+          Expanded(
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 10),
+              child: LayoutBuilder(
+                builder: (context, trackConstraints) {
+                  void preview(double dx) =>
+                      _preview(dx / trackConstraints.maxWidth);
+                  return GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTapUp: (d) {
+                      preview(d.localPosition.dx);
+                      _commit();
+                    },
+                    onHorizontalDragStart: (d) =>
+                        preview(d.localPosition.dx),
+                    onHorizontalDragUpdate: (d) =>
+                        preview(d.localPosition.dx),
+                    onHorizontalDragEnd: (_) => _commit(),
+                    onHorizontalDragCancel: () =>
+                        setState(() => _dragFraction = null),
+                    child: SizedBox(
+                      height: 32,
+                      child: Stack(
+                        alignment: Alignment.center,
+                        children: [
+                          Container(
+                            height: 4,
+                            decoration: BoxDecoration(
+                              color: Colors.white.withValues(alpha: 0.2),
+                              borderRadius: BorderRadius.circular(4),
+                            ),
+                          ),
+                          FractionallySizedBox(
+                            widthFactor: bufferFraction.clamp(0.0, 1.0),
+                            alignment: Alignment.centerLeft,
+                            child: Container(
                               height: 4,
                               decoration: BoxDecoration(
-                                color: Colors.white.withValues(alpha: 0.2),
+                                color: Colors.white.withValues(alpha: 0.45),
                                 borderRadius: BorderRadius.circular(4),
                               ),
                             ),
-                            FractionallySizedBox(
-                              widthFactor: bufferFraction.clamp(0.0, 1.0),
-                              alignment: Alignment.centerLeft,
-                              child: Container(
-                                height: 4,
-                                decoration: BoxDecoration(
-                                  color: Colors.white.withValues(alpha: 0.38),
-                                  borderRadius: BorderRadius.circular(4),
-                                ),
+                          ),
+                          FractionallySizedBox(
+                            widthFactor: fraction,
+                            alignment: Alignment.centerLeft,
+                            child: Container(
+                              height: 4,
+                              decoration: BoxDecoration(
+                                color: AppTokens.defaultPalette.primarySoft,
+                                borderRadius: BorderRadius.circular(4),
                               ),
                             ),
-                            FractionallySizedBox(
-                              widthFactor: fraction,
-                              alignment: Alignment.centerLeft,
-                              child: Container(
-                                height: 4,
-                                decoration: BoxDecoration(
-                                  color: AppTokens.defaultPalette.primarySoft,
-                                  borderRadius: BorderRadius.circular(4),
-                                ),
-                              ),
-                            ),
-                            Positioned(
-                              left: (fraction * trackConstraints.maxWidth - 7)
-                                  .clamp(0.0, trackConstraints.maxWidth - 14),
-                              child: Container(
-                                width: 14,
-                                height: 14,
-                                decoration: const BoxDecoration(
-                                  color: Colors.white,
-                                  shape: BoxShape.circle,
-                                ),
-                              ),
-                            ),
-                          ],
-                        );
-                      },
+                          ),
+                        ],
+                      ),
                     ),
-                  ),
-                ),
-                Text(
-                  formatDuration(duration),
-                  style: const TextStyle(fontSize: 11, color: Colors.white),
-                ),
-              ],
+                  );
+                },
+              ),
             ),
           ),
-        );
-      },
+          Text(
+            formatDuration(duration),
+            style: const TextStyle(fontSize: 11, color: Colors.white),
+          ),
+        ],
+      ),
     );
   }
 }

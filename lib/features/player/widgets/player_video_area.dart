@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_i18n/flutter_i18n.dart';
@@ -78,6 +79,32 @@ class PlayerVideoArea extends ConsumerWidget {
               controls: null,
             ),
           ),
+        ),
+        // seek 重开流时先盖住最后一帧，避免黑屏闪一下。
+        ValueListenableBuilder<Uint8List?>(
+          valueListenable:
+              ref.read(playerControllerProvider.notifier).seekFrame,
+          builder: (context, frame, _) {
+            return AnimatedSwitcher(
+              duration: const Duration(milliseconds: 180),
+              child: frame == null
+                  ? const SizedBox.shrink()
+                  : Center(
+                      key: ValueKey(frame.hashCode),
+                      child: AspectRatio(
+                        aspectRatio:
+                            (state.videoWidth > 0 && state.videoHeight > 0)
+                            ? state.videoWidth / state.videoHeight
+                            : AppTokens.coverRatioVideo,
+                        child: Image.memory(
+                          frame,
+                          fit: state.fit,
+                          gaplessPlayback: true,
+                        ),
+                      ),
+                    ),
+            );
+          },
         ),
         // 起播前：加载环（design spec 07 VideoArea 首帧前）。
         if (!state.started)
@@ -332,27 +359,32 @@ class _PortraitControls extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final player = ref.watch(playerProvider);
     final controller = ref.read(playerControllerProvider.notifier);
+    // 暂停时 position 不再 tick；缓冲层要继续更新（预取仍在进行），
+    // 同时监听 buffer 流，避免拖进度条后缓冲条看起来「不变」。
     return StreamBuilder(
       stream: player.stream.position,
-      builder: (context, _) {
-        return Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            PlayerSeekBar(
-              dark: true,
-              position: player.state.position,
-              duration: player.state.duration,
-              buffer: player.state.buffer,
-              onSeek: (d) => unawaited(controller.seekTo(d)),
-            ),
-            PlayerCtrlRow(
-              dark: true,
-              playing: player.state.playing,
-              onFullscreen: onFullscreen,
-            ),
-          ],
-        );
-      },
+      builder: (context, _) => StreamBuilder(
+        stream: player.stream.buffer,
+        builder: (context, __) {
+          return Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              PlayerSeekBar(
+                dark: true,
+                position: controller.displayPosition(player.state.position),
+                duration: controller.displayDuration(player.state.duration),
+                buffer: player.state.buffer,
+                onSeek: (d) => unawaited(controller.seekTo(d)),
+              ),
+              PlayerCtrlRow(
+                dark: true,
+                playing: player.state.playing,
+                onFullscreen: onFullscreen,
+              ),
+            ],
+          );
+        },
+      ),
     );
   }
 }

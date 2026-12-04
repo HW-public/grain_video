@@ -126,22 +126,20 @@ class _PlayerGesturesState extends ConsumerState<PlayerGestures> {
 
   void _onHorizontalDragStart(DragStartDetails d) {
     final player = ref.read(playerProvider);
-    final duration = player.state.duration;
+    final duration = _controller.displayDuration(player.state.duration);
     if (duration <= Duration.zero) return;
+    final position = _controller.displayPosition(player.state.position);
     _seekStartFraction =
-        (player.state.position.inMilliseconds / duration.inMilliseconds).clamp(
-          0.0,
-          1.0,
-        );
+        (position.inMilliseconds / duration.inMilliseconds).clamp(0.0, 1.0);
     _seekStartX = d.localPosition.dx;
-    _seekTarget = player.state.position;
+    _seekTarget = position;
     setState(() => _seeking = true);
   }
 
   void _onHorizontalDragUpdate(DragUpdateDetails d) {
     if (!_seeking) return;
     final player = ref.read(playerProvider);
-    final duration = player.state.duration;
+    final duration = _controller.displayDuration(player.state.duration);
     final width = context.size?.width ?? 1;
     final fraction =
         (_seekStartFraction + (d.localPosition.dx - _seekStartX) / width).clamp(
@@ -299,7 +297,9 @@ class _PlayerGesturesState extends ConsumerState<PlayerGestures> {
                   ),
                   child: Text(
                     '${formatDuration(_seekTarget)} / '
-                    '${formatDuration(player.state.duration)}',
+                    '${formatDuration(
+                      _controller.displayDuration(player.state.duration),
+                    )}',
                     style: const TextStyle(
                       fontSize: 13,
                       fontWeight: FontWeight.w600,

@@ -1,13 +1,16 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:typed_data';
 
-import 'package:flutter/foundation.dart' show kDebugMode;
+import 'package:flutter/foundation.dart' show ValueNotifier, kDebugMode;
 import 'package:flutter/painting.dart' show BoxFit;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
 
 import '../../../core/exceptions/app_exception.dart';
+import '../../../core/net/cdn_proxy.dart';
+import '../../../core/net/hls_playlist_server.dart';
 import '../../../core/services/app_logger.dart';
 import '../../../core/settings/app_settings.dart';
 import '../../../data/db/repositories.dart';
@@ -226,6 +229,20 @@ final playerTuningProvider = Provider<Future<void>>((ref) {
   return _tuneBuffering(ref.watch(playerProvider));
 });
 
+/// media_kit 建核时注入的 HLS lavf 选项（必须保留，不能只写新增项）。
+const _lavfDemuxerOptions =
+    'seg_max_retry=5,strict=experimental,allowed_extensions=ALL,'
+    // httpproxy 是 ffmpeg 走代理时的内部协议，不在白名单会导致
+    // 「Protocol 'httpproxy' not on whitelist」直接打不开流。
+    'protocol_whitelist=[udp,rtp,tcp,tls,data,file,http,https,crypto,'
+    'httpproxy],'
+    'http_persistent=1,http_multiple=1';
+
+bool _isM3u8(String url) {
+  final path = Uri.tryParse(url)?.path.toLowerCase() ?? '';
+  return path.endsWith('.m3u8');
+}
+
 /// mpv 缓冲调优：media_kit 默认 `network-timeout=5` + 磁盘缓存，在弱网/
 /// HLS 源上会周期性重连/落盘，表现为「每隔几秒卡一下」。这里统一放大
 /// 缓存并改为纯内存缓存。
@@ -241,13 +258,18 @@ Future<void> _tuneBuffering(Player player) async {
     // 纯内存缓存：避免 HLS 分片反复落盘。
     'cache-on-disk': 'no',
     'cache': 'yes',
-    // 预读上限 60s（缓存介质决定实际能存多少，1.3Mbps 源约 10MB）。
-    'cache-secs': '60',
+    // 预读上限 300s：真机实测 60s 在长片里只占进度条 <1%（看不出缓冲），
+    // 300s 约等于 96MB 字节上限（2.6Mbps 源），缓冲更抗抖动、UI 也可见。
+    'cache-secs': '300',
     // 欠载恢复门槛：攒够 5s 再播（默认 1s 会立刻二次欠载，形成
     // 「播几秒→缓冲→播几秒」的循环；ExoPlayer 断点恢复也是 5s）。
     'cache-pause-wait': '5',
     // media_kit 默认 5s：弱网下每 5s 丢连接→重连→再缓冲。
     'network-timeout': '30',
+    // 片源会在播放列表里插广告段（EXT-X-DISCONTINUITY + PTS 归零），
+    // ffmpeg 的 hls demuxer 不处理该标签，会把时间轴重置导致「跳回开头」。
+    // 让 mpv 线性化时间戳，跨断点时保持连续。
+    'demuxer-lavf-linearize-timestamps': 'yes',
     'demuxer-readahead-secs': '60',
     // 实测 cache-secs 对 HLS 分片队列不封顶，真正生效的是字节上限：
     // 96MB ≈ 2.6Mbps 源可缓冲 5 分钟，足够吸收网络抖动；原 256MB 会把
@@ -259,10 +281,7 @@ Future<void> _tuneBuffering(Player player) async {
     // 手机高 RTT 下单分片下载会逼近实时速度（实测 ~0.9x），缓存永远
     // 攒不起来。分片连接复用 + 双连接并行预取（curl 实测 0.95MB/s →
     // 2.2MB/s）。字符串必须保留 media_kit 建核时的其余 lavf 选项。
-    'demuxer-lavf-o': 'seg_max_retry=5,strict=experimental,'
-        'allowed_extensions=ALL,'
-        'protocol_whitelist=[udp,rtp,tcp,tls,data,file,http,https,crypto],'
-        'http_persistent=1,http_multiple=1',
+    'demuxer-lavf-o': _lavfDemuxerOptions,
     'stream-lavf-o': 'multiple_requests=1',
   };
   var failed = 0;
@@ -338,6 +357,26 @@ class PlayerController extends Notifier<PlayerViewState> {
 
   Duration _position = Duration.zero;
   Duration _duration = Duration.zero;
+
+  /// 本地过滤播放列表的真实总时长：mpv 对 HLS seek 后可能把 duration
+  /// 改成「已缓存终点」，这里用 EXTINF 之和钉死 UI/seek 的时间轴。
+  Duration? _durationHint;
+
+  /// seek 后、播放器真正到位前的“乐观位置”：进度条立即跳到目标，
+  /// 避免重开流期间停一下再跳（滞空感）。到位或超时自动清除。
+  Duration? _seekVisual;
+  DateTime? _seekVisualAt;
+
+  /// seek 重开流前截下的最后一帧：盖在黑屏上，起播后清除，
+  /// 避免「当前画面加载」被黑屏打断（主流播放器观感）。
+  final ValueNotifier<Uint8List?> seekFrame = ValueNotifier(null);
+  Timer? _frameClearTimer;
+
+  /// 当前播放的媒体（本地过滤列表场景下 seek 需要重开）。
+  StreamInfo? _activeStream;
+  String? _activeMediaUrl;
+  Map<String, String> _activeHeaders = const {};
+  bool _activeLocalPlaylist = false;
   Duration _resumePosition = Duration.zero;
   bool _seekApplied = true;
 
@@ -383,6 +422,8 @@ class PlayerController extends Notifier<PlayerViewState> {
       unawaited(_bufferingSub?.cancel());
       unawaited(_logSub?.cancel());
       _cacheProbe?.cancel();
+      _frameClearTimer?.cancel();
+      seekFrame.dispose();
       _pendingErrorTimer?.cancel();
       _stallWatch?.cancel();
       _startupWatch?.cancel();
@@ -678,6 +719,8 @@ class PlayerController extends Notifier<PlayerViewState> {
     StreamInfo stream, {
     required int resumeMs,
     required int epoch,
+    bool endGuard = true,
+    bool refreshCdn = true,
   }) async {
     final player = ref.read(playerProvider);
     // 记录本次进页的初始音量（换集不会覆盖，仍以进页时为准）。
@@ -695,10 +738,56 @@ class PlayerController extends Notifier<PlayerViewState> {
         .read(playerTuningProvider)
         .timeout(const Duration(seconds: 4), onTimeout: () {});
     if (epoch != _requestEpoch) return;
-    await _applyProxy(player);
+
+    // 用真实播放列表做吞吐探测选快节点（与下面的列表预取并行，最多等 3s）。
+    // seek 触发的重开不重复探测（节点已选好，省掉 3s 等待）。
+    final preferFuture = refreshCdn && stream.url.startsWith('https://')
+        ? CdnProxy.instance.prefer(Uri.parse(stream.url), stream.headers)
+        : Future<void>.value();
+
+    // 广告插播的 m3u8 会让 ffmpeg 时间轴重置 → mpv 跳回开头。用户没有
+    // 自配代理时，先把播放列表取回来滤掉广告段，再由本地 HTTP 交给 mpv。
+    var mediaUrl = stream.url;
+    var localPlaylist = false;
+    _durationHint = null;
+    if ((ref.read(proxyProvider).url ?? '').isEmpty &&
+        _isM3u8(stream.url)) {
+      final prepared = await HlsPlaylistServer.instance
+          .prepare(stream.url, stream.headers)
+          .timeout(const Duration(seconds: 10), onTimeout: () => null);
+      if (epoch != _requestEpoch) return;
+      if (prepared != null) {
+        mediaUrl = prepared.url;
+        localPlaylist = true;
+        _durationHint = prepared.duration;
+      }
+    }
+    // 续播点离片尾太近（历史被拖到过 EOF 时会出现）→ 从头播，
+    // 避免一进页就 seek 到 EOF 边界触发 HLS demuxer 的时间轴错乱。
+    final hint = _durationHint;
+    if (endGuard &&
+        hint != null &&
+        _resumePosition > hint - const Duration(seconds: 60)) {
+      _resumePosition = Duration.zero;
+      _seekApplied = true;
+    }
+    await preferFuture.timeout(
+      const Duration(seconds: 3),
+      onTimeout: () {},
+    );
     if (epoch != _requestEpoch) return;
-    await player.open(Media(stream.url, httpHeaders: stream.headers));
+    await _applyProxy(
+      player,
+      originalUrl: stream.url,
+      localPlaylist: localPlaylist,
+    );
     if (epoch != _requestEpoch) return;
+    await player.open(Media(mediaUrl, httpHeaders: stream.headers));
+    if (epoch != _requestEpoch) return;
+    _activeStream = stream;
+    _activeMediaUrl = mediaUrl;
+    _activeHeaders = stream.headers;
+    _activeLocalPlaylist = localPlaylist;
     _mediaReady = true;
     _startStartupWatch(epoch);
   }
@@ -716,16 +805,52 @@ class PlayerController extends Notifier<PlayerViewState> {
     });
   }
 
-  /// mpv 是原生 ffmpeg 网络栈，不走 dart:io 全局代理，须单独下发
-  /// http-proxy 属性（每次 open 前同步当前设置；失败静默——测试 stub）。
-  Future<void> _applyProxy(Player player) async {
+  /// 每个流 open 前下发代理与 lavf 选项：
+  /// - 用户配了代理 → 用它；
+  /// - 否则 https 流 → 指向本地 CDN 优选代理（代理只收 CONNECT，http
+  ///   流不走它，避免明文 absolute-form 请求被拒）；
+  /// - lavf 选项同时带 `http_proxy`，让 HLS 分片请求也走同一出口。
+  ///
+  /// mpv 是原生 ffmpeg 网络栈，不走 dart:io 全局代理，只能单独下发属性。
+  Future<void> _applyProxy(
+    Player player, {
+    required String originalUrl,
+    required bool localPlaylist,
+  }) async {
     final platform = player.platform;
     if (platform == null) return; // Web：不需要。
     final native = platform as dynamic;
+    var proxyUrl = ref.read(proxyProvider).url ?? '';
+    var lavf = _lavfDemuxerOptions;
+
+    if (localPlaylist) {
+      // 本地播放列表（127.0.0.1）不能走全局 http-proxy，否则会回环到
+      // 代理自身；分片仍是 https 绝对地址，继续用 lavf 层的 http_proxy。
+      proxyUrl = '';
+      if (originalUrl.startsWith('https://')) {
+        final cdn = await CdnProxy.instance.ensureStarted() ?? '';
+        if (cdn.isNotEmpty) lavf = '$_lavfDemuxerOptions,http_proxy=$cdn';
+      }
+    } else {
+      if (proxyUrl.isEmpty && originalUrl.startsWith('https://')) {
+        proxyUrl = await CdnProxy.instance.ensureStarted() ?? '';
+      }
+      if (proxyUrl.isNotEmpty) {
+        lavf = '$_lavfDemuxerOptions,http_proxy=$proxyUrl';
+      }
+    }
+
     try {
-      final proxy = ref.read(proxyProvider);
-      await (native.setProperty('http-proxy', proxy.url ?? '') as Future)
-          .timeout(const Duration(seconds: 2), onTimeout: () {});
+      await Future.wait([
+        (native.setProperty('http-proxy', proxyUrl) as Future).timeout(
+          const Duration(seconds: 2),
+          onTimeout: () {},
+        ),
+        (native.setProperty('demuxer-lavf-o', lavf) as Future).timeout(
+          const Duration(seconds: 2),
+          onTimeout: () {},
+        ),
+      ]);
     } on Object {
       // 测试 stub / 非原生端：跳过。
     }
@@ -737,8 +862,28 @@ class PlayerController extends Notifier<PlayerViewState> {
       // 新流 open 完成前的 tick（换集解析期间旧媒体的尾巴）不可信，
       // 既不能推进进度，也不能把新集误判成已起播。
       if (!_mediaReady) return;
-      _position = position;
-      _duration = player.state.duration;
+      final total = _durationHint ?? player.state.duration;
+      _duration = total;
+      // seek 乐观值：播放器到位（±2s）或超过 3s 就交还真实位置。
+      final visual = _seekVisual;
+      if (visual != null &&
+          ((position - visual).abs() <= const Duration(seconds: 2) ||
+              DateTime.now().difference(_seekVisualAt!) >
+                  const Duration(seconds: 3))) {
+        _seekVisual = null;
+      }
+      // 新流已推进 0.3s = 帧在正常上屏，可以立即撤掉冻结帧。
+      if (seekFrame.value != null &&
+          _resumePosition > Duration.zero &&
+          position >= _resumePosition + const Duration(milliseconds: 300)) {
+        _frameClearTimer?.cancel();
+        seekFrame.value = null;
+      }
+      // 旧版 ffmpeg 的 HLS seek 偶发把时间轴推过片尾；主流播放器都
+      // 不会让当前时间超过总时长，这里直接夹住，进度落库也一并受控。
+      _position = total > Duration.zero && position > total
+          ? total
+          : position;
       _lastProgressAt = DateTime.now();
       if (state.stalled) state = state.copyWith(stalled: false);
       if (!state.started &&
@@ -747,12 +892,21 @@ class PlayerController extends Notifier<PlayerViewState> {
         // 已成功起播：此前缓存的瞬时错误/起播超时都不再需要。
         _pendingErrorTimer?.cancel();
         _startupWatch?.cancel();
+        // 起播 tick 早于视频纹理真正刷出首帧：延后 250ms 再撤截图，
+        // 并交给 AnimatedSwitcher 做淡出，避免切换瞬间黑一下。
+        if (seekFrame.value != null) {
+          _frameClearTimer?.cancel();
+          // 首帧真正上屏通常比 started tick 晚 0.3~0.8s；留足时间再淡出。
+          _frameClearTimer = Timer(const Duration(milliseconds: 700), () {
+            seekFrame.value = null;
+          });
+        }
         state = state.copyWith(started: true, error: null);
         _lastProgressAt = DateTime.now();
         _startStallWatch();
         if (!_seekApplied) {
           _seekApplied = true;
-          unawaited(player.seek(_resumePosition));
+          unawaited(player.seek(_clampPosition(_resumePosition)));
         }
       }
     });
@@ -840,8 +994,16 @@ class PlayerController extends Notifier<PlayerViewState> {
       read('demuxer-cache-time'),
       read('cache-buffering-state'),
       read('paused-for-cache'),
+      read('volume'),
+      read('mute'),
+      read('aid'),
+      read('ao'),
     ]);
-    AppLogger.d('player', 'cache ${parts.join(' ')}');
+    AppLogger.d(
+      'player',
+      'cache pos=${_position.inSeconds}s dur=${_duration.inSeconds}s '
+          '${parts.join(' ')}',
+    );
   }
 
   /// 起播后停滞看门狗：12s 无进度 → 缓冲提示；30s 仍无 → 降级为可重试
@@ -904,9 +1066,102 @@ class PlayerController extends Notifier<PlayerViewState> {
     }
   }
 
+  /// 对外展示的总时长：过滤播放列表时用 EXTINF 之和，避免 mpv 在
+  /// HLS seek 后把 duration 改成缓存终点导致进度条/总时长乱跳。
+  Duration displayDuration(Duration mpvDuration) =>
+      _durationHint ?? mpvDuration;
+
+  /// 对外展示的当前进度：seek 后先显示目标位置（乐观值），
+  /// 且不超过总时长（与主流播放器一致）。
+  Duration displayPosition(Duration mpvPosition) {
+    final visual = _seekVisual;
+    final value = visual ?? mpvPosition;
+    final total = _durationHint ?? _duration;
+    if (total > Duration.zero && value > total) return total;
+    return value < Duration.zero ? Duration.zero : value;
+  }
+
+  /// 把 seek 目标限制在 [0, 总时长-10s]，避免拖到片尾触发 HLS demuxer
+  /// 的 EOF/回绕边界。
+  Duration _clampPosition(Duration target) {
+    final hint = _durationHint;
+    final lower = target < Duration.zero ? Duration.zero : target;
+    if (hint != null && hint > const Duration(seconds: 20)) {
+      final max = hint - const Duration(seconds: 10);
+      return lower > max ? max : lower;
+    }
+    return lower;
+  }
+
   Future<void> seekTo(Duration position) async {
-    _position = position;
-    await ref.read(playerProvider).seek(position);
+    final target = _clampPosition(position);
+    AppLogger.d(
+      'player',
+      'seek ${target.inSeconds}s (from ${_position.inSeconds}s, '
+          'total ${(_durationHint ?? _duration).inSeconds}s)',
+    );
+    _seekVisual = target;
+    _seekVisualAt = DateTime.now();
+    if (_activeLocalPlaylist && _activeMediaUrl != null) {
+      await _reopenAt(target);
+      return;
+    }
+    _position = target;
+    await ref.read(playerProvider).seek(target);
+  }
+
+  /// 本地过滤播放列表下，旧版 ffmpeg 的 HLS seek 会丢 seek/推错时间轴，
+  /// 直接以目标位置重开同一条流（列表已在本地，重开很快）。
+  Future<void> _reopenAt(Duration target) async {
+    final player = ref.read(playerProvider);
+    final wasPlaying = player.state.playing;
+    final epoch = ++_requestEpoch;
+    AppLogger.d('player', 'reopen @ ${target.inSeconds}s');
+    _mediaReady = false;
+    _position = target;
+    _resumePosition = target;
+    _seekApplied = false;
+    _lastProgressAt = DateTime.now();
+    // 起播判定按新流重来：首个 tick 会触发 seek 到目标位置。
+    state = state.copyWith(started: false, stalled: false, buffering: false);
+    try {
+      await _applyProxy(
+        player,
+        originalUrl: _activeStream?.url ?? '',
+        localPlaylist: true,
+      );
+      if (epoch != _requestEpoch) return;
+      // 先截下当前帧盖住黑屏，起播后再撤掉。
+      Uint8List? frame;
+      try {
+        frame = await player.screenshot(format: 'image/jpeg');
+      } on Object catch (e) {
+        AppLogger.d('player', 'seek screenshot failed: $e');
+      }
+      if (epoch != _requestEpoch) return;
+      seekFrame.value = frame;
+      await player.open(
+        Media(_activeMediaUrl!, httpHeaders: _activeHeaders),
+        play: wasPlaying,
+      );
+      if (epoch != _requestEpoch) return;
+      if (!wasPlaying) {
+        await player.seek(target);
+        _seekApplied = true;
+      }
+      _mediaReady = true;
+      _lastProgressAt = DateTime.now();
+      // 兜底：3s 内没起播也要撤掉截图，避免一直盖着。
+      unawaited(
+        Future<void>.delayed(const Duration(seconds: 3), () {
+          if (epoch == _requestEpoch) seekFrame.value = null;
+        }),
+      );
+    } on Object catch (e) {
+      AppLogger.w('player', 'reopen seek failed', e);
+      _mediaReady = true;
+      seekFrame.value = null;
+    }
   }
 
   Future<void> skip(Duration offset) => seekTo(

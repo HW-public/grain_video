@@ -15,7 +15,7 @@ String formatDuration(Duration d) {
   return h > 0 ? '$h:$m:$s' : '${d.inMinutes}:$s';
 }
 
-/// 播放页进度条：轨道 + 已播条 + 手柄，点击/拖拽即 seek。
+/// 播放页进度条：轨道 + 缓冲层 + 已播条，点击/拖拽即 seek（无手柄）。
 ///
 /// [dark] 为暗夜（横屏遮罩）样式；浅色 body 传 false。
 class PlayerSeekBar extends StatefulWidget {
@@ -31,7 +31,7 @@ class PlayerSeekBar extends StatefulWidget {
   final Duration position;
   final Duration duration;
 
-  /// media_kit 已解码/缓存到的位置；用于显示真实缓冲层。
+  /// 缓存终点时间戳（mpv `demuxer-cache-time` 的绝对值，不是剩余时长）。
   final Duration buffer;
   final ValueChanged<Duration> onSeek;
   final bool dark;
@@ -48,15 +48,22 @@ class _PlayerSeekBarState extends State<PlayerSeekBar> {
   Color _playedColor(BuildContext context) =>
       Theme.of(context).colorScheme.primary;
   Color _bufferColor(BuildContext context) => widget.dark
-      ? Colors.white.withValues(alpha: 0.32)
+      ? Colors.white.withValues(alpha: 0.45)
       : Theme.of(context).colorScheme.primary.withValues(alpha: 0.22);
 
-  void _update(double dx, double width) {
-    final fraction = (dx / width).clamp(0.0, 1.0);
+  /// 拖动中只更新预览，松手才真正 seek（主流播放器行为）：
+  /// 既避免连续 seek 把 HLS demuxer 打乱，也减少无谓的缓冲重开。
+  void _preview(double dx, double width) {
+    setState(() => _dragFraction = (dx / width).clamp(0.0, 1.0));
+  }
+
+  void _commit() {
+    final fraction = _dragFraction;
+    setState(() => _dragFraction = null);
+    if (fraction == null) return;
     final target = Duration(
       milliseconds: (fraction * widget.duration.inMilliseconds).round(),
     );
-    setState(() => _dragFraction = fraction);
     widget.onSeek(target);
   }
 
@@ -67,6 +74,8 @@ class _PlayerSeekBarState extends State<PlayerSeekBar> {
         ? widget.position.inMilliseconds / duration.inMilliseconds
         : 0.0;
     final fraction = (_dragFraction ?? base).clamp(0.0, 1.0);
+    // mpv 的 demuxer-cache-time（media_kit state.buffer）是缓存终点的时间
+    // 戳（绝对值），不是「剩余时长」，直接用即可。
     final bufferedBase = duration.inMilliseconds > 0
         ? widget.buffer.inMilliseconds / duration.inMilliseconds
         : 0.0;
@@ -77,10 +86,15 @@ class _PlayerSeekBarState extends State<PlayerSeekBar> {
       builder: (context, constraints) {
         return GestureDetector(
           behavior: HitTestBehavior.opaque,
-          onTapDown: (d) => _update(d.localPosition.dx, constraints.maxWidth),
+          onTapUp: (d) {
+            _preview(d.localPosition.dx, constraints.maxWidth);
+            _commit();
+          },
+          onHorizontalDragStart: (d) =>
+              _preview(d.localPosition.dx, constraints.maxWidth),
           onHorizontalDragUpdate: (d) =>
-              _update(d.localPosition.dx, constraints.maxWidth),
-          onHorizontalDragEnd: (_) => setState(() => _dragFraction = null),
+              _preview(d.localPosition.dx, constraints.maxWidth),
+          onHorizontalDragEnd: (_) => _commit(),
           onHorizontalDragCancel: () => setState(() => _dragFraction = null),
           child: SizedBox(
             height: 28,
@@ -115,20 +129,6 @@ class _PlayerSeekBarState extends State<PlayerSeekBar> {
                       decoration: BoxDecoration(
                         color: _playedColor(context),
                         borderRadius: BorderRadius.circular(4),
-                      ),
-                    ),
-                  ),
-                  Positioned(
-                    left: fraction * (constraints.maxWidth - 14),
-                    child: Container(
-                      width: 14,
-                      height: 14,
-                      decoration: const BoxDecoration(
-                        color: Colors.white,
-                        shape: BoxShape.circle,
-                        boxShadow: [
-                          BoxShadow(blurRadius: 6, color: Color(0x59000000)),
-                        ],
                       ),
                     ),
                   ),
@@ -222,8 +222,8 @@ class PlayerCtrlRow extends ConsumerWidget {
           child: Padding(
             padding: const EdgeInsets.only(left: 4),
             child: Text(
-              '${formatDuration(player.state.position)}/'
-              '${formatDuration(player.state.duration)}',
+              '${formatDuration(controller.displayPosition(player.state.position))}/'
+              '${formatDuration(controller.displayDuration(player.state.duration))}',
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: TextStyle(
