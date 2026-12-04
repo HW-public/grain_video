@@ -35,10 +35,30 @@ class ImmersiveControls extends ConsumerWidget {
           return Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              _ImmersiveSeekBar(
+              // 与详情页同一条进度条（全宽、从左边开始）：时间文字放到
+              // 进度条下方左右两端，不再把进度条夹在中间。
+              PlayerSeekBar(
+                dark: true,
                 position: controller.displayPosition(position),
                 duration: duration,
                 buffer: player.state.buffer,
+                onSeek: (d) => unawaited(controller.seekTo(d)),
+              ),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 4),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Text(
+                      formatDuration(controller.displayPosition(position)),
+                      style: const TextStyle(fontSize: 11, color: Colors.white),
+                    ),
+                    Text(
+                      formatDuration(duration),
+                      style: const TextStyle(fontSize: 11, color: Colors.white),
+                    ),
+                  ],
+                ),
               ),
               SizedBox(
                 height: 48,
@@ -143,133 +163,6 @@ class _BarAction extends StatelessWidget {
                 color: Colors.white,
               ),
             ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-/// 横屏进度条：轨道/缓冲层/已播 + 两侧时间（seek 即跳，无手柄）。
-class _ImmersiveSeekBar extends ConsumerStatefulWidget {
-  const _ImmersiveSeekBar({
-    required this.position,
-    required this.duration,
-    required this.buffer,
-  });
-
-  final Duration position;
-  final Duration duration;
-  final Duration buffer;
-
-  @override
-  ConsumerState<_ImmersiveSeekBar> createState() => _ImmersiveSeekBarState();
-}
-
-class _ImmersiveSeekBarState extends ConsumerState<_ImmersiveSeekBar> {
-  double? _dragFraction;
-
-  void _preview(double fraction) {
-    setState(() => _dragFraction = fraction.clamp(0.0, 1.0));
-  }
-
-  void _commit() {
-    final fraction = _dragFraction;
-    setState(() => _dragFraction = null);
-    if (fraction == null) return;
-    final target = Duration(
-      milliseconds: (fraction * widget.duration.inMilliseconds).round(),
-    );
-    unawaited(ref.read(playerControllerProvider.notifier).seekTo(target));
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final duration = widget.duration;
-    final base = duration.inMilliseconds > 0
-        ? widget.position.inMilliseconds / duration.inMilliseconds
-        : 0.0;
-    final fraction = (_dragFraction ?? base).clamp(0.0, 1.0);
-    // buffer 是缓存终点时间戳（绝对值），不是剩余时长。
-    final bufferedBase = duration.inMilliseconds > 0
-        ? widget.buffer.inMilliseconds / duration.inMilliseconds
-        : 0.0;
-    final bufferFraction = bufferedBase < fraction ? fraction : bufferedBase;
-    final shown = _dragFraction != null
-        ? Duration(milliseconds: (fraction * duration.inMilliseconds).round())
-        : widget.position;
-
-    return SizedBox(
-      height: 32,
-      child: Row(
-        children: [
-          Text(
-            formatDuration(shown),
-            style: const TextStyle(fontSize: 11, color: Colors.white),
-          ),
-          Expanded(
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 10),
-              child: LayoutBuilder(
-                builder: (context, trackConstraints) {
-                  void preview(double dx) =>
-                      _preview(dx / trackConstraints.maxWidth);
-                  return GestureDetector(
-                    behavior: HitTestBehavior.opaque,
-                    onTapUp: (d) {
-                      preview(d.localPosition.dx);
-                      _commit();
-                    },
-                    onHorizontalDragStart: (d) => preview(d.localPosition.dx),
-                    onHorizontalDragUpdate: (d) => preview(d.localPosition.dx),
-                    onHorizontalDragEnd: (_) => _commit(),
-                    onHorizontalDragCancel: () =>
-                        setState(() => _dragFraction = null),
-                    child: SizedBox(
-                      height: 32,
-                      child: Stack(
-                        alignment: Alignment.center,
-                        children: [
-                          Container(
-                            height: 4,
-                            decoration: BoxDecoration(
-                              color: Colors.white.withValues(alpha: 0.2),
-                              borderRadius: BorderRadius.circular(4),
-                            ),
-                          ),
-                          FractionallySizedBox(
-                            widthFactor: bufferFraction.clamp(0.0, 1.0),
-                            alignment: Alignment.centerLeft,
-                            child: Container(
-                              height: 4,
-                              decoration: BoxDecoration(
-                                color: Colors.white.withValues(alpha: 0.45),
-                                borderRadius: BorderRadius.circular(4),
-                              ),
-                            ),
-                          ),
-                          FractionallySizedBox(
-                            widthFactor: fraction,
-                            alignment: Alignment.centerLeft,
-                            child: Container(
-                              height: 4,
-                              decoration: BoxDecoration(
-                                color: AppTokens.defaultPalette.primarySoft,
-                                borderRadius: BorderRadius.circular(4),
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  );
-                },
-              ),
-            ),
-          ),
-          Text(
-            formatDuration(duration),
-            style: const TextStyle(fontSize: 11, color: Colors.white),
           ),
         ],
       ),

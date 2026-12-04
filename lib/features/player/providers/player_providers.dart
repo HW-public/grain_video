@@ -100,6 +100,9 @@ class PlayerViewState {
 
     /// 本集已正常播完：UI 显示「播放结束 / 重播 / 下一集」。
     this.ended = false,
+
+    /// 起播超时后的自动重开中：UI 显示「网络不稳定，正在重试…」。
+    this.retrying = false,
   });
 
   final PlayerArgs args;
@@ -132,6 +135,9 @@ class PlayerViewState {
   /// 本集已正常播完（UI 显示结束面板）。
   final bool ended;
 
+  /// 起播超时自动重开中（视频区提示「网络不稳定，正在重试…」）。
+  final bool retrying;
+
   bool get hasError => error != null;
   bool get isReady => !loading && error == null && args.isValid;
 
@@ -153,6 +159,7 @@ class PlayerViewState {
     bool? stalled,
     bool? detailFailed,
     bool? ended,
+    bool? retrying,
   }) {
     return PlayerViewState(
       args: args ?? this.args,
@@ -172,6 +179,7 @@ class PlayerViewState {
       stalled: stalled ?? this.stalled,
       detailFailed: detailFailed ?? this.detailFailed,
       ended: ended ?? this.ended,
+      retrying: retrying ?? this.retrying,
     );
   }
 
@@ -470,6 +478,9 @@ class PlayerController extends Notifier<PlayerViewState> {
     // 并丢弃上一轮的待展示错误。
     _initialVolume = null;
     _pendingErrorTimer?.cancel();
+    // 清掉上一轮 seek 冻结帧：否则会盖在新接的流上（旧画面残留）。
+    _frameClearTimer?.cancel();
+    seekFrame.value = null;
     // 清掉上一轮的媒体引用：加载期间的双击/拖动 seek 不能落到旧流上。
     _activeStream = null;
     _activeMediaUrl = null;
@@ -668,6 +679,9 @@ class PlayerController extends Notifier<PlayerViewState> {
     final epoch = ++_requestEpoch;
     _startupRetries = 0;
     // 换集窗口内清空媒体引用：双击/拖动 seek 不能落到上一集。
+    // 同时丢掉上一集可能残留的 seek 冻结帧（新旧画面混叠）。
+    _frameClearTimer?.cancel();
+    seekFrame.value = null;
     _activeStream = null;
     _activeMediaUrl = null;
     _activeLocalPlaylist = false;
@@ -843,10 +857,14 @@ class PlayerController extends Notifier<PlayerViewState> {
       if (_startupRetries < 2) {
         _startupRetries++;
         AppLogger.i('player', 'startup timeout, auto retry $_startupRetries/2');
+        state = state.copyWith(retrying: true, error: null, stalled: false);
         unawaited(retryPlayback());
         return;
       }
-      state = state.copyWith(error: const SourceException('起播超时，请重试'));
+      state = state.copyWith(
+        error: const SourceException('起播超时，请重试'),
+        retrying: false,
+      );
     });
   }
 
@@ -948,7 +966,7 @@ class PlayerController extends Notifier<PlayerViewState> {
             seekFrame.value = null;
           });
         }
-        state = state.copyWith(started: true, error: null);
+        state = state.copyWith(started: true, error: null, retrying: false);
         _lastProgressAt = DateTime.now();
         _startStallWatch();
         if (!_seekApplied) {
@@ -1268,7 +1286,7 @@ class PlayerController extends Notifier<PlayerViewState> {
         _seekApplied = true;
         // 暂停态 seek 不会有 position tick 回来，显式恢复起播态，
         // 否则中央大转圈会一直挂着、周期落库也停着。
-        state = state.copyWith(started: true);
+        state = state.copyWith(started: true, retrying: false);
       }
       _mediaReady = true;
       _lastProgressAt = DateTime.now();

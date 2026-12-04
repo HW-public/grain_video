@@ -216,7 +216,10 @@
     "networkUnstable": "Network unstable, retrying…",
     "episodeLoadFailed": "Failed to load episodes, tap to retry",
     "playbackEnded": "Playback finished",
-    "replay": "Replay"
+    "replay": "Replay",
+    "switchSource": "Switch source",
+    "portraitFullscreen": "Portrait fullscreen",
+    "landscapeFullscreen": "Landscape fullscreen"
   },
   "update": {
     "newVersion": "New version available",

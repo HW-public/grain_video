@@ -5,6 +5,7 @@ import 'package:flutter_staggered_grid_view/flutter_staggered_grid_view.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../core/routes.dart';
+import '../../../core/search_intent.dart';
 import '../../../core/theme/tokens.dart';
 import '../../../core/widgets/app_dialog.dart';
 import '../../../core/widgets/app_tab_scope.dart';
@@ -32,7 +33,22 @@ class _SearchPageState extends ConsumerState<SearchPage> {
   int _tab = -1;
 
   @override
+  void initState() {
+    super.initState();
+    // 播放页错误页「换个源」：收到标题后预填并立即聚合搜索。
+    SearchIntent.instance.addListener(_applyExternalSearch);
+  }
+
+  void _applyExternalSearch() {
+    final keyword = SearchIntent.instance.take();
+    if (keyword == null || keyword.isEmpty) return;
+    _controller.text = keyword;
+    _submit(keyword);
+  }
+
+  @override
   void dispose() {
+    SearchIntent.instance.removeListener(_applyExternalSearch);
     _controller.dispose();
     _focusNode.dispose();
     super.dispose();

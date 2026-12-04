@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_i18n/flutter_i18n.dart';
@@ -115,16 +116,24 @@ class _PlayerSeekBarState extends State<PlayerSeekBar> {
                     ),
                   ),
                   // 缓冲层：已播后方显示较浅轨道，表示已缓存范围。
-                  FractionallySizedBox(
-                    widthFactor: bufferFraction.clamp(0.0, 1.0),
-                    child: Container(
+                  // 长片里缓冲区只占总时长 1–3%，按比例画会细到看不见：
+                  // 有缓存时给 3px 最小可见宽度。
+                  if (bufferedBase > 0)
+                    Container(
+                      key: const ValueKey('seekbar-buffer'),
+                      width: math.min(
+                        constraints.maxWidth,
+                        math.max(
+                          3.0,
+                          bufferFraction.clamp(0.0, 1.0) * constraints.maxWidth,
+                        ),
+                      ),
                       height: 4,
                       decoration: BoxDecoration(
                         color: _bufferColor(context),
                         borderRadius: BorderRadius.circular(4),
                       ),
                     ),
-                  ),
                   FractionallySizedBox(
                     widthFactor: fraction,
                     child: Container(
@@ -179,22 +188,24 @@ class _PlayerSeekBarState extends State<PlayerSeekBar> {
   }
 }
 
-/// 控制行：播放/暂停、±10s、下一集、倍速、选集、全屏切换。
+/// 控制行：播放/暂停、下一集、倍速、选集、画面比例、两种全屏。
 ///
-/// [dark] 同 [PlayerSeekBar]；全屏/退出由 [onFullscreen] 回调给页面。
+/// [dark] 同 [PlayerSeekBar]。全屏入口拆成两个（用户 2026-12-04 拍板，
+/// 不再按片源自动判断方向）：竖屏全屏 = 当前窗口铺满；横屏全屏 =
+/// 请求系统横屏。
 class PlayerCtrlRow extends ConsumerWidget {
   const PlayerCtrlRow({
     super.key,
     required this.playing,
     required this.dark,
-    this.fullscreen = false,
-    this.onFullscreen,
+    this.onPortraitFullscreen,
+    this.onLandscapeFullscreen,
   });
 
   final bool playing;
   final bool dark;
-  final bool fullscreen;
-  final VoidCallback? onFullscreen;
+  final VoidCallback? onPortraitFullscreen;
+  final VoidCallback? onLandscapeFullscreen;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -301,23 +312,24 @@ class PlayerCtrlRow extends ConsumerWidget {
             style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 12),
           ),
         ),
+        // 两个全屏入口：竖屏铺满 / 系统横屏，不再自动判断。
         IconButton(
-          tooltip: 'fullscreen',
-          iconSize: 24,
+          tooltip: FlutterI18n.translate(context, 'player.portraitFullscreen'),
+          iconSize: 22,
           color: iconColor,
           padding: iconBtnPadding,
           constraints: iconBtnConstraints,
-          // 图标跟随视频源方向（用户拍板 2026-12-01）：竖屏源用旋转 90°
-          // 的全屏图标提示「竖屏全屏」，横屏源保持标准图标。
-          icon: state.isPortraitSource
-              ? RotatedBox(
-                  quarterTurns: 1,
-                  child: Icon(
-                    fullscreen ? Icons.fullscreen_exit : Icons.fullscreen,
-                  ),
-                )
-              : Icon(fullscreen ? Icons.fullscreen_exit : Icons.fullscreen),
-          onPressed: onFullscreen,
+          icon: const Icon(Icons.stay_current_portrait),
+          onPressed: onPortraitFullscreen,
+        ),
+        IconButton(
+          tooltip: FlutterI18n.translate(context, 'player.landscapeFullscreen'),
+          iconSize: 22,
+          color: iconColor,
+          padding: iconBtnPadding,
+          constraints: iconBtnConstraints,
+          icon: const Icon(Icons.stay_current_landscape),
+          onPressed: onLandscapeFullscreen,
         ),
       ],
     );

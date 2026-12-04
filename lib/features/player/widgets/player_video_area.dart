@@ -25,6 +25,8 @@ class PlayerVideoArea extends ConsumerWidget {
     this.immersive = false,
     this.onBack,
     this.onFullscreen,
+    this.onPortraitFullscreen,
+    this.onLandscapeFullscreen,
     this.controlsVisible = true,
     this.onToggleControls,
   });
@@ -32,7 +34,16 @@ class PlayerVideoArea extends ConsumerWidget {
   final String title;
   final bool immersive;
   final VoidCallback? onBack;
+
+  /// 全屏态：退出全屏。
   final VoidCallback? onFullscreen;
+
+  /// 竖屏态：全屏但保持当前（竖屏）窗口。
+  final VoidCallback? onPortraitFullscreen;
+
+  /// 竖屏态：全屏并请求系统横屏。
+  final VoidCallback? onLandscapeFullscreen;
+
   final bool controlsVisible;
   final VoidCallback? onToggleControls;
 
@@ -71,6 +82,10 @@ class PlayerVideoArea extends ConsumerWidget {
         SizedBox.expand(
           child: Video(controller: controller, fit: state.fit, controls: null),
         ),
+        // 加载/换集期间：libmpv 在新流首帧到达前会继续显示上一条流的
+        // 最后一帧。先盖一层底色，避免「切到下一集还看到上一集画面」；
+        // seek 冻结帧叠在这层之上，重开 seek 的过渡不受影响。
+        if (!state.started) const ColoredBox(color: AppTokens.darkBg),
         // seek 重开流时先盖住最后一帧，避免黑屏闪一下。
         ValueListenableBuilder<Uint8List?>(
           valueListenable: ref
@@ -91,7 +106,8 @@ class PlayerVideoArea extends ConsumerWidget {
           },
         ),
         // 起播前：加载环（design spec 07 VideoArea 首帧前）。
-        if (!state.started)
+        // 自动重试中优先给文字提示（用户能知道系统在重试，不是死转圈）。
+        if (!state.started && !state.retrying)
           Center(
             child: SizedBox(
               width: 48,
@@ -103,7 +119,7 @@ class PlayerVideoArea extends ConsumerWidget {
             ),
           )
         // 起播后缓冲/停滞：小加载环 + 提示，不遮控制层。
-        else if (state.buffering || state.stalled)
+        else if (state.buffering || state.stalled || state.retrying)
           Center(
             child: Container(
               padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
@@ -126,7 +142,7 @@ class PlayerVideoArea extends ConsumerWidget {
                   Text(
                     FlutterI18n.translate(
                       context,
-                      state.stalled
+                      state.stalled || state.retrying
                           ? 'player.networkUnstable'
                           : 'player.bufferingText',
                     ),
@@ -139,10 +155,14 @@ class PlayerVideoArea extends ConsumerWidget {
         if (controlsVisible && !state.locked) ...[
           // 顶部遮罩：返回 + 标题（横屏带「源」副标）+ ⋯ 播放设置。
           // 竖屏同款遮罩式（用户拍板 2026-11-26：控制件全部叠视频上）。
+          // 全屏时 SafeArea 会扣掉状态栏/挖孔高度（真机 45dp）：固定 72
+          // 高会被挤到 26.8，标题两行溢出 12px。高度要加上 inset。
           Align(
             alignment: Alignment.topCenter,
             child: Container(
-              height: immersive ? 72 : 64,
+              height:
+                  (immersive ? 72 : 64) +
+                  (immersive ? MediaQuery.paddingOf(context).top : 0),
               decoration: const BoxDecoration(
                 gradient: LinearGradient(
                   begin: Alignment.topCenter,
@@ -293,7 +313,8 @@ class PlayerVideoArea extends ConsumerWidget {
                   colors: [Color(0xA6000000), Colors.transparent],
                 ),
               ),
-              padding: const EdgeInsets.fromLTRB(16, 24, 8, 8),
+              // 与竖屏控制层同左右内边距：进度条从左边 12 开始。
+              padding: const EdgeInsets.fromLTRB(12, 24, 4, 8),
               // 全屏态 onFullscreen 语义为「退出全屏」。
               // SafeArea 让进度条/按钮避开底部手势条与刘海横屏。
               child: SafeArea(
@@ -336,7 +357,10 @@ class PlayerVideoArea extends ConsumerWidget {
                 ),
               ),
               padding: const EdgeInsets.fromLTRB(12, 20, 4, 0),
-              child: _PortraitControls(onFullscreen: onFullscreen),
+              child: _PortraitControls(
+                onPortraitFullscreen: onPortraitFullscreen,
+                onLandscapeFullscreen: onLandscapeFullscreen,
+              ),
             ),
           ),
       ],
@@ -346,9 +370,13 @@ class PlayerVideoArea extends ConsumerWidget {
 
 /// 竖屏底部控制层：进度条 + 播放控制行（dark 样式叠视频上）。
 class _PortraitControls extends ConsumerWidget {
-  const _PortraitControls({this.onFullscreen});
+  const _PortraitControls({
+    this.onPortraitFullscreen,
+    this.onLandscapeFullscreen,
+  });
 
-  final VoidCallback? onFullscreen;
+  final VoidCallback? onPortraitFullscreen;
+  final VoidCallback? onLandscapeFullscreen;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -374,7 +402,8 @@ class _PortraitControls extends ConsumerWidget {
               PlayerCtrlRow(
                 dark: true,
                 playing: player.state.playing,
-                onFullscreen: onFullscreen,
+                onPortraitFullscreen: onPortraitFullscreen,
+                onLandscapeFullscreen: onLandscapeFullscreen,
               ),
             ],
           );

@@ -5,8 +5,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_i18n/flutter_i18n.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:screen_brightness/screen_brightness.dart';
 
+import '../../../core/routes.dart';
+import '../../../core/search_intent.dart';
+import '../../../core/services/app_logger.dart';
 import '../../../core/services/player_av_session.dart';
 import '../../../core/services/system_volume.dart';
 import '../../../core/theme/tokens.dart';
@@ -45,6 +49,9 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
   );
 
   bool _immersive = false;
+
+  /// 系统拒绝横屏时的兜底：内容虚拟旋转（此时布局走 [_fs] 的旋转路径）。
+  bool _virtualRotate = false;
 
   /// 进页即显示控制层：否则首次进入只有裸画面（返回/播放/进度条都不可见），
   /// 手势提示浮层还会吞掉第一下点击。
@@ -300,42 +307,36 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
     }
   }
 
-  /// 横屏源是否走真实横屏（已拿到视频尺寸且宽>高）。
-  bool _isLandscapeSource(PlayerViewState state) =>
-      state.videoWidth > 0 && state.videoHeight > 0 && !state.isPortraitSource;
-
-  /// 进入全屏（用户 2026-12-03 拍板改为主流做法）：
-  /// - 横屏源：请求系统真实横屏，窗口/系统手势/导航随系统一起横置，
-  ///   转场由系统方向旋转完成（不再做内容虚拟旋转）；
-  /// - 竖屏源：窗口保持竖屏，用 [_fs] 做 320ms 尺寸展开动画。
-  Future<void> _enterImmersive() async {
-    final landscape = _isLandscapeSource(ref.read(playerControllerProvider));
+  /// 进入全屏（用户 2026-12-04 拍板：两个入口，不再按片源判断方向）。
+  /// - [landscape] = false：竖屏全屏——当前窗口直接铺满，不请求旋转；
+  /// - [landscape] = true：横屏全屏——立即请求系统横屏；系统拒绝
+  ///   （大屏/分屏）时用内容虚拟旋转兜底。
+  Future<void> _enterImmersive({bool landscape = false}) async {
+    AppLogger.i('player', 'enterImmersive landscape=$landscape');
     setState(() {
       _immersive = true;
       _controlsVisible = true;
+      _virtualRotate = false;
     });
     _scheduleAutoHide();
-    if (landscape) {
-      _fs.value = 0;
-      await _setOrientations(const [
-        DeviceOrientation.landscapeLeft,
-        DeviceOrientation.landscapeRight,
-      ]);
-      // 大屏/分屏等环境系统可能拒绝横屏：窗口没转过去就回退到
-      // 虚拟旋转全屏，避免「点了全屏却只剩顶部 16:9 小窗」。
-      Timer(const Duration(milliseconds: 700), () {
-        if (!mounted || !_immersive) return;
-        final size = MediaQuery.sizeOf(context);
-        if (size.width <= size.height) {
-          unawaited(_fs.forward());
-        }
-      });
-    } else {
-      unawaited(_fs.forward());
-    }
     await SystemChrome.setEnabledSystemUIMode(
       SystemUiMode.immersiveSticky,
     ).catchError((Object _) => SystemUiMode.edgeToEdge);
+    if (!landscape || !mounted || !_immersive) return;
+    await _setOrientations(const [
+      DeviceOrientation.landscapeLeft,
+      DeviceOrientation.landscapeRight,
+    ]);
+    if (!mounted || !_immersive) return;
+    Timer(const Duration(milliseconds: 700), () {
+      if (!mounted || !_immersive) return;
+      final size = MediaQuery.sizeOf(context);
+      AppLogger.d('player', 'fullscreen rotate check size=$size');
+      if (size.width <= size.height) {
+        setState(() => _virtualRotate = true);
+        _fs.value = 1;
+      }
+    });
   }
 
   Future<void> _exitImmersive() async {
@@ -345,12 +346,11 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
     if (state.locked) {
       ref.read(playerControllerProvider.notifier).unlock();
     }
-    setState(() => _immersive = false);
-    // 竖屏源正常反向动画；横屏源若走了「系统拒绝横屏」的虚拟回退，
-    // 也需要反向动画收回。
-    if (!_isLandscapeSource(state) || _fs.value > 0) {
-      unawaited(_fs.reverse());
-    }
+    _fs.value = 0;
+    setState(() {
+      _immersive = false;
+      _virtualRotate = false;
+    });
     // 横屏源：转回竖屏（系统旋转动画），竖屏源只恢复系统栏。
     await _restoreOrientations();
   }
@@ -458,6 +458,7 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
       }
       return _PlayerErrorView(
         error: state.error!,
+        sourceTitle: state.args.title,
         onBack: () => Navigator.of(context).maybePop(),
       );
     }
@@ -566,8 +567,15 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
                         state.isPortraitSource && state.videoWidth > 0
                         ? screenW * state.videoHeight / state.videoWidth
                         : baseHeight;
+                    // 横屏窗口下 baseHeight(16:9) 可能超过屏高、高于 62%
+                    // 上限；clamp 的下限必须不大于上限，否则直接抛错
+                    // （真机横屏全屏触发过 ArgumentError）。
+                    final upperPortrait = screenH * 0.62;
                     final portraitVideoHeight = sourceHeight
-                        .clamp(baseHeight, screenH * 0.62)
+                        .clamp(
+                          math.min(baseHeight, upperPortrait),
+                          math.max(baseHeight, upperPortrait),
+                        )
                         .toDouble();
                     // 元数据到达时高度平滑过渡，避免布局突然跳一下。
                     return TweenAnimationBuilder<double>(
@@ -602,6 +610,52 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
                                 animatedVideoHeight / 2,
                                 screenH / 2,
                               );
+                              final video = Listener(
+                                behavior: HitTestBehavior.translucent,
+                                onPointerDown: (_) => _scheduleAutoHide(),
+                                onPointerMove: (_) => _scheduleAutoHide(),
+                                child: PlayerVideoArea(
+                                  title: state.args.title,
+                                  immersive: _immersive,
+                                  controlsVisible: _controlsVisible,
+                                  onToggleControls: _toggleControls,
+                                  // 竖屏顶栏返回（帧 21:18 左上 ‹）；
+                                  // 全屏顶栏返回退出全屏。
+                                  onBack: _immersive
+                                      ? () => unawaited(_exitImmersive())
+                                      : () => Navigator.of(context).maybePop(),
+                                  // 全屏控制条=退出全屏；竖屏两个入口：
+                                  // 竖屏铺满 / 系统横屏。
+                                  onFullscreen: _immersive
+                                      ? () => unawaited(_exitImmersive())
+                                      : null,
+                                  onPortraitFullscreen: _immersive
+                                      ? null
+                                      : () => unawaited(_enterImmersive()),
+                                  onLandscapeFullscreen: _immersive
+                                      ? null
+                                      : () => unawaited(
+                                          _enterImmersive(landscape: true),
+                                        ),
+                                ),
+                              );
+                              // 全屏即时铺满（不再等元数据/播展开动画）；
+                              // 只有系统拒绝横屏的虚拟旋转兜底才走旧插值布局。
+                              if (_immersive && !_virtualRotate) {
+                                return Stack(
+                                  children: [
+                                    // 正文保持挂载（不绘制），全屏往返时
+                                    // 学习/滚动状态不重建。
+                                    Positioned.fill(
+                                      child: Offstage(
+                                        offstage: true,
+                                        child: const _PortraitBody(),
+                                      ),
+                                    ),
+                                    Positioned.fill(child: video),
+                                  ],
+                                );
+                              }
                               return Stack(
                                 children: [
                                   Positioned(
@@ -621,32 +675,7 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
                                     height: h,
                                     child: Transform.rotate(
                                       angle: angle,
-                                      child: Listener(
-                                        behavior: HitTestBehavior.translucent,
-                                        onPointerDown: (_) =>
-                                            _scheduleAutoHide(),
-                                        onPointerMove: (_) =>
-                                            _scheduleAutoHide(),
-                                        child: PlayerVideoArea(
-                                          title: state.args.title,
-                                          immersive: _immersive,
-                                          controlsVisible: _controlsVisible,
-                                          onToggleControls: _toggleControls,
-                                          // 竖屏顶栏返回（帧 21:18 左上 ‹）；
-                                          // 全屏顶栏返回退出全屏。
-                                          onBack: _immersive
-                                              ? () =>
-                                                    unawaited(_exitImmersive())
-                                              : () => Navigator.of(
-                                                  context,
-                                                ).maybePop(),
-                                          // 竖屏全屏键=进入全屏；全屏控制条=退出全屏。
-                                          onFullscreen: _immersive
-                                              ? () =>
-                                                    unawaited(_exitImmersive())
-                                              : _enterImmersive,
-                                        ),
-                                      ),
+                                      child: video,
                                     ),
                                   ),
                                   // 用户决定（2026-12-03）：播放页不显示海报，
@@ -1134,9 +1163,16 @@ class _PlayerBodySkeleton extends StatelessWidget {
 
 /// 错误态：错误信息 + 重试（取流失败 GrainException 等）。
 class _PlayerErrorView extends ConsumerWidget {
-  const _PlayerErrorView({required this.error, this.onBack});
+  const _PlayerErrorView({
+    required this.error,
+    this.sourceTitle = '',
+    this.onBack,
+  });
 
   final Object error;
+
+  /// 当前条目标题：出错页提供「换个源」（到搜索页用标题重新搜）。
+  final String sourceTitle;
 
   /// 返回入口：错误页可能出现在全屏/横屏中，系统栏不可见时必须能退出。
   final VoidCallback? onBack;
@@ -1203,6 +1239,19 @@ class _PlayerErrorView extends ConsumerWidget {
                     ),
                     child: Text(FlutterI18n.translate(context, 'common.retry')),
                   ),
+                  if (sourceTitle.trim().isNotEmpty) ...[
+                    const SizedBox(height: 4),
+                    TextButton(
+                      // 源本身不可用时，到搜索页用标题重新聚合搜索换源。
+                      onPressed: () {
+                        SearchIntent.instance.request(sourceTitle);
+                        context.go(AppRoutes.search);
+                      },
+                      child: Text(
+                        FlutterI18n.translate(context, 'player.switchSource'),
+                      ),
+                    ),
+                  ],
                 ],
               ),
             ),

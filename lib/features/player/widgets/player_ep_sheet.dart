@@ -19,9 +19,18 @@ Future<T?> showPlayerSheet<T>(
   required String title,
   required Widget child,
 }) {
+  // 横屏默认最大高度只有屏高的 9/16，选集列表会被截得很矮；
+  // 横屏放开高度限制（85% 屏高）、整体限宽 480 居中，竖屏行为不变。
+  final size = MediaQuery.sizeOf(context);
+  final isLandscape = size.width > size.height;
   return showModalBottomSheet<T>(
     context: context,
     backgroundColor: AppTokens.surface,
+    isScrollControlled: isLandscape,
+    constraints: BoxConstraints(
+      maxWidth: 480,
+      maxHeight: isLandscape ? size.height * 0.85 : double.infinity,
+    ),
     shape: const RoundedRectangleBorder(
       borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
     ),
