@@ -1,7 +1,7 @@
 import 'package:drift/native.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_i18n/flutter_i18n.dart';
-import 'package:flutter_localizations/flutter_localizations.dart';
+import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:grain_video/core/widgets/app_tab_scope.dart';
@@ -9,6 +9,8 @@ import 'package:grain_video/data/db/database.dart';
 import 'package:grain_video/data/db/repositories.dart';
 import 'package:grain_video/features/search/pages/search_page.dart';
 import 'package:grain_video/features/search/providers/search_providers.dart';
+import 'package:flutter_localizations/flutter_localizations.dart'
+    show GlobalWidgetsLocalizations;
 
 /// search.* i18n key 已合入 assets/l10n（zh/en）。
 /// 断言一律经 [tr] 取当前 locale 的真实文案，与语种/文案修改解耦。

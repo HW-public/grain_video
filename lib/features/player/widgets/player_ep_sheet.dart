@@ -1,6 +1,6 @@
 import 'dart:async';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_i18n/flutter_i18n.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -300,7 +300,7 @@ class _PreloadTile extends ConsumerWidget {
         style: const TextStyle(fontSize: 11, color: AppTokens.textTertiary),
       ),
       value: enabled,
-      activeColor: AppTokens.defaultPalette.primary,
+      activeThumbColor: AppTokens.defaultPalette.primary,
       onChanged: (v) =>
           unawaited(ref.read(preloadNextProvider.notifier).set(v)),
     );

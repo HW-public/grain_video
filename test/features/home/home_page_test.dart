@@ -1,6 +1,6 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_i18n/flutter_i18n.dart';
-import 'package:flutter_localizations/flutter_localizations.dart';
+import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:grain_video/app.dart';
@@ -8,6 +8,8 @@ import 'package:grain_video/core/widgets/app_bottom_nav.dart';
 import 'package:grain_video/data/db/database.dart';
 import 'package:grain_video/features/home/pages/home_page.dart';
 import 'package:grain_video/features/home/providers/home_providers.dart';
+import 'package:flutter_localizations/flutter_localizations.dart'
+    show GlobalWidgetsLocalizations;
 
 void main() {
   testWidgets('home page matches 4:31 frame: no app bar, nav, empty state', (

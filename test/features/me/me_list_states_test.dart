@@ -1,8 +1,8 @@
 import 'dart:async';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_i18n/flutter_i18n.dart';
-import 'package:flutter_localizations/flutter_localizations.dart';
+import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -13,6 +13,8 @@ import 'package:grain_video/features/me/pages/follows_page.dart';
 import 'package:grain_video/features/me/pages/watch_history_page.dart';
 import 'package:grain_video/features/me/providers/me_providers.dart';
 import 'package:grain_video/features/me/widgets/me_empty_state.dart';
+import 'package:flutter_localizations/flutter_localizations.dart'
+    show GlobalWidgetsLocalizations;
 
 Widget _app(Widget page, List<Override> overrides) => ProviderScope(
   // 同类型页面二次 pump 时强制换容器，避免旧骨架动画/Provider 泄漏到下一阶段。

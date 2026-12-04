@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_i18n/flutter_i18n.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -49,6 +49,9 @@ class _ExtensionsRepoPageState extends ConsumerState<ExtensionsRepoPage> {
       context,
       'extensions.importFailed',
     );
+    // 跨 await 的错误文案：提前捕获翻译函数，避免 async gap 直接
+    // 使用 context（use_build_context_synchronously）。
+    String errorText(Object e) => friendlyError(context, e);
     String message;
     try {
       final imported = await controller.importWasm(trimmed);
@@ -58,8 +61,7 @@ class _ExtensionsRepoPageState extends ConsumerState<ExtensionsRepoPage> {
           '$importedPrefix: ${imported.info.name} '
           '${imported.info.version}';
     } catch (e) {
-      message =
-          '$failedPrefix: ${context.mounted ? friendlyError(context, e) : e}';
+      message = '$failedPrefix: ${context.mounted ? errorText(e) : e}';
     }
     if (!context.mounted) return;
     messenger
@@ -78,6 +80,9 @@ class _ExtensionsRepoPageState extends ConsumerState<ExtensionsRepoPage> {
       context,
       'extensions.updateFailed',
     );
+    // 跨 await 的错误文案：提前捕获翻译函数，避免 async gap 直接
+    // 使用 context（use_build_context_synchronously）。
+    String errorText(Object e) => friendlyError(context, e);
     String message;
     try {
       await controller.install(release);
@@ -86,8 +91,7 @@ class _ExtensionsRepoPageState extends ConsumerState<ExtensionsRepoPage> {
       ref.invalidate(pluginManagerProvider);
       message = '$installedPrefix: ${release.version}';
     } catch (e) {
-      message =
-          '$failedPrefix: ${context.mounted ? friendlyError(context, e) : e}';
+      message = '$failedPrefix: ${context.mounted ? errorText(e) : e}';
     }
     if (!context.mounted) return;
     messenger

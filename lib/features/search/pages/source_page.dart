@@ -1,6 +1,6 @@
 import 'dart:async';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_staggered_grid_view/flutter_staggered_grid_view.dart';
 import 'package:go_router/go_router.dart';
@@ -259,7 +259,10 @@ class _LatestGridState extends ConsumerState<_LatestGrid> {
           // RefreshIndicator 不消费错误，这里兜底避免未捕获异步异常。
           onRefresh: () async {
             try {
-              await ref.refresh(sourceLatestProvider(widget.entry).future);
+              // useResult：刷新结果本身不需要，但需“使用”返回值。
+              final _ = await ref.refresh(
+                sourceLatestProvider(widget.entry).future,
+              );
             } on Object catch (e) {
               AppLogger.w('source', 'refresh failed', e);
             }

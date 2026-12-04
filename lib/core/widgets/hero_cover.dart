@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// 封面共享元素（用户拍板 2026-12-01「主页到播放的过渡动画」）：
 /// 入口卡片封面与播放页首帧用同一 Hero tag，点击后封面原地放大飞入

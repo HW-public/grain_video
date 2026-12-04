@@ -11,6 +11,10 @@ dependencies:
     sdk: flutter
   flutter_localizations:
     sdk: flutter
+  # Flutter 3.47+ 把 Material/Cupertino 组件库从 flutter 包拆出：
+  # package:flutter/material.dart 已废弃，统一改用这两个包。
+  material_ui: ^1.12.0
+  cupertino_ui: ^1.1.7
 
   cupertino_icons: ^1.0.8 # iOS 风格图标
   flutter_riverpod: ^3.3.2 # 状态管理

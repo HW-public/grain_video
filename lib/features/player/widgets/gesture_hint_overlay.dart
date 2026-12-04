@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_i18n/flutter_i18n.dart';
 
 /// 首次进播放页的手势引导浮层（D4）：三宫格手势图示 +

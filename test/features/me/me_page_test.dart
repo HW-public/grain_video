@@ -1,7 +1,7 @@
 import 'package:drift/native.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_i18n/flutter_i18n.dart';
-import 'package:flutter_localizations/flutter_localizations.dart';
+import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:grain_video/core/theme/app_theme.dart';
@@ -16,6 +16,8 @@ import 'package:grain_video/features/me/pages/watch_history_page.dart';
 import 'package:grain_video/features/me/routes.dart';
 import 'package:grain_video/features/me/widgets/theme_preview_card.dart';
 import 'package:grain_video/router.dart';
+import 'package:flutter_localizations/flutter_localizations.dart'
+    show GlobalWidgetsLocalizations;
 
 /// 与 lib/app.dart 一致的 i18n 委托（每次新建，避免测试间共享缓存）。
 List<LocalizationsDelegate<dynamic>> _localizationsDelegates() {

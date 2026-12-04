@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// 共享底部导航（设计稿「底部导航」帧 5:67）：首页 / 搜索 / 我的。
 ///
