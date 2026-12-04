@@ -8,6 +8,7 @@ import '../../../core/exceptions/error_text.dart';
 import '../../../core/services/download_gateway.dart';
 import '../../../core/settings/app_settings.dart';
 import '../../../core/theme/tokens.dart';
+import '../../../extension/models.dart';
 import '../providers/player_providers.dart';
 
 /// 亮底弹层骨架（选集/倍速共用）：surface 底 + 深色文字，选中=主色。
@@ -83,64 +84,103 @@ Future<void> showPlayerEpSheet(BuildContext context) {
               ),
             ),
           )
-        : ListView.builder(
-            shrinkWrap: true,
-            itemCount: episodes.length,
-            itemBuilder: (_, i) {
-              final current = i == state.currentEpIndex;
-              final title = episodes[i].title.isEmpty
-                  ? '${i + 1}'
-                  : episodes[i].title;
-              return ListTile(
-                dense: true,
-                title: Text(
-                  title,
-                  style: TextStyle(
-                    color: current
-                        ? AppTokens.defaultPalette.primary
-                        : AppTokens.textPrimary,
-                    fontWeight: current ? FontWeight.w700 : FontWeight.w500,
-                  ),
-                ),
-                trailing: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    if (current)
-                      Icon(
-                        Icons.check,
-                        color: AppTokens.defaultPalette.primary,
-                      ),
-                    // 下载入口：就地入队 + 图标变勾动画（不跳页）。
-                    // 当前集也显示（单集番剧否则永远看不到下载入口）。
-                    _EnqueueDownloadIcon(
-                      params: {
-                        'pkg': ProviderScope.containerOf(
-                          context,
-                        ).read(playerControllerProvider).args.src,
-                        'bangumi': ProviderScope.containerOf(
-                          context,
-                        ).read(playerControllerProvider).args.bangumi,
-                        'ep': episodes[i].url,
-                        'title': ProviderScope.containerOf(
-                          context,
-                        ).read(playerControllerProvider).args.title,
-                        'eptitle': episodes[i].title,
-                      },
-                    ),
-                  ],
-                ),
-                onTap: () {
-                  Navigator.of(context).pop();
-                  unawaited(
-                    ProviderScope.containerOf(context)
-                        .read(playerControllerProvider.notifier)
-                        .switchEpisode(episodes[i].url),
-                  );
-                },
-              );
-            },
+        : _EpisodeList(
+            episodes: episodes,
+            currentEpIndex: state.currentEpIndex,
           ),
   );
+}
+
+/// 选集列表：打开时滚到当前集附近（长番 200+ 集时不用从头滑）。
+class _EpisodeList extends ConsumerStatefulWidget {
+  const _EpisodeList({required this.episodes, required this.currentEpIndex});
+
+  final List<Episode> episodes;
+  final int currentEpIndex;
+
+  @override
+  ConsumerState<_EpisodeList> createState() => _EpisodeListState();
+}
+
+class _EpisodeListState extends ConsumerState<_EpisodeList> {
+  static const _itemExtent = 48.0;
+
+  late final ScrollController _scroll = ScrollController(
+    initialScrollOffset: widget.currentEpIndex > 0
+        ? widget.currentEpIndex * _itemExtent
+        : 0,
+  );
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final episodes = widget.episodes;
+    // 跟随控制器：弹层打开期间自动播下一集时高亮不会停在旧行。
+    final currentIndex = ref
+        .watch(playerControllerProvider)
+        .currentEpIndex;
+    return ListView.builder(
+      controller: _scroll,
+      shrinkWrap: true,
+      itemCount: episodes.length,
+      itemBuilder: (context, i) {
+        final current = i == currentIndex;
+        final title = episodes[i].title.isEmpty
+            ? '${i + 1}'
+            : episodes[i].title;
+        final state = ProviderScope.containerOf(
+          context,
+        ).read(playerControllerProvider);
+        return ListTile(
+          dense: true,
+          title: Text(
+            title,
+            style: TextStyle(
+              color: current
+                  ? AppTokens.defaultPalette.primary
+                  : AppTokens.textPrimary,
+              fontWeight: current ? FontWeight.w700 : FontWeight.w500,
+            ),
+          ),
+          trailing: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (current)
+                Icon(
+                  Icons.check,
+                  color: AppTokens.defaultPalette.primary,
+                ),
+              // 下载入口：就地入队 + 图标变勾动画（不跳页）。
+              // 当前集也显示（单集番剧否则永远看不到下载入口）。
+              _EnqueueDownloadIcon(
+                params: {
+                  'pkg': state.args.src,
+                  'bangumi': state.args.bangumi,
+                  'ep': episodes[i].url,
+                  'title': state.args.title,
+                  'eptitle': episodes[i].title,
+                  'cover': state.cover,
+                },
+              ),
+            ],
+          ),
+          onTap: () {
+            Navigator.of(context).pop();
+            unawaited(
+              ProviderScope.containerOf(context)
+                  .read(playerControllerProvider.notifier)
+                  .switchEpisode(episodes[i].url),
+            );
+          },
+        );
+      },
+    );
+  }
 }
 
 /// 倍速弹层：「播放设置」内 chips 单选（帧 86:225：五档均分一行，
@@ -326,7 +366,9 @@ class _EnqueueDownloadIconState extends State<_EnqueueDownloadIcon> {
               widget.params['ep'] ?? '',
             ) ??
             false;
-        if (enqueued) return const SizedBox.shrink();
+        // _done 的 900ms 内保持显示对勾动画，否则入队瞬间就被隐藏、
+        // 用户看不到任何确认反馈。
+        if (enqueued && !_done) return const SizedBox.shrink();
         return child!;
       },
       child: IconButton(

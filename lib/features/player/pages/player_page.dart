@@ -45,8 +45,15 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
   );
 
   bool _immersive = false;
-  bool _controlsVisible = false;
+
+  /// 进页即显示控制层：否则首次进入只有裸画面（返回/播放/进度条都不可见），
+  /// 手势提示浮层还会吞掉第一下点击。
+  bool _controlsVisible = true;
   Timer? _progressTimer;
+
+  /// 播放中控制层 3s 后自动隐藏（主流做法）；暂停/锁屏/错误时保持显示。
+  Timer? _autoHideTimer;
+  StreamSubscription<bool>? _playingSub;
 
   /// 全屏过渡动画（用户拍板 2026-12-01：虚拟旋转）：
   /// 0=竖屏小窗，1=全屏。横屏源在过渡中同步旋转 90°；
@@ -104,6 +111,17 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       unawaited(controller.load(widget.args));
+      // 播放状态驱动控制层自动显隐（暂停常显、播放 3s 后隐藏）。
+      // 测试环境未初始化 MediaKit，playerProvider 会抛错，忽略即可。
+      try {
+        _playingSub ??= ref
+            .read(playerProvider)
+            .stream
+            .playing
+            .listen(_onPlayingChanged);
+      } on Object {
+        // 测试/无原生环境：不启用自动隐藏。
+      }
       // 记录进入播放页时的系统亮度/音量，切后台/退出时恢复。独立异步，
       // 不阻塞起播（测试环境无平台通道时静默跳过）。
       unawaited(_captureInitialAvState());
@@ -129,6 +147,8 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _progressTimer?.cancel();
+    _autoHideTimer?.cancel();
+    unawaited(_playingSub?.cancel());
     _fs.dispose();
     // 退出播放页：先暂停单例 Player（否则返回后视频还在出声），再落库。
     _controller?.pauseOnExit();
@@ -230,6 +250,54 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
     }
   }
 
+  /// 播放中 3s 无操作自动隐藏控制层（主流做法）；暂停/锁屏/错误时保持显示。
+  void _scheduleAutoHide() {
+    _autoHideTimer?.cancel();
+    if (!mounted) return;
+    final state = ref.read(playerControllerProvider);
+    if (state.locked || state.hasError) return;
+    final bool playing;
+    try {
+      playing = ref.read(playerProvider).state.playing;
+    } on Object {
+      return; // 测试/无原生环境。
+    }
+    if (!playing) return;
+    _autoHideTimer = Timer(const Duration(seconds: 3), () {
+      if (!mounted) return;
+      final current = ref.read(playerControllerProvider);
+      if (current.locked || current.hasError) return;
+      final bool stillPlaying;
+      try {
+        stillPlaying = ref.read(playerProvider).state.playing;
+      } on Object {
+        return;
+      }
+      if (!stillPlaying) return;
+      if (_controlsVisible) setState(() => _controlsVisible = false);
+    });
+  }
+
+  void _onPlayingChanged(bool playing) {
+    if (!mounted) return;
+    if (playing) {
+      _scheduleAutoHide();
+    } else {
+      // 暂停：控制层常显，方便继续。
+      _autoHideTimer?.cancel();
+      if (!_controlsVisible) setState(() => _controlsVisible = true);
+    }
+  }
+
+  void _toggleControls() {
+    setState(() => _controlsVisible = !_controlsVisible);
+    if (_controlsVisible) {
+      _scheduleAutoHide();
+    } else {
+      _autoHideTimer?.cancel();
+    }
+  }
+
   /// 横屏源是否走真实横屏（已拿到视频尺寸且宽>高）。
   bool _isLandscapeSource(PlayerViewState state) =>
       state.videoWidth > 0 && state.videoHeight > 0 && !state.isPortraitSource;
@@ -244,6 +312,7 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
       _immersive = true;
       _controlsVisible = true;
     });
+    _scheduleAutoHide();
     if (landscape) {
       _fs.value = 0;
       await _setOrientations(const [
@@ -305,6 +374,9 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
   Widget build(BuildContext context) {
     final state = ref.watch(playerControllerProvider);
     _syncProgressTimer(state);
+    if (state.locked || state.hasError) {
+      _autoHideTimer?.cancel();
+    }
 
     // 换集时（loading 但已有选集）不切走整页：正文与选集列表保持，
     // 只有视频区回到海报态。仅首次进入（选集未就绪）显示加载页。
@@ -368,6 +440,11 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
         ),
       );
     }
+    if (!state.hasError) {
+      // 错误恢复后复位：否则第二次在（重新进入的）全屏里出错时不再
+      // 自动退出横屏，用户会停在系统栏隐藏的横置错误页。
+      _errorExitScheduled = false;
+    }
     if (state.hasError) {
       // 全屏（尤其真实横屏）中出错：先退出沉浸/横屏，否则用户会停在
       // 一张横置、系统栏隐藏的错误页上。
@@ -429,14 +506,18 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
             onPopInvokedWithResult: (didPop, _) {
               if (!didPop) unawaited(_exitImmersive());
             },
-            child: PlayerVideoArea(
-              title: state.args.title,
-              immersive: true,
-              controlsVisible: _controlsVisible,
-              onToggleControls: () =>
-                  setState(() => _controlsVisible = !_controlsVisible),
-              onBack: () => unawaited(_exitImmersive()),
-              onFullscreen: () => unawaited(_exitImmersive()),
+            child: Listener(
+              behavior: HitTestBehavior.translucent,
+              onPointerDown: (_) => _scheduleAutoHide(),
+              onPointerMove: (_) => _scheduleAutoHide(),
+              child: PlayerVideoArea(
+                title: state.args.title,
+                immersive: true,
+                controlsVisible: _controlsVisible,
+                onToggleControls: _toggleControls,
+                onBack: () => unawaited(_exitImmersive()),
+                onFullscreen: () => unawaited(_exitImmersive()),
+              ),
             ),
           ),
         ),
@@ -474,11 +555,25 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
                   builder: (context, constraints) {
                     final screenW = constraints.maxWidth;
                     final screenH = constraints.maxHeight;
-                    final portraitVideoHeight =
-                        (screenW / AppTokens.coverRatioVideo)
-                            .clamp(0.0, screenH)
-                            .toDouble();
-                    return AnimatedBuilder(
+                    final baseHeight = (screenW / AppTokens.coverRatioVideo)
+                        .clamp(0.0, screenH)
+                        .toDouble();
+                    // 竖屏源按真实比例加高视频区（9:16 不再只占屏宽 31%），
+                    // 上限 62% 屏高给正文留空间；横屏源保持 16:9。
+                    final sourceHeight =
+                        state.isPortraitSource && state.videoWidth > 0
+                        ? screenW * state.videoHeight / state.videoWidth
+                        : baseHeight;
+                    final portraitVideoHeight = sourceHeight
+                        .clamp(baseHeight, screenH * 0.62)
+                        .toDouble();
+                    // 元数据到达时高度平滑过渡，避免布局突然跳一下。
+                    return TweenAnimationBuilder<double>(
+                      tween: Tween<double>(end: portraitVideoHeight),
+                      duration: const Duration(milliseconds: 240),
+                      curve: Curves.easeOutCubic,
+                      builder: (context, animatedVideoHeight, _) =>
+                          AnimatedBuilder(
                       animation: _fs,
                       builder: (context, _) {
                         final t = Curves.easeInOutCubic.transform(_fs.value);
@@ -488,15 +583,15 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
                         final targetH = portraitSource ? screenH : screenW;
                         double lerp(double a, double b) => a + (b - a) * t;
                         final w = lerp(screenW, targetW);
-                        final h = lerp(portraitVideoHeight, targetH);
+                        final h = lerp(animatedVideoHeight, targetH);
                         final angle = portraitSource ? 0.0 : t * (math.pi / 2);
                         // 中心从「顶部横条的中线」移到屏幕中心。
                         final cx = screenW / 2;
-                        final cy = lerp(portraitVideoHeight / 2, screenH / 2);
+                        final cy = lerp(animatedVideoHeight / 2, screenH / 2);
                         return Stack(
                           children: [
                             Positioned(
-                              top: portraitVideoHeight,
+                              top: animatedVideoHeight,
                               left: 0,
                               right: 0,
                               bottom: 0,
@@ -512,22 +607,26 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
                               height: h,
                               child: Transform.rotate(
                                 angle: angle,
-                                child: PlayerVideoArea(
-                                  title: state.args.title,
-                                  immersive: _immersive,
-                                  controlsVisible: _controlsVisible,
-                                  onToggleControls: () => setState(
-                                    () => _controlsVisible = !_controlsVisible,
+                                child: Listener(
+                                  behavior: HitTestBehavior.translucent,
+                                  onPointerDown: (_) => _scheduleAutoHide(),
+                                  onPointerMove: (_) => _scheduleAutoHide(),
+                                  child: PlayerVideoArea(
+                                    title: state.args.title,
+                                    immersive: _immersive,
+                                    controlsVisible: _controlsVisible,
+                                    onToggleControls: _toggleControls,
+                                    // 竖屏顶栏返回（帧 21:18 左上 ‹）；
+                                    // 全屏顶栏返回退出全屏。
+                                    onBack: _immersive
+                                        ? () => unawaited(_exitImmersive())
+                                        : () =>
+                                              Navigator.of(context).maybePop(),
+                                    // 竖屏全屏键=进入全屏；全屏控制条=退出全屏。
+                                    onFullscreen: _immersive
+                                        ? () => unawaited(_exitImmersive())
+                                        : _enterImmersive,
                                   ),
-                                  // 竖屏顶栏返回（帧 21:18 左上 ‹）；
-                                  // 全屏顶栏返回退出全屏。
-                                  onBack: _immersive
-                                      ? () => unawaited(_exitImmersive())
-                                      : () => Navigator.of(context).maybePop(),
-                                  // 竖屏全屏键=进入全屏；全屏控制条=退出全屏。
-                                  onFullscreen: _immersive
-                                      ? () => unawaited(_exitImmersive())
-                                      : _enterImmersive,
                                 ),
                               ),
                             ),
@@ -536,6 +635,7 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
                           ],
                         );
                       },
+                    ),
                     );
                   },
                 ),
@@ -564,6 +664,9 @@ class _PortraitBodyState extends ConsumerState<_PortraitBody> {
   String? _lastAligned;
   var _groupStart = 0;
 
+  /// 重建后的第一次对齐检查：PageStorage 恢复了滚动位置就跳过自动定位。
+  var _didRestoreScrollCheck = false;
+
   @override
   void dispose() {
     _scroll.dispose();
@@ -587,6 +690,13 @@ class _PortraitBodyState extends ConsumerState<_PortraitBody> {
       if (!_scroll.hasClients) {
         _lastAligned = null; // 等下一次 build 重试
         return;
+      }
+      // 全屏往返会重建正文层：PageStorage 已恢复滚动位置时不要抢回当前集。
+      if (!_didRestoreScrollCheck) {
+        _didRestoreScrollCheck = true;
+        if (_scroll.position.pixels > 0) {
+          return;
+        }
       }
       final localIndex = index - _groupStart;
       final target = (localIndex * 49.0)
@@ -685,6 +795,9 @@ class _PortraitBodyState extends ConsumerState<_PortraitBody> {
         borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
       ),
       child: CustomScrollView(
+        // 进/退真实横屏全屏会重建正文层；PageStorageKey 让滚动位置
+        // 在重建后恢复，不回到顶部。
+        key: const PageStorageKey('player-portrait-body'),
         controller: _scroll,
         slivers: [
           SliverPadding(
@@ -772,6 +885,18 @@ class _PortraitBodyState extends ConsumerState<_PortraitBody> {
                     ),
                   ),
                   const SizedBox(height: AppTokens.space4),
+                  // 简介放在选集上面（用户 2026-12-04 拍板）。
+                  Text(
+                    FlutterI18n.translate(context, 'player.synopsis'),
+                    style: TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w700,
+                      color: cs.onSurface,
+                    ),
+                  ),
+                  const SizedBox(height: AppTokens.space2),
+                  DescriptionBlock(text: state.description),
+                  const SizedBox(height: AppTokens.space4),
                   if (state.episodes.isNotEmpty) ...[
                     Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -825,7 +950,12 @@ class _PortraitBodyState extends ConsumerState<_PortraitBody> {
                           .retryLoadDetail(),
                     ),
                     icon: const Icon(Icons.refresh, size: 18),
-                    label: const Text('选集加载失败，点击重试'),
+                    label: Text(
+                      FlutterI18n.translate(
+                        context,
+                        'player.episodeLoadFailed',
+                      ),
+                    ),
                   ),
                 ),
               ),
@@ -857,26 +987,6 @@ class _PortraitBodyState extends ConsumerState<_PortraitBody> {
                 },
               ),
             ),
-          SliverPadding(
-            padding: const EdgeInsets.fromLTRB(16, 16, 16, 16),
-            sliver: SliverToBoxAdapter(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    FlutterI18n.translate(context, 'player.synopsis'),
-                    style: TextStyle(
-                      fontSize: 16,
-                      fontWeight: FontWeight.w700,
-                      color: cs.onSurface,
-                    ),
-                  ),
-                  const SizedBox(height: AppTokens.space2),
-                  DescriptionBlock(text: state.description),
-                ],
-              ),
-            ),
-          ),
         ],
       ),
     );
@@ -884,7 +994,7 @@ class _PortraitBodyState extends ConsumerState<_PortraitBody> {
 }
 
 /// 播放页正文骨架：与 [_PortraitBody] 首屏同构（标题/副标题/两枚按钮/
-/// 选集头/chips/列表行），首次详情加载期间占位，减少空白等待感。
+/// 简介/选集头/chips/列表行），首次详情加载期间占位，减少空白等待感。
 class _PlayerBodySkeleton extends StatelessWidget {
   const _PlayerBodySkeleton();
 
@@ -912,6 +1022,19 @@ class _PlayerBodySkeleton extends StatelessWidget {
             ],
           ),
           const SizedBox(height: AppTokens.space4),
+          // 简介（正式页顺序：简介在选集上面）。
+          const SkeletonBox(width: 56, height: 16, radius: 4),
+          const SizedBox(height: AppTokens.space2),
+          const SkeletonBox(height: 12, radius: 4),
+          const SizedBox(height: AppTokens.space2),
+          const SkeletonBox(height: 12, radius: 4),
+          const SizedBox(height: AppTokens.space2),
+          const Align(
+            alignment: Alignment.centerLeft,
+            child: SkeletonBox(width: 180, height: 12, radius: 4),
+          ),
+          const SizedBox(height: AppTokens.space4),
+          // 选集。
           const SkeletonBox(width: 56, height: 16, radius: 4),
           const SizedBox(height: AppTokens.space3),
           const Row(
@@ -999,10 +1122,11 @@ class _PlayerErrorView extends ConsumerWidget {
                   ),
                   const SizedBox(height: 12),
                   FilledButton.tonal(
+                    // 就地重开当前流；只有取流阶段失败才回退完整 load。
                     onPressed: () => unawaited(
                       ref
                           .read(playerControllerProvider.notifier)
-                          .load(ref.read(playerControllerProvider).args),
+                          .retryPlayback(),
                     ),
                     child: Text(FlutterI18n.translate(context, 'common.retry')),
                   ),

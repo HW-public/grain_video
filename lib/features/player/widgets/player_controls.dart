@@ -97,10 +97,13 @@ class _PlayerSeekBarState extends State<PlayerSeekBar> {
           onHorizontalDragEnd: (_) => _commit(),
           onHorizontalDragCancel: () => setState(() => _dragFraction = null),
           child: SizedBox(
-            height: 28,
+            // 28→20：进度条视觉上向控制行靠近一点（用户 2026-12-04 反馈），
+            // 20 的高度仍可舒适点按/拖动。
+            height: 20,
             child: Align(
               alignment: Alignment.center,
               child: Stack(
+                clipBehavior: Clip.none,
                 alignment: Alignment.centerLeft,
                 children: [
                   Container(
@@ -132,6 +135,41 @@ class _PlayerSeekBarState extends State<PlayerSeekBar> {
                       ),
                     ),
                   ),
+                  // 拖动中的目标时间气泡（主流做法）。
+                  if (_dragFraction != null)
+                    Positioned(
+                      left:
+                          (fraction * constraints.maxWidth - 30).clamp(
+                            0.0,
+                            constraints.maxWidth - 60,
+                          ),
+                      top: -30,
+                      child: IgnorePointer(
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 4,
+                          ),
+                          decoration: BoxDecoration(
+                            color: const Color(0xd9000000),
+                            borderRadius: BorderRadius.circular(6),
+                          ),
+                          child: Text(
+                            formatDuration(
+                              Duration(
+                                milliseconds:
+                                    (fraction * widget.duration.inMilliseconds)
+                                        .round(),
+                              ),
+                            ),
+                            style: const TextStyle(
+                              fontSize: 11,
+                              color: Colors.white,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
                 ],
               ),
             ),

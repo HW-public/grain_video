@@ -79,14 +79,39 @@ void main() {
     final b = StringBuffer()
       ..writeln('#EXTM3U')
       ..writeln('#EXTINF:2,');
-    for (var i = 0; i < 9; i++) {
-      b.writeln('seg$i.ts');
-      b.writeln('#EXTINF:2,');
+    for (var i = 0; i < 5; i++) {
+      b
+        ..writeln('seg$i.ts')
+        ..writeln('#EXTINF:2,');
     }
-    b.writeln('http://other.example/ad.ts');
+    b
+      ..writeln('#EXT-X-DISCONTINUITY')
+      ..writeln('#EXTINF:2,')
+      ..writeln('http://other.example/ad.ts')
+      ..writeln('#EXT-X-DISCONTINUITY')
+      ..writeln('#EXTINF:2,');
+    for (var i = 5; i < 9; i++) {
+      b
+        ..writeln('seg$i.ts')
+        ..writeln('#EXTINF:2,');
+    }
     final out = filterHlsPlaylist(b.toString(), base)!;
     expect(out, contains('https://example.com/main/seg0.ts'));
     expect(out, contains('https://example.com/main/seg8.ts'));
     expect(out, isNot(contains('ad.ts')));
+  });
+
+  test('无断点的多目录片源不处理（避免误删正片后半段）', () {
+    final b = StringBuffer()
+      ..writeln('#EXTM3U')
+      ..writeln('#EXTINF:2,');
+    for (var i = 0; i < 19; i++) {
+      b
+        ..writeln('/20260101/MAIN/hls/m$i.ts')
+        ..writeln('#EXTINF:2,');
+    }
+    b
+      ..writeln('/20260101/PART2/hls/end.ts');
+    expect(filterHlsPlaylist(b.toString(), base), isNull);
   });
 }

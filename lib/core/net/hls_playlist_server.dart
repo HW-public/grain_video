@@ -35,9 +35,15 @@ class HlsPlaylistServer {
     Map<String, String> headers,
   ) async {
     final cached = _cache[url];
-    if (cached != null &&
-        DateTime.now().difference(cached.at) < const Duration(minutes: 5)) {
-      return cached.prepared;
+    if (cached != null) {
+      // 命中过（含「无广告、无需处理」的负缓存）：正缓存 5 分钟，
+      // 负缓存 1 分钟，避免没有广告的源每次打开都重复拉两遍列表。
+      final ttl = cached.prepared == null
+          ? const Duration(minutes: 1)
+          : const Duration(minutes: 5);
+      if (DateTime.now().difference(cached.at) < ttl) {
+        return cached.prepared;
+      }
     }
     try {
       final base = Uri.parse(url);
@@ -57,6 +63,8 @@ class HlsPlaylistServer {
       final filtered = filterHlsPlaylist(text, playlistUrl);
       if (filtered == null || filtered == text) {
         // 没有广告可过滤（或过滤不可靠）：不启用本地列表，保持原行为。
+        // 记负缓存，短时间内的重开不再重复拉取。
+        _cache[url] = _Cached(null, DateTime.now());
         return null;
       }
       final local = await _serve(filtered);
@@ -112,8 +120,17 @@ class HlsPlaylistServer {
     _entries.removeWhere(
       (_, e) => now.difference(e.createdAt) > const Duration(hours: 2),
     );
-    if (_entries.length > _maxEntries) {
-      _entries.remove(_entries.keys.first);
+    // 每个播放列表占 master+media 两条：按对淘汰，避免只删掉媒体列表、
+    // 主列表还在，导致命中缓存的本地 URL 变成 404。
+    while (_entries.length > _maxEntries) {
+      final oldest = _entries.keys.first;
+      final base = oldest.endsWith('m')
+          ? oldest.substring(0, oldest.length - 1)
+          : oldest;
+      _entries
+        ..remove(oldest)
+        ..remove(base)
+        ..remove('${base}m');
     }
     return 'http://127.0.0.1:${server.port}/$id.m3u8';
   }
@@ -136,6 +153,8 @@ class HlsPlaylistServer {
     }();
     _starting = future;
     await future;
+    // 启动失败：清掉缓存的 Future，下次打开还能重试。
+    if (_server == null) _starting = null;
     return _server;
   }
 
@@ -175,7 +194,8 @@ class _Entry {
 class _Cached {
   const _Cached(this.prepared, this.at);
 
-  final PreparedHls prepared;
+  /// null 表示「已检查、无需本地列表」（负缓存）。
+  final PreparedHls? prepared;
   final DateTime at;
 }
 
@@ -212,9 +232,13 @@ Uri? _firstVariant(String text, Uri base) {
 
 /// 过滤广告段并改写为绝对 URL；不可靠时返回 null（调用方不做处理）。
 ///
-/// 规则：统计所有分片 URL 的目录，占比 ≥90% 的目录视为正片；其余目录
-/// 的分片（广告）连同其 `#EXT-X-DISCONTINUITY` / `METHOD=NONE` 一起丢弃。
-/// 正片占比不足或过滤后分片太少时不处理，避免误伤多段拼接的片源。
+/// 规则（宁可不处理，不误伤正片）：
+/// 1. 按 `#EXT-X-DISCONTINUITY` 把列表切成块；**没有断点**的列表一律不动
+///    （多段拼接的正片常见多个目录，不能按目录全局删）；
+/// 2. 只有「块长度 ≤30 段、整块都在非主目录、且不是首块」的短块才判定
+///    为广告块（广告插播的典型形态）；
+/// 3. 正片（主目录）占比必须 ≥90%，否则不处理；
+/// 4. 相对地址（分片、AES key、EXT-X-MAP）全部改写为绝对地址。
 String? filterHlsPlaylist(String text, Uri base) {
   final lines = text
       .replaceAll('\r', '')
@@ -225,27 +249,51 @@ String? filterHlsPlaylist(String text, Uri base) {
   if (lines.length < 3 || !lines.first.startsWith('#EXTM3U')) return null;
   if (text.contains('#EXT-X-STREAM-INF')) return null; // 主列表不在这里处理
 
-  // 目录分布。
-  final dirCount = <String, int>{};
+  // 第一遍：按断点切块，统计每块的分片目录。
+  final blockDirs = <int, List<String>>{};
+  var block = 0;
   var total = 0;
+  var hasDiscontinuity = false;
   for (final line in lines) {
+    if (line.startsWith('#EXT-X-DISCONTINUITY')) {
+      block++;
+      hasDiscontinuity = true;
+      continue;
+    }
     if (line.startsWith('#')) continue;
-    final uri = base.resolve(line);
-    final dir = _dirOf(uri);
-    dirCount[dir] = (dirCount[dir] ?? 0) + 1;
+    blockDirs.putIfAbsent(block, () => []).add(_dirOf(base.resolve(line)));
     total++;
   }
-  if (total == 0 || dirCount.length <= 1) return null;
+  if (!hasDiscontinuity || total == 0) return null;
+
+  final dirCount = <String, int>{};
+  for (final dirs in blockDirs.values) {
+    for (final dir in dirs) {
+      dirCount[dir] = (dirCount[dir] ?? 0) + 1;
+    }
+  }
   final dominant = dirCount.entries.reduce(
     (a, b) => a.value >= b.value ? a : b,
   );
   if (dominant.value / total < 0.9) return null;
+
+  // 短且整块不在主目录的块（首块除外）判定为广告块。
+  const maxAdBlockSegments = 30;
+  final adBlocks = <int>{};
+  for (final entry in blockDirs.entries) {
+    if (entry.key == 0 || entry.value.length > maxAdBlockSegments) continue;
+    if (entry.value.every((dir) => dir != dominant.key)) {
+      adBlocks.add(entry.key);
+    }
+  }
+  if (adBlocks.isEmpty) return null;
 
   final out = <String>[];
   final pending = <String>[];
   String? activeKey;
   String? emittedKey;
   var kept = 0;
+  var currentBlock = 0;
 
   // 头部（首个 #EXTINF 之前的标签）直接保留，KEY/MAP 做绝对化。
   var index = 0;
@@ -256,7 +304,10 @@ String? filterHlsPlaylist(String text, Uri base) {
       activeKey = _resolveKey(line, base);
       continue;
     }
-    if (line.startsWith('#EXT-X-DISCONTINUITY')) continue;
+    if (line.startsWith('#EXT-X-DISCONTINUITY')) {
+      currentBlock++;
+      continue;
+    }
     out.add(line.startsWith('#EXT-X-MAP')
         ? _resolveMap(line, base)
         : line);
@@ -270,14 +321,16 @@ String? filterHlsPlaylist(String text, Uri base) {
         activeKey = _resolveKey(line, base);
         continue;
       }
-      if (line.startsWith('#EXT-X-DISCONTINUITY')) continue;
+      if (line.startsWith('#EXT-X-DISCONTINUITY')) {
+        currentBlock++;
+        continue;
+      }
       pending.add(line);
       continue;
     }
     // 分片行。
     final uri = base.resolve(line);
-    final keep = _dirOf(uri) == dominant.key;
-    if (keep) {
+    if (!adBlocks.contains(currentBlock)) {
       if (activeKey != null && activeKey != emittedKey) {
         out.add(activeKey);
         emittedKey = activeKey;

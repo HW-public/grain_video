@@ -211,7 +211,12 @@
     "hintDismiss": "Tap anywhere to start",
     "fitContain": "Fit",
     "fitCover": "Crop",
-    "fitFill": "Stretch"
+    "fitFill": "Stretch",
+    "bufferingText": "Buffering…",
+    "networkUnstable": "Network unstable, retrying…",
+    "episodeLoadFailed": "Failed to load episodes, tap to retry",
+    "playbackEnded": "Playback finished",
+    "replay": "Replay"
   },
   "update": {
     "newVersion": "New version available",

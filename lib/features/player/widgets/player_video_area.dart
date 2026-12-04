@@ -49,6 +49,7 @@ class PlayerVideoArea extends ConsumerWidget {
       child: state.locked
           ? _buildStack(context, ref, controller, state, player)
           : PlayerGestures(
+              immersive: immersive,
               onToggleControls: () => onToggleControls?.call(),
               child: _buildStack(context, ref, controller, state, player),
             ),
@@ -65,19 +66,13 @@ class PlayerVideoArea extends ConsumerWidget {
     return Stack(
       fit: StackFit.expand,
       children: [
-        Center(
-          child: AspectRatio(
-            // 跟随视频真实比例（竖屏源不再塞进 16:9 框）；
-            // 元数据未就绪前按 16:9 兜底。
-            aspectRatio: (state.videoWidth > 0 && state.videoHeight > 0)
-                ? state.videoWidth / state.videoHeight
-                : AppTokens.coverRatioVideo,
-            child: Video(
-              controller: controller,
-              // 画面比例三态（适应/铺满/拉伸），控制行可切。
-              fit: state.fit,
-              controls: null,
-            ),
+        // 不再用 AspectRatio 钉死渲染盒：fit 三态（适应/铺满/拉伸）
+        // 需要余量才能生效（cover 才有东西可裁、fill 才有东西可拉伸）。
+        SizedBox.expand(
+          child: Video(
+            controller: controller,
+            fit: state.fit,
+            controls: null,
           ),
         ),
         // seek 重开流时先盖住最后一帧，避免黑屏闪一下。
@@ -89,19 +84,11 @@ class PlayerVideoArea extends ConsumerWidget {
               duration: const Duration(milliseconds: 180),
               child: frame == null
                   ? const SizedBox.shrink()
-                  : Center(
+                  : Image.memory(
+                      frame,
                       key: ValueKey(frame.hashCode),
-                      child: AspectRatio(
-                        aspectRatio:
-                            (state.videoWidth > 0 && state.videoHeight > 0)
-                            ? state.videoWidth / state.videoHeight
-                            : AppTokens.coverRatioVideo,
-                        child: Image.memory(
-                          frame,
-                          fit: state.fit,
-                          gaplessPlayback: true,
-                        ),
-                      ),
+                      fit: state.fit,
+                      gaplessPlayback: true,
                     ),
             );
           },
@@ -140,7 +127,12 @@ class PlayerVideoArea extends ConsumerWidget {
                   ),
                   const SizedBox(width: 8),
                   Text(
-                    state.stalled ? '网络不稳定，正在重试…' : '缓冲中…',
+                    FlutterI18n.translate(
+                      context,
+                      state.stalled
+                          ? 'player.networkUnstable'
+                          : 'player.bufferingText',
+                    ),
                     style: const TextStyle(fontSize: 12, color: Colors.white),
                   ),
                 ],
@@ -161,10 +153,15 @@ class PlayerVideoArea extends ConsumerWidget {
                   colors: [Color(0x99000000), Colors.transparent],
                 ),
               ),
-              child: Row(
-                children: [
-                  // 返回：竖屏（帧 21:18 左上 ‹）与横屏都显示。
-                  if (onBack != null)
+              // 全屏（真实横屏）时避让刘海/挖孔；竖屏外壳已单独让位，
+              // 这里 top:immersive 避免重复加内边距。
+              child: SafeArea(
+                top: immersive,
+                bottom: false,
+                child: Row(
+                  children: [
+                    // 返回：竖屏（帧 21:18 左上 ‹）与横屏都显示。
+                    if (onBack != null)
                     IconButton(
                       tooltip: 'back',
                       color: Colors.white,
@@ -200,15 +197,16 @@ class PlayerVideoArea extends ConsumerWidget {
                       ],
                     ),
                   ),
-                  // ⋯ 播放设置（帧 21:18/21:21 右上角，竖横屏都有）。
-                  IconButton(
-                    tooltip: 'settings',
-                    color: Colors.white,
-                    iconSize: 20,
-                    icon: const Icon(Icons.more_vert),
-                    onPressed: () => showPlayerSpeedSheet(context),
-                  ),
-                ],
+                    // ⋯ 播放设置（帧 21:18/21:21 右上角，竖横屏都有）。
+                    IconButton(
+                      tooltip: 'settings',
+                      color: Colors.white,
+                      iconSize: 20,
+                      icon: const Icon(Icons.more_vert),
+                      onPressed: () => showPlayerSpeedSheet(context),
+                    ),
+                  ],
+                ),
               ),
             ),
           ),
@@ -262,34 +260,32 @@ class PlayerVideoArea extends ConsumerWidget {
           stream: player.stream.playing,
           builder: (context, _) {
             final playing = player.state.playing;
-            final show = controlsVisible && !state.locked;
+            // 中央键只在暂停时出现（大播放键）；播放中不再盖一个暂停键，
+            // 避免和控制条左下角的暂停/播放重复（主流做法）。
+            final show =
+                controlsVisible && !state.locked && !playing && !state.ended;
             if (!show) return const SizedBox.shrink();
-            return Center(
-              child: GestureDetector(
-                onTap: () =>
-                    ref.read(playerControllerProvider.notifier).toggle(),
-                child: Container(
-                  // 用户拍板 2026-12-01：中央键收敛（64→48），白底降透明度、
-                  // 阴影减淡，不再在竖屏小视频区里成为视觉主角。
-                  width: 48,
-                  height: 48,
-                  decoration: BoxDecoration(
-                    color: Colors.white.withValues(alpha: 0.88),
-                    shape: BoxShape.circle,
-                    boxShadow: const [
-                      BoxShadow(blurRadius: 12, color: Color(0x33000000)),
-                    ],
-                  ),
-                  child: Icon(
-                    playing ? Icons.pause : Icons.play_arrow,
-                    size: 24,
-                    color: AppTokens.darkBg,
-                  ),
-                ),
-              ),
-            );
+            return const Center(child: _CenterPlayButton());
           },
         ),
+        // 播完：结束面板（重播 / 下一集）。
+        if (state.ended && !state.locked)
+          Center(
+            child: _EndedPanel(
+              onReplay: () => unawaited(
+                ref.read(playerControllerProvider.notifier).replay(),
+              ),
+              onNext:
+                  state.currentEpIndex >= 0 &&
+                      state.currentEpIndex + 1 < state.episodes.length
+                  ? () => unawaited(
+                      ref
+                          .read(playerControllerProvider.notifier)
+                          .nextEpisode(),
+                    )
+                  : null,
+            ),
+          ),
         if (immersive && controlsVisible && !state.locked)
           // 底部遮罩：进度条 + 控制条。
           Align(
@@ -304,7 +300,11 @@ class PlayerVideoArea extends ConsumerWidget {
               ),
               padding: const EdgeInsets.fromLTRB(16, 24, 8, 8),
               // 全屏态 onFullscreen 语义为「退出全屏」。
-              child: ImmersiveControls(onExitFullscreen: onFullscreen),
+              // SafeArea 让进度条/按钮避开底部手势条与刘海横屏。
+              child: SafeArea(
+                top: false,
+                child: ImmersiveControls(onExitFullscreen: onFullscreen),
+              ),
             ),
           )
         else if (immersive && state.locked)
@@ -443,6 +443,99 @@ class _GestureHint extends StatelessWidget {
         fontSize: 11,
         height: 1.5,
         color: Colors.white.withValues(alpha: 0.55),
+      ),
+    );
+  }
+}
+
+/// 中央大播放键（暂停时显示）：双击只算一次，避免两次 toggle 相互抵消。
+class _CenterPlayButton extends StatefulWidget {
+  const _CenterPlayButton();
+
+  @override
+  State<_CenterPlayButton> createState() => _CenterPlayButtonState();
+}
+
+class _CenterPlayButtonState extends State<_CenterPlayButton> {
+  DateTime? _lastTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      onTap: () {
+        final now = DateTime.now();
+        final last = _lastTap;
+        _lastTap = now;
+        if (last != null &&
+            now.difference(last) < const Duration(milliseconds: 400)) {
+          return; // 双击的第二下忽略
+        }
+        ProviderScope.containerOf(context)
+            .read(playerControllerProvider.notifier)
+            .toggle();
+      },
+      child: Container(
+        width: 48,
+        height: 48,
+        decoration: BoxDecoration(
+          color: Colors.white.withValues(alpha: 0.88),
+          shape: BoxShape.circle,
+          boxShadow: const [
+            BoxShadow(blurRadius: 12, color: Color(0x33000000)),
+          ],
+        ),
+        child: const Icon(
+          Icons.play_arrow,
+          size: 24,
+          color: AppTokens.darkBg,
+        ),
+      ),
+    );
+  }
+}
+
+/// 播放结束面板：重播 / 下一集。
+class _EndedPanel extends StatelessWidget {
+  const _EndedPanel({required this.onReplay, this.onNext});
+
+  final VoidCallback onReplay;
+  final VoidCallback? onNext;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
+      decoration: BoxDecoration(
+        color: const Color(0xe6000000),
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            FlutterI18n.translate(context, 'player.playbackEnded'),
+            style: const TextStyle(
+              fontSize: 14,
+              fontWeight: FontWeight.w600,
+              color: Colors.white,
+            ),
+          ),
+          const SizedBox(height: 10),
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextButton(
+                onPressed: onReplay,
+                child: Text(FlutterI18n.translate(context, 'player.replay')),
+              ),
+              if (onNext != null)
+                TextButton(
+                  onPressed: onNext,
+                  child: Text(FlutterI18n.translate(context, 'player.next')),
+                ),
+            ],
+          ),
+        ],
       ),
     );
   }

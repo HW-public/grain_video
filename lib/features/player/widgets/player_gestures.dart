@@ -13,7 +13,8 @@ import 'player_controls.dart';
 /// 视频区手势层（用户拍板 2026-11-23）：包在视频 Stack 最外层。
 ///
 /// - 单击：显隐控制层；
-/// - 双击：左/右半屏 回退/前进 10 秒（闪现反馈）；
+/// - 双击：**竖屏页任意位置都是暂停/播放**；只有横屏全屏才分左/右半屏
+///   回退/前进 10 秒（2026-12-04 用户拍板）；
 /// - 水平拖动：进度预览气泡（松手才 seek，拖动中不跳帧）；
 /// - 垂直拖动：左半屏亮度、右半屏音量（media_kit 音量 0~100）。
 ///
@@ -23,10 +24,14 @@ class PlayerGestures extends ConsumerStatefulWidget {
     super.key,
     required this.child,
     required this.onToggleControls,
+    required this.immersive,
   });
 
   final Widget child;
   final VoidCallback onToggleControls;
+
+  /// 是否横屏全屏（决定双击是否分左/右区快进快退）。
+  final bool immersive;
 
   @override
   ConsumerState<PlayerGestures> createState() => _PlayerGesturesState();
@@ -68,18 +73,20 @@ class _PlayerGesturesState extends ConsumerState<PlayerGestures> {
     if (_holdingSpeed) {
       unawaited(_controller.setRate(_savedRate));
     }
-    // 退出播放页恢复系统亮度（会话级调节不驻留）。
-    unawaited(
-      ScreenBrightness().resetApplicationScreenBrightness().catchError(
-        (Object _) {},
-      ),
-    );
+    // 注意：亮度还原只在播放页退出路径做。这里不能 reset——锁屏会把
+    // 手势层卸载，卸载即重置会让用户刚调的亮度当场跳回系统值。
     super.dispose();
   }
 
   // ---- 双击 ±10s ----
 
   void _onDoubleTap(TapDownDetails d) {
+    // 竖屏详情页：任意位置双击 = 暂停/播放，不闪图标（用户拍板 2026-12-04：
+    // 双击后不要再出现放大的暂停/播放键）。
+    if (!widget.immersive) {
+      _controller.toggle();
+      return;
+    }
     final width = context.size?.width ?? 0;
     final x = d.localPosition.dx;
     final IconData icon;
@@ -90,10 +97,9 @@ class _PlayerGesturesState extends ConsumerState<PlayerGestures> {
       unawaited(_controller.skip(const Duration(seconds: 10)));
       icon = Icons.forward_10;
     } else {
-      // 中间三区：暂停/播放（用户拍板 2026-11-23）。
-      final playing = ref.read(playerProvider).state.playing;
+      // 横屏中间区：暂停/播放，同样不闪图标。
       _controller.toggle();
-      icon = playing ? Icons.pause : Icons.play_arrow;
+      return;
     }
     setState(() => _flashIcon = icon);
     _flashTimer?.cancel();

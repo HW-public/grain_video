@@ -97,6 +97,9 @@ class PlayerViewState {
     /// 详情/选集加载失败（ep 直入时详情失败不阻断播放，但选集为空，
     /// UI 提供「重试加载选集」入口）。
     this.detailFailed = false,
+
+    /// 本集已正常播完：UI 显示「播放结束 / 重播 / 下一集」。
+    this.ended = false,
   });
 
   final PlayerArgs args;
@@ -126,6 +129,9 @@ class PlayerViewState {
   final bool stalled;
   final bool detailFailed;
 
+  /// 本集已正常播完（UI 显示结束面板）。
+  final bool ended;
+
   bool get hasError => error != null;
   bool get isReady => !loading && error == null && args.isValid;
 
@@ -146,6 +152,7 @@ class PlayerViewState {
     bool? buffering,
     bool? stalled,
     bool? detailFailed,
+    bool? ended,
   }) {
     return PlayerViewState(
       args: args ?? this.args,
@@ -164,6 +171,7 @@ class PlayerViewState {
       buffering: buffering ?? this.buffering,
       stalled: stalled ?? this.stalled,
       detailFailed: detailFailed ?? this.detailFailed,
+      ended: ended ?? this.ended,
     );
   }
 
@@ -266,10 +274,6 @@ Future<void> _tuneBuffering(Player player) async {
     'cache-pause-wait': '5',
     // media_kit 默认 5s：弱网下每 5s 丢连接→重连→再缓冲。
     'network-timeout': '30',
-    // 片源会在播放列表里插广告段（EXT-X-DISCONTINUITY + PTS 归零），
-    // ffmpeg 的 hls demuxer 不处理该标签，会把时间轴重置导致「跳回开头」。
-    // 让 mpv 线性化时间戳，跨断点时保持连续。
-    'demuxer-lavf-linearize-timestamps': 'yes',
     'demuxer-readahead-secs': '60',
     // 实测 cache-secs 对 HLS 分片队列不封顶，真正生效的是字节上限：
     // 96MB ≈ 2.6Mbps 源可缓冲 5 分钟，足够吸收网络抖动；原 256MB 会把
@@ -400,6 +404,7 @@ class PlayerController extends Notifier<PlayerViewState> {
   Timer? _stallWatch;
   DateTime? _lastProgressAt;
   StreamSubscription<bool>? _bufferingSub;
+  StreamSubscription<bool>? _completedSub;
 
   /// 真机排查缓冲问题：mpv/ffmpeg 日志与缓存健康度采样（debug 构建）。
   StreamSubscription<PlayerLog>? _logSub;
@@ -412,6 +417,9 @@ class PlayerController extends Notifier<PlayerViewState> {
   /// 用户主动暂停标记：看门狗据此区分「用户暂停」与「流自己停了」。
   bool _userPaused = false;
 
+  /// 本集已正常播完：不再周期落库，避免结束页每 5s 写一次相同进度。
+  bool _ended = false;
+
   @override
   PlayerViewState build() {
     ref.onDispose(() {
@@ -420,6 +428,7 @@ class PlayerController extends Notifier<PlayerViewState> {
       unawaited(_widthSub?.cancel());
       unawaited(_heightSub?.cancel());
       unawaited(_bufferingSub?.cancel());
+      unawaited(_completedSub?.cancel());
       unawaited(_logSub?.cancel());
       _cacheProbe?.cancel();
       _frameClearTimer?.cancel();
@@ -453,6 +462,16 @@ class PlayerController extends Notifier<PlayerViewState> {
     // 并丢弃上一轮的待展示错误。
     _initialVolume = null;
     _pendingErrorTimer?.cancel();
+    // 清掉上一轮的媒体引用：加载期间的双击/拖动 seek 不能落到旧流上。
+    _activeStream = null;
+    _activeMediaUrl = null;
+    _activeLocalPlaylist = false;
+    // 旧媒体可能还在出声：先暂停，避免旧声音压在新页面加载过程中。
+    try {
+      unawaited(ref.read(playerProvider).pause());
+    } on Object {
+      // 测试环境/未初始化：跳过。
+    }
     // 下载管理：本地已下载文件直放，不走路插件解析（无选集/不预载）。
     if (File(args.ep).existsSync()) {
       // media_kit/mpv 对本地文件要求 file:// URI（裸绝对路径在 Android
@@ -632,8 +651,17 @@ class PlayerController extends Notifier<PlayerViewState> {
   /// 换集：复用单例 Player，只重新取流 + open()。
   Future<void> switchEpisode(String episodeUrl) async {
     // 点当前正在播的集：no-op，避免从头重播丢掉观看进度。
-    if (episodeUrl == state.args.ep && state.started) return;
+    // 用「是否真的有媒体在播」判断，而不是 started——seek 重开期间
+    // started 会短暂为 false，不能因此把当前集从头重播。
+    if (episodeUrl == state.args.ep &&
+        (_activeMediaUrl != null || state.started)) {
+      return;
+    }
     final epoch = ++_requestEpoch;
+    // 换集窗口内清空媒体引用：双击/拖动 seek 不能落到上一集。
+    _activeStream = null;
+    _activeMediaUrl = null;
+    _activeLocalPlaylist = false;
     final args = state.args.copyWith(ep: episodeUrl);
     final index = state.episodes.indexWhere((e) => e.url == episodeUrl);
     _pendingErrorTimer?.cancel();
@@ -731,6 +759,8 @@ class PlayerController extends Notifier<PlayerViewState> {
     _duration = Duration.zero;
     _lastProgressAt = null;
     _userPaused = false;
+    _ended = false;
+    if (state.ended) state = state.copyWith(ended: false);
     _resumePosition = Duration(milliseconds: resumeMs);
     _seekApplied = resumeMs <= 0;
     // 缓冲调优只影响建流参数：等它完成再 open，但设总上限，超时照常起播。
@@ -752,9 +782,11 @@ class PlayerController extends Notifier<PlayerViewState> {
     _durationHint = null;
     if ((ref.read(proxyProvider).url ?? '').isEmpty &&
         _isM3u8(stream.url)) {
+      // 列表预取在起播关键路径上：最多等 6s，慢源先直接播（后台仍会
+      // 完成过滤并缓存，下次打开生效）。
       final prepared = await HlsPlaylistServer.instance
           .prepare(stream.url, stream.headers)
-          .timeout(const Duration(seconds: 10), onTimeout: () => null);
+          .timeout(const Duration(seconds: 6), onTimeout: () => null);
       if (epoch != _requestEpoch) return;
       if (prepared != null) {
         mediaUrl = prepared.url;
@@ -862,6 +894,10 @@ class PlayerController extends Notifier<PlayerViewState> {
       // 新流 open 完成前的 tick（换集解析期间旧媒体的尾巴）不可信，
       // 既不能推进进度，也不能把新集误判成已起播。
       if (!_mediaReady) return;
+      // 有进度 = 流已恢复：清掉停滞看门狗留下的可重试错误页。
+      if (state.hasError && state.started) {
+        state = state.copyWith(error: null, stalled: false);
+      }
       final total = _durationHint ?? player.state.duration;
       _duration = total;
       // seek 乐观值：播放器到位（±2s）或超过 3s 就交还真实位置。
@@ -917,6 +953,22 @@ class PlayerController extends Notifier<PlayerViewState> {
         AppLogger.d('player', buffering ? 'cache underrun' : 'cache recovered');
         state = state.copyWith(buffering: buffering);
       }
+    });
+    // 正常播完（EOF）：不是卡死，抑制停滞看门狗，避免播完弹「网络超时」。
+    // 用户点播放键时 media_kit 会从头重播。
+    _completedSub = player.stream.completed.listen((completed) {
+      if (!completed) return;
+      AppLogger.d('player', 'playback completed');
+      // 播完先记一次最终进度，再停掉周期落库。
+      unawaited(saveProgress());
+      _ended = true;
+      _userPaused = true;
+      state = state.copyWith(
+        ended: true,
+        buffering: false,
+        stalled: false,
+        error: null,
+      );
     });
     // mpv/ffmpeg 的 HTTP、HLS、缓存日志：只留排障相关行，避免刷屏。
     _logSub ??= player.stream.log.listen((log) {
@@ -1035,11 +1087,58 @@ class PlayerController extends Notifier<PlayerViewState> {
     });
   }
 
+  /// 错误页重试：有当前媒体时就地重开（不重新走插件解析）；
+  /// 没有活跃媒体（取流失败）才回退到完整 load。
+  Future<void> retryPlayback() async {
+    if (_activeMediaUrl != null && _activeStream != null) {
+      AppLogger.d('player', 'retry in place');
+      state = state.copyWith(error: null, stalled: false, buffering: false);
+      final target = _position > Duration.zero ? _position : _resumePosition;
+      await _reopenAt(target);
+      try {
+        if (!ref.read(playerProvider).state.playing) {
+          await ref.read(playerProvider).play();
+        }
+      } on Object {
+        // 平台未初始化（测试）时忽略。
+      }
+      return;
+    }
+    await load(state.args);
+  }
+
+  /// 播完后重播：有当前媒体就从 0 重开（过滤列表走重开，普通源 seek 0）。
+  Future<void> replay() async {
+    _ended = false;
+    state = state.copyWith(ended: false, stalled: false, error: null);
+    if (_activeMediaUrl != null && _activeStream != null) {
+      await _reopenAt(Duration.zero);
+    } else {
+      try {
+        await ref.read(playerProvider).seek(Duration.zero);
+      } on Object {
+        // 平台未初始化（测试）时忽略。
+      }
+    }
+    try {
+      if (!ref.read(playerProvider).state.playing) {
+        await ref.read(playerProvider).play();
+      }
+    } on Object {
+      // 忽略。
+    }
+  }
+
   void toggle() {
     final player = ref.read(playerProvider);
     final wasPlaying = player.state.playing;
     // 记录用户意图（pause 后 state.playing 可能异步才更新）。
     _userPaused = wasPlaying;
+    if (!wasPlaying && _ended) {
+      // 播完后再点播放：media_kit 会从头重播。
+      _ended = false;
+      state = state.copyWith(ended: false);
+    }
     wasPlaying ? player.pause() : player.play();
   }
 
@@ -1084,16 +1183,23 @@ class PlayerController extends Notifier<PlayerViewState> {
   /// 把 seek 目标限制在 [0, 总时长-10s]，避免拖到片尾触发 HLS demuxer
   /// 的 EOF/回绕边界。
   Duration _clampPosition(Duration target) {
-    final hint = _durationHint;
+    final total = _durationHint ?? (_duration > Duration.zero ? _duration : null);
     final lower = target < Duration.zero ? Duration.zero : target;
-    if (hint != null && hint > const Duration(seconds: 20)) {
-      final max = hint - const Duration(seconds: 10);
+    if (total != null && total > const Duration(seconds: 20)) {
+      final max = total - const Duration(seconds: 10);
       return lower > max ? max : lower;
     }
     return lower;
   }
 
   Future<void> seekTo(Duration position) async {
+    // 加载/换集/seek 重开窗口内忽略 seek：此时没有可信的当前媒体。
+    if (state.loading || !_mediaReady) return;
+    // 元数据未就绪（duration 未知）时不允许 seek，否则会提交 seekTo(0)，
+    // 本地列表模式下还会白白重开整条流。
+    if ((_durationHint ?? _duration) <= Duration.zero) return;
+    // seek 期间本来就没有进度，别让停滞看门狗误判。
+    _lastProgressAt = DateTime.now();
     final target = _clampPosition(position);
     AppLogger.d(
       'player',
@@ -1128,7 +1234,7 @@ class PlayerController extends Notifier<PlayerViewState> {
       await _applyProxy(
         player,
         originalUrl: _activeStream?.url ?? '',
-        localPlaylist: true,
+        localPlaylist: _activeLocalPlaylist,
       );
       if (epoch != _requestEpoch) return;
       // 先截下当前帧盖住黑屏，起播后再撤掉。
@@ -1148,9 +1254,14 @@ class PlayerController extends Notifier<PlayerViewState> {
       if (!wasPlaying) {
         await player.seek(target);
         _seekApplied = true;
+        // 暂停态 seek 不会有 position tick 回来，显式恢复起播态，
+        // 否则中央大转圈会一直挂着、周期落库也停着。
+        state = state.copyWith(started: true);
       }
       _mediaReady = true;
       _lastProgressAt = DateTime.now();
+      // 重开同样要有起播超时兜底，否则卡住会一直转圈、无错误可重试。
+      _startStartupWatch(epoch);
       // 兜底：3s 内没起播也要撤掉截图，避免一直盖着。
       unawaited(
         Future<void>.delayed(const Duration(seconds: 3), () {
@@ -1161,6 +1272,9 @@ class PlayerController extends Notifier<PlayerViewState> {
       AppLogger.w('player', 'reopen seek failed', e);
       _mediaReady = true;
       seekFrame.value = null;
+      state = state.copyWith(
+        error: const SourceException('拖动进度失败，请重试'),
+      );
     }
   }
 
@@ -1202,6 +1316,7 @@ class PlayerController extends Notifier<PlayerViewState> {
 
   /// 进度落库：观看历史 + 追番进度。由页面 5s 定时器、暂停、退出时触发。
   Future<void> saveProgress() async {
+    if (_ended) return;
     final args = state.args;
     if (!args.isValid || !state.started) return;
     final positionMs = _position.inMilliseconds;

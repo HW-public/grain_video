@@ -38,7 +38,14 @@ class CdnProxy {
 
   /// 代理地址（`http://127.0.0.1:<port>`）；启动失败返回 null，调用方
   /// 回退为不走代理。幂等。
-  Future<String?> ensureStarted() => _starting ??= _start();
+  Future<String?> ensureStarted() {
+    return _starting ??= _start().then((url) {
+      // 启动失败（端口占用等临时问题）时清掉缓存，下次打开重试，
+      // 否则代理/优选会在整个进程生命周期里被静默禁用。
+      if (url == null) _starting = null;
+      return url;
+    });
+  }
 
   Future<String?> _start() async {
     if (_server != null) return _url;
@@ -226,9 +233,22 @@ class CdnProxy {
     try {
       final candidates = await _candidates(host);
       if (candidates.length <= 1) return;
+      // 主播放列表只有几百字节，直接测它会被握手耗时淹没（实测选出的
+      // “最快”节点只有 1KB/s）。先解析出第一个变体，用媒体列表测吞吐。
+      var probeUrl = url;
+      final text = await _fetchPlaylistText(url, headers);
+      if (text != null && text.contains('#EXT-X-STREAM-INF')) {
+        for (final raw in text.split('\n')) {
+          final line = raw.trim();
+          if (line.isEmpty || line.startsWith('#')) continue;
+          probeUrl = url.resolve(line);
+          break;
+        }
+      }
       final results = await Future.wait(
         candidates.map(
-          (ip) async => (ip: ip, speed: await _measure(ip, url, headers)),
+          (ip) async =>
+              (ip: ip, speed: await _measure(ip, probeUrl, headers)),
         ),
       );
       final valid = results.where((e) => e.speed > 0).toList()
@@ -243,6 +263,31 @@ class CdnProxy {
       );
     } on Object catch (e) {
       AppLogger.d('cdnproxy', 'prefer $host failed: $e');
+    }
+  }
+
+  Future<String?> _fetchPlaylistText(
+    Uri url,
+    Map<String, String> headers,
+  ) async {
+    final client = HttpClient()
+      ..connectionTimeout = const Duration(seconds: 4);
+    try {
+      final request = await client
+          .getUrl(url)
+          .timeout(const Duration(seconds: 4));
+      headers.forEach(request.headers.set);
+      final response = await request.close().timeout(
+        const Duration(seconds: 4),
+      );
+      if (response.statusCode != 200) return null;
+      return await utf8
+          .decodeStream(response)
+          .timeout(const Duration(seconds: 4));
+    } on Object {
+      return null;
+    } finally {
+      client.close(force: true);
     }
   }
 
@@ -274,13 +319,22 @@ class CdnProxy {
       final watch = Stopwatch()..start();
       secure.add(latin1.encode(buffer.toString()));
       var total = 0;
+      var statusLine = '';
       await for (final chunk in secure.timeout(const Duration(seconds: 4))) {
+        if (statusLine.length < 32) {
+          statusLine += latin1.decode(chunk, allowInvalid: true);
+        }
         total += chunk.length;
         if (total > 80 * 1024) break;
       }
       watch.stop();
       secure.destroy();
       if (total <= 0) return -1;
+      // 非 200/206（如 403/404 的错误页）不能当吞吐有效样本，否则会把
+      // 一个“秒回一个小错误页”的节点固定选中 10 分钟。
+      if (!statusLine.contains(' 200 ') && !statusLine.contains(' 206 ')) {
+        return -1;
+      }
       return total * 1000000 ~/ watch.elapsedMicroseconds;
     } on Object {
       return -1;
