@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:flutter/painting.dart' show BoxFit;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:media_kit/media_kit.dart';
@@ -202,7 +203,19 @@ final preloadedStreamsProvider =
 /// 一个存活的 mpv 核心，触发上游 dispose 竞态（media_kit #1430）导致
 /// SIGSEGV；惰性化后首页等页面热重启不再崩溃。
 final playerProvider = Provider<Player>((ref) {
-  final player = Player();
+  // demuxer 缓存容量必须建核前给到（media_kit 默认仅 32MB）：HLS/弱网下
+  // 每秒都要预读分片，32MB 很容易被写满而停止预读，表现为周期性欠载。
+  // 其余 mpv 属性见 _tuneBuffering。
+  final player = Player(
+    configuration: PlayerConfiguration(
+      // 缓存容量必须在建核时给到：运行期再 setProperty 只改值，不改已经
+      // 建好的 packet 队列（实测 96MB 回读生效但缓存仍涨到 808s/256MB）。
+      // 96MB ≈ 2.6Mbps 源可缓冲 5 分钟，同时把整机 PSS 从 ~600MB 压下来。
+      bufferSize: 96 * 1024 * 1024,
+      // 真机排查缓冲问题需要 mpv/ffmpeg 的 HTTP、缓存日志；release 保持安静。
+      logLevel: kDebugMode ? MPVLogLevel.debug : MPVLogLevel.error,
+    ),
+  );
   ref.onDispose(player.dispose);
   return player;
 });
@@ -215,23 +228,44 @@ final playerTuningProvider = Provider<Future<void>>((ref) {
 
 /// mpv 缓冲调优：media_kit 默认 `network-timeout=5` + 磁盘缓存，在弱网/
 /// HLS 源上会周期性重连/落盘，表现为「每隔几秒卡一下」。这里统一放大
-/// 缓存并改为纯内存缓存。仅原生端生效（dynamic 直达 + 超时兜底）。
+/// 缓存并改为纯内存缓存。
+///
+/// **属性必须打到 `player.platform`（NativePlayer）上**：公开的 [Player]
+/// 没有 `setProperty`，此前直连 Player 的 dynamic 调用全部
+/// `NoSuchMethodError`（逐项被 catch），调优实际从未生效。
 Future<void> _tuneBuffering(Player player) async {
-  final native = player as dynamic;
+  final platform = player.platform;
+  if (platform == null) return; // Web：无原生属性。
+  final native = platform as dynamic;
   const props = <String, String>{
-    // 手机存储上的磁盘缓存会让 HLS 分片反复落盘，播放抖动；改纯内存。
+    // 纯内存缓存：避免 HLS 分片反复落盘。
     'cache-on-disk': 'no',
     'cache': 'yes',
-    'cache-secs': '30',
-    // 欠载后只需 1s 数据即可恢复（默认更久，用户感知就是「卡一下」）。
-    'cache-pause-wait': '1',
+    // 预读上限 60s（缓存介质决定实际能存多少，1.3Mbps 源约 10MB）。
+    'cache-secs': '60',
+    // 欠载恢复门槛：攒够 5s 再播（默认 1s 会立刻二次欠载，形成
+    // 「播几秒→缓冲→播几秒」的循环；ExoPlayer 断点恢复也是 5s）。
+    'cache-pause-wait': '5',
     // media_kit 默认 5s：弱网下每 5s 丢连接→重连→再缓冲。
     'network-timeout': '30',
     'demuxer-readahead-secs': '60',
-    'demuxer-max-bytes': '268435456',
-    'demuxer-max-back-bytes': '67108864',
+    // 实测 cache-secs 对 HLS 分片队列不封顶，真正生效的是字节上限：
+    // 96MB ≈ 2.6Mbps 源可缓冲 5 分钟，足够吸收网络抖动；原 256MB 会把
+    // 整机内存吃到 ~600MB（mpv 包队列 + FFmpeg 开销）。
+    'demuxer-max-bytes': '100663296',
+    'demuxer-max-back-bytes': '33554432',
     'demuxer-lavf-buffersize': '4194304',
+    // HLS 每个分片（1~4s）都是一次 HTTP 请求；若每次重开 TCP/TLS，
+    // 手机高 RTT 下单分片下载会逼近实时速度（实测 ~0.9x），缓存永远
+    // 攒不起来。分片连接复用 + 双连接并行预取（curl 实测 0.95MB/s →
+    // 2.2MB/s）。字符串必须保留 media_kit 建核时的其余 lavf 选项。
+    'demuxer-lavf-o': 'seg_max_retry=5,strict=experimental,'
+        'allowed_extensions=ALL,'
+        'protocol_whitelist=[udp,rtp,tcp,tls,data,file,http,https,crypto],'
+        'http_persistent=1,http_multiple=1',
+    'stream-lavf-o': 'multiple_requests=1',
   };
+  var failed = 0;
   Future<void> apply(String key, String value) async {
     try {
       await (native.setProperty(key, value) as Future).timeout(
@@ -239,16 +273,36 @@ Future<void> _tuneBuffering(Player player) async {
         onTimeout: () {},
       );
     } on Object catch (err) {
+      failed++;
       AppLogger.w('player', 'mpv tune failed: $key', err);
     }
   }
 
+  await Future.wait([for (final e in props.entries) apply(e.key, e.value)]);
+  if (failed == 0) {
+    AppLogger.i('player', 'mpv buffering tuned (${props.length} props)');
+  } else {
+    AppLogger.w('player', 'mpv buffering tuned with $failed/${props.length} '
+        'failures');
+  }
+  // 回读关键项：mpv 对无效属性不抛错，只有读回值能证明设置真的生效。
   try {
-    await Future.wait([for (final e in props.entries) apply(e.key, e.value)]);
-    AppLogger.i('player', 'mpv buffering tuned');
+    final readback = <String>[];
+    for (final key in [
+      'cache-secs',
+      'cache-pause-wait',
+      'demuxer-max-bytes',
+      'stream-lavf-o',
+    ]) {
+      final value = await (native.getProperty(key) as Future).timeout(
+        const Duration(seconds: 2),
+        onTimeout: () => '?',
+      );
+      readback.add('$key=$value');
+    }
+    AppLogger.i('player', 'mpv readback ${readback.join(' ')}');
   } on Object catch (e) {
-    // 测试 stub / 非原生端：跳过调优。
-    AppLogger.w('player', 'mpv buffering tune skipped', e);
+    AppLogger.w('player', 'mpv readback failed', e);
   }
 }
 
@@ -308,6 +362,10 @@ class PlayerController extends Notifier<PlayerViewState> {
   DateTime? _lastProgressAt;
   StreamSubscription<bool>? _bufferingSub;
 
+  /// 真机排查缓冲问题：mpv/ffmpeg 日志与缓存健康度采样（debug 构建）。
+  StreamSubscription<PlayerLog>? _logSub;
+  Timer? _cacheProbe;
+
   /// 起播超时兜底：open 成功但始终没有首帧（黑洞连接、直播无数据）时
   /// mpv 可能既不报错也不产生 position tick，不能永远转圈。
   Timer? _startupWatch;
@@ -323,6 +381,8 @@ class PlayerController extends Notifier<PlayerViewState> {
       unawaited(_widthSub?.cancel());
       unawaited(_heightSub?.cancel());
       unawaited(_bufferingSub?.cancel());
+      unawaited(_logSub?.cancel());
+      _cacheProbe?.cancel();
       _pendingErrorTimer?.cancel();
       _stallWatch?.cancel();
       _startupWatch?.cancel();
@@ -659,11 +719,12 @@ class PlayerController extends Notifier<PlayerViewState> {
   /// mpv 是原生 ffmpeg 网络栈，不走 dart:io 全局代理，须单独下发
   /// http-proxy 属性（每次 open 前同步当前设置；失败静默——测试 stub）。
   Future<void> _applyProxy(Player player) async {
+    final platform = player.platform;
+    if (platform == null) return; // Web：不需要。
+    final native = platform as dynamic;
     try {
       final proxy = ref.read(proxyProvider);
-      final native = player as dynamic;
-      await native
-          .setProperty('http-proxy', proxy.url ?? '')
+      await (native.setProperty('http-proxy', proxy.url ?? '') as Future)
           .timeout(const Duration(seconds: 2), onTimeout: () {});
     } on Object {
       // 测试 stub / 非原生端：跳过。
@@ -698,9 +759,30 @@ class PlayerController extends Notifier<PlayerViewState> {
     // 缓冲中：UI 显示小加载环（不遮控制层）。
     _bufferingSub = player.stream.buffering.listen((buffering) {
       if (buffering != state.buffering) {
+        // 真机排查用：欠载进入/恢复的频率就是「断断续续」的直接证据。
+        AppLogger.d('player', buffering ? 'cache underrun' : 'cache recovered');
         state = state.copyWith(buffering: buffering);
       }
     });
+    // mpv/ffmpeg 的 HTTP、HLS、缓存日志：只留排障相关行，避免刷屏。
+    _logSub ??= player.stream.log.listen((log) {
+      final lower = log.text.toLowerCase();
+      if (!lower.contains('http') &&
+          !lower.contains('hls') &&
+          !lower.contains('cache') &&
+          !lower.contains('connection') &&
+          !lower.contains('ffmpeg')) {
+        return;
+      }
+      AppLogger.d('mpv', '${log.prefix}/${log.level}: ${log.text}');
+    });
+    // 缓存健康度采样（仅 debug）：cache-time 长期贴近 0 说明网络跟不上码率。
+    if (kDebugMode) {
+      _cacheProbe ??= Timer.periodic(const Duration(seconds: 5), (_) {
+        if (!state.started) return;
+        unawaited(_logCacheStats());
+      });
+    }
     // 视频真实尺寸：画面比例自适应 + 全屏方向判定（竖屏源竖屏全屏）。
     _widthSub = player.stream.width.listen((w) {
       if (w != null && w > 0 && w != state.videoWidth) {
@@ -735,6 +817,31 @@ class PlayerController extends Notifier<PlayerViewState> {
         }
       });
     });
+  }
+
+  /// 采样 mpv 缓存健康度（每 5s 一次，仅 debug 日志）。
+  Future<void> _logCacheStats() async {
+    final platform = ref.read(playerProvider).platform;
+    if (platform == null) return;
+    final native = platform as dynamic;
+    Future<String> read(String key) async {
+      try {
+        final value = await (native.getProperty(key) as Future).timeout(
+          const Duration(seconds: 1),
+          onTimeout: () => '?',
+        );
+        return '$key=$value';
+      } on Object {
+        return '$key=?';
+      }
+    }
+
+    final parts = await Future.wait([
+      read('demuxer-cache-time'),
+      read('cache-buffering-state'),
+      read('paused-for-cache'),
+    ]);
+    AppLogger.d('player', 'cache ${parts.join(' ')}');
   }
 
   /// 起播后停滞看门狗：12s 无进度 → 缓冲提示；30s 仍无 → 降级为可重试
