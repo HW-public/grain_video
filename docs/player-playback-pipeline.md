@@ -1,0 +1,223 @@
+# 播放网络与缓冲链路
+
+> 本文描述播放器从“打开一集”到“拖动进度条”之间的完整链路：mpv 缓冲调优、
+> CDN 节点优选、HLS 广告断点过滤、seek 交互与重开策略，以及排障日志。
+> 对应代码：`lib/features/player/providers/player_providers.dart`、
+> `lib/core/net/cdn_proxy.dart`、`lib/core/net/hls_playlist_server.dart`。
+
+## 1. 背景
+
+第三方片源（maccms 系）有三个真实问题，都会表现为“播放卡顿/跳回开头/进度条乱”：
+
+1. player 侧：`media_kit` 默认网络参数偏保守（`network-timeout=5`、磁盘缓存、
+   32MB demuxer 队列），弱网下周期性欠载；
+2. 源站侧：同一个域名在不同 DNS 下会解析到**快慢相差 20 倍**的不同 CDN
+   节点（实测 7~9MB/s vs 0.35MB/s），mpv 每个分片都重新解析 DNS；
+3. 片源侧：m3u8 里周期性插入广告段（`#EXT-X-DISCONTINUITY` + 时间戳归零），
+   而 FFmpeg 的 HLS demuxer 不实现该标签，mpv 会把时间轴重置、跳回开头。
+
+### 1.1 media_kit 属性下发（易错点）
+
+公开的 `Player` 类**没有** `setProperty`。所有 mpv 属性必须打到
+`player.platform`（NativePlayer）上，否则 `player as dynamic` 的调用会抛
+`NoSuchMethodError`，被逐项 catch 后表现为“调优不生效”。
+
+### 1.2 缓存容量只在建核时生效
+
+`demuxer-max-bytes` 在 `Player` 初始化时由 `PlayerConfiguration.bufferSize`
+写入，运行期再 `setProperty` 只改回读值、不改已建好的队列。因此缓存上限
+必须通过建核参数设置：`bufferSize: 96MB`。
+
+## 2. mpv 缓冲调优
+
+建核参数（`playerProvider`）：
+
+| 参数 | 值 | 说明 |
+| --- | --- | --- |
+| `bufferSize` | 96MB | ≈ 2.6Mbps 源可缓冲 5 分钟；原 256MB 会把 PSS 推到 ~600MB |
+| `logLevel` | debug（仅 debug 构建） | 排障需要 mpv/ffmpeg 的 HTTP、缓存日志；release 保持 error |
+
+`_tuneBuffering`（`player_providers.dart`）下发：
+
+| 属性 | 值 | 原因 |
+| --- | --- | --- |
+| `cache` | yes | 网络流启用缓存 |
+| `cache-on-disk` | no | 纯内存，避免 HLS 分片反复落盘 |
+| `cache-secs` | 300 | 预读上限；60s 在长片里只占进度条 <1% |
+| `cache-pause-wait` | 5 | 欠载后攒够 5s 再恢复；默认 1s 会立刻二次欠载 |
+| `network-timeout` | 30 | media_kit 默认 5s，弱网下频繁断连重连 |
+| `demuxer-readahead-secs` | 60 | |
+| `demuxer-max-bytes` / `-back` | 96MB / 32MB | 与建核参数一致 |
+| `demuxer-lavf-buffersize` | 4MB | |
+| `demuxer-lavf-linearize-timestamps` | yes | 时间戳重置时尽量线性化 |
+| `demuxer-lavf-o` | 见下 | HLS lavf 选项 |
+| `stream-lavf-o` | `multiple_requests=1` | 保持连接 |
+
+`demuxer-lavf-o` 的字符串必须**完整保留** media_kit 建核时注入的选项，并追加代理：
+
+```
+seg_max_retry=5,strict=experimental,allowed_extensions=ALL,
+protocol_whitelist=[udp,rtp,tcp,tls,data,file,http,https,crypto,httpproxy],
+http_persistent=1,http_multiple=1[,http_proxy=http://127.0.0.1:<port>]
+```
+
+- `httpproxy` 必须在白名单里，否则走代理时报
+  `Protocol 'httpproxy' not on whitelist`，流直接打不开。
+- `http_proxy` 让 HLS **分片**请求也走本地代理（见第 3 节）。
+
+调优完成后回读 `cache-secs / cache-pause-wait / demuxer-max-bytes` 写日志，
+用于确认设置真正生效。
+
+## 3. CDN 节点优选（本地 CONNECT 代理）
+
+`lib/core/net/cdn_proxy.dart`，单例，按需启动，监听 `127.0.0.1` 随机端口。
+
+### 3.1 候选与选路
+
+- 候选 IP：系统 DNS + `114.114.114.114` + `180.76.76.76`（这三家对本类源
+  通常返回 gccdn 快节点；部分公共 DNS 会返回跨网/海外慢节点）；
+- 快速探测：并行 TCP 连接各候选 443，保留可连通的；
+- **吞吐探测（`prefer`）**：用真实播放列表 URL，对每个候选建 TLS（SNI=域名）
+  拉 64KB 数据，按 bytes/s 选最快。只比 RTT 会选中“延迟低但带宽差”的节点；
+- 结果按 host 缓存 10 分钟，会话内不再被 DNS 轮换影响；连接失败时丢弃缓存
+  重选一次。
+
+### 3.2 转发
+
+- mpv 的 `http-proxy` 指向本代理；HTTPS 走 `CONNECT`，代理解析并连接选出的
+  IP 后原样转发字节。TLS 由 mpv 端到端完成，SNI/证书不受影响；
+- 只允许 `CONNECT` 到 80/443；
+- 本地播放列表场景下 `http-proxy` 置空避免回环，分片仍通过
+  `demuxer-lavf-o` 里的 `http_proxy` 走代理；
+- 代理同时支持把**回环地址的 absolute-form GET/HEAD** 转发给本地播放列表
+  服务（只转发 127.0.0.1/localhost，不是开放代理）。原因：ffmpeg 的
+  demuxer `http_proxy` 对 m3u8 本身同样生效，不转发会得到 405。
+
+### 3.3 用户自配代理
+
+设置里配置了代理时优先使用用户代理，不启用本地优选与播放列表过滤。
+
+## 4. HLS 广告断点过滤
+
+`lib/core/net/hls_playlist_server.dart`。
+
+### 4.1 问题结构
+
+片源的媒体列表形如：
+
+```
+#EXTINF:2,
+/20261122/AuMaqVX5/2647kb/hls/a.ts
+#EXT-X-DISCONTINUITY
+#EXT-X-KEY:METHOD=NONE
+#EXTINF:5,
+/20261119/ODbur2pn/hls/ad1.ts        ← 广告段，时间戳从 0 开始
+...
+#EXT-X-DISCONTINUITY
+#EXT-X-KEY:METHOD=AES-128,URI="/20261122/.../key.key"
+#EXTINF:2,
+/20261122/AuMaqVX5/2647kb/hls/b.ts
+```
+
+FFmpeg 的 HLS demuxer 不处理 `#EXT-X-DISCONTINUITY`（Trac #5419），广告段的
+时间戳归零会被当成“播放重置”，mpv 跳回开头。
+
+### 4.2 过滤规则
+
+1. 预取主列表 → 第一个变体 → 媒体列表（带原有 Referer/UA）；
+2. 统计所有分片 URL 的目录，**占比 ≥90% 的目录视为正片**；其余目录的分片
+   （广告）连同 `#EXT-X-DISCONTINUITY`、`METHOD=NONE` 一起剔除；
+3. 相对 URL（分片、AES key、`EXT-X-MAP`）全部改写成绝对 URL；
+4. 安全兜底：目录占比不足 90%（多段拼接的正片）或过滤后分片少于一半时
+   **不处理**，回退原始地址；
+5. 过滤结果缓存 5 分钟（同一集重开不重复拉取），同时记录 EXTINF 总时长。
+
+### 4.3 本地提供
+
+- 过滤后的媒体列表由本地 HTTP 服务提供，mpv 打开
+  `http://127.0.0.1:<port>/<id>.m3u8`；
+- **必须再包一层主列表**（`#EXT-X-STREAM-INF`）指向媒体列表：mpv 只凭
+  `STREAM-INF` 判定 HLS，直接给媒体列表会被当成普通播放列表逐条播放，
+  每个分片都会“打开失败”；
+- 分片是绝对 https 地址，通过 `http_proxy` 继续走 CDN 优选代理。
+
+## 5. seek 交互
+
+### 5.1 交互模型
+
+- 拖动/点击只更新**预览**，松手才真正 seek 一次（避免连续 seek 打乱
+  HLS demuxer）；
+- 全屏进度条的手势区域只覆盖**轨道**，不包含左右时间文字——否则点击坐标
+  按整行宽度算比例，越靠边偏差越大；
+- 松手瞬间进度条直接停在目标位置（乐观值），等播放器到位或超时后交还真实
+  位置，避免“滞空”。
+
+### 5.2 过滤列表下的 seek：重开流
+
+旧版 ffmpeg 的 HLS seek 在本地过滤列表上会**丢 seek 或推错时间轴**（日志中
+可见 seek 到 A 秒后位置弹回 B 秒）。因此本地过滤列表场景不再调用 mpv seek，
+而是以目标位置重开同一条流（列表已在本地，重开快、状态干净）；暂停状态下
+保持暂停。
+
+### 5.3 无黑屏
+
+重开前用 `player.screenshot(format: 'image/jpeg')` 截下当前帧，盖在视频区：
+
+- 新流位置推进到**目标 +0.3s**（帧确实在上屏）后撤除；
+- 暂停场景没有位置推进，700ms 兜底；
+- 撤除时 180ms 淡出（`AnimatedSwitcher`）与新画面交叉过渡。
+
+### 5.4 时间轴夹紧
+
+- 展示总时长固定为过滤列表的 EXTINF 之和（`displayDuration`）；
+- 展示位置不超过总时长（`displayPosition`），落库进度同样受控；
+- seek 目标夹在 `[0, 总时长-10s]`，避免拖到片尾触发 demuxer 的 EOF 边界；
+- 历史续播位置接近片尾（< 总时长-60s）时从头播。
+
+## 6. 排障日志
+
+debug 构建打开 `MPVLogLevel.debug`，并订阅 `player.stream.log` 过滤
+`http/hls/cache/connection/ffmpeg` 关键字；每 5 秒采样一次：
+
+```
+[player] cache pos=3495s dur=8141s demuxer-cache-time=3543s
+         cache-buffering-state=100 paused-for-cache=no
+         volume=100 mute=no aid=1 ao=opensles
+```
+
+关键行：
+
+| 标签 | 含义 |
+| --- | --- |
+| `[hlsfilter] filtered ... (8141s)` | 播放列表已过滤并记录真实总时长 |
+| `[cdnproxy] prefer host -> ip (xxxKB/s of n/m)` | 吞吐探测选中的节点 |
+| `[cdnproxy] local forward ...` | 本地播放列表请求经代理转发 |
+| `[player] seek Xs (from Ys, total Zs)` | seek 目标与实际起跳位置 |
+| `[player] reopen @ Xs` | 过滤列表下以目标位置重开流 |
+| `cache underrun / cache recovered` | 是否发生缓存欠载 |
+
+release 构建不输出以上调试日志。
+
+## 7. 已知边界
+
+- 广告过滤依赖“广告段在另一个目录”这一结构；占比 <90% 时不处理；
+- 旧版 ffmpeg 的 HLS 时间轴问题无法从播放器侧根治，只能靠夹紧展示、
+  重开流规避；
+- 本地代理只服务 https 流（明文 HTTP absolute-form 不转发到外网）；
+- 双连接预取（`http_multiple`）保留，实测不影响 seek 稳定性，且能提升弱网
+  下的预取速度。
+
+## 8. 文件与测试
+
+| 文件 | 职责 |
+| --- | --- |
+| `lib/core/net/cdn_proxy.dart` | 本地 CONNECT 代理、多 DNS 候选、吞吐探测、回环转发 |
+| `lib/core/net/hls_playlist_server.dart` | 播放列表预取/过滤/本地服务、总时长解析 |
+| `lib/features/player/providers/player_providers.dart` | mpv 调优、代理接入、seek/重开/冻结帧、时间轴夹紧 |
+| `lib/features/player/widgets/player_controls.dart` | 竖屏进度条（松手提交） |
+| `lib/features/player/widgets/player_immersive_controls.dart` | 全屏进度条（轨道手势 + 松手提交） |
+| `lib/features/player/widgets/player_video_area.dart` | 冻结帧覆盖层 |
+
+测试：`test/core/net/cdn_proxy_test.dart`（DNS 报文、authority 解析）、
+`test/core/net/hls_playlist_test.dart`（广告过滤、安全兜底、总时长）、
+`test/features/player/player_seekbar_test.dart`（缓冲层与已播层渲染）。
