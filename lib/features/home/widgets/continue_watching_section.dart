@@ -1,3 +1,5 @@
+import 'dart:ui' as ui;
+
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_i18n/flutter_i18n.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -6,6 +8,7 @@ import 'package:go_router/go_router.dart';
 import '../../../core/routes.dart';
 import '../../../core/theme/tokens.dart';
 import '../../../core/widgets/adaptive_cover.dart';
+import '../../../core/widgets/cached_image.dart';
 import '../../../core/widgets/hero_cover.dart';
 import '../../../core/widgets/skeleton.dart';
 import '../../../data/db/database.dart';
@@ -26,7 +29,8 @@ class ContinueWatchingSection extends ConsumerStatefulWidget {
 
 class _ContinueWatchingSectionState
     extends ConsumerState<ContinueWatchingSection> {
-  static const double _cardHeight = 184;
+  /// 卡片高度（2026-12-04 改版：模糊封面玻璃卡 + 紧凑信息区，184→168）。
+  static const double _cardHeight = 168;
   // 用户拍板（2026-11-24）：收窄到 3，预览性质不占屏。
   static const int _maxPages = 3;
 
@@ -169,8 +173,8 @@ class _HeroCard extends StatelessWidget {
 
   final _HeroItem item;
 
-  /// 封面区宽度占卡片比例（用户拍板 2026-12-01：海报只占左侧区域）。
-  static const double _coverFlex = 0.38;
+  static const double _radius = 24;
+  static const double _innerPad = 12;
 
   @override
   Widget build(BuildContext context) {
@@ -195,140 +199,195 @@ class _HeroCard extends StatelessWidget {
           '&cover=${Uri.encodeComponent(item.cover)}'
           '&htag=${Uri.encodeComponent(heroTag)}',
         ),
-        borderRadius: BorderRadius.circular(24),
-        child: Ink(
-          decoration: BoxDecoration(
-            // 帧为纯色主色（变量 3:18），非渐变；跟随主题/色板。
-            color: cs.primary,
-            borderRadius: BorderRadius.circular(24),
-          ),
-          child: Row(
-            children: [
-              // 左侧封面区：固定比例宽度，竖/横海报都完整显示在左区。
-              Expanded(
-                flex: (_coverFlex * 100).round(),
-                child: ClipRRect(
-                  borderRadius: const BorderRadius.horizontal(
-                    left: Radius.circular(24),
-                  ),
-                  child: item.cover.isEmpty
-                      ? ColoredBox(
-                          color: cs.onPrimary.withValues(alpha: 0.12),
-                          child: Icon(
-                            Icons.movie_outlined,
-                            size: 32,
-                            color: cs.onPrimary.withValues(alpha: 0.45),
-                          ),
-                        )
-                      : HeroCover(
-                          tag: heroTag,
-                          child: LayoutBuilder(
-                            builder: (context, constraints) => AdaptiveCover(
-                              url: item.cover,
-                              width: constraints.maxWidth,
-                              height: constraints.maxHeight,
-                            ),
-                          ),
-                        ),
-                ),
-              ),
-              // 右侧信息区：标题/集数/进度/播放钮。
-              Expanded(
-                flex: ((1 - _coverFlex) * 100).round(),
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 16, 16, 16),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      Row(
-                        children: [
-                          _ContinueChip(
-                            episodeTitle: item.episodeTitle,
-                            color: cs.onPrimary.withValues(alpha: 0.95),
-                          ),
-                          if (item.hasUpdate) ...[
-                            const SizedBox(width: 6),
-                            const _UpdateBadge(),
+        borderRadius: BorderRadius.circular(_radius),
+        child: LayoutBuilder(
+          builder: (context, box) {
+            final innerH = box.maxHeight - _innerPad * 2;
+            final posterW = innerH * 2 / 3;
+            return ClipRRect(
+              borderRadius: BorderRadius.circular(_radius),
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  // 背景：封面放大模糊铺底 + 深色渐变压层（深色玻璃卡）。
+                  // 无封面时退回主题色渐变。
+                  if (item.cover.isEmpty)
+                    DecoratedBox(
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(
+                          begin: Alignment.topLeft,
+                          end: Alignment.bottomRight,
+                          colors: [
+                            cs.primary,
+                            Color.lerp(cs.primary, Colors.black, 0.30)!,
                           ],
-                        ],
+                        ),
                       ),
-                      const SizedBox(height: 8),
-                      Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Expanded(
-                            child: Text(
-                              item.title,
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                fontSize: 17,
-                                fontWeight: FontWeight.w700,
-                                color: cs.onPrimary,
-                                height: 1.25,
+                    )
+                  else ...[
+                    ImageFiltered(
+                      imageFilter: ui.ImageFilter.blur(sigmaX: 20, sigmaY: 20),
+                      child: Transform.scale(
+                        scale: 1.15,
+                        child: CachedImage(
+                          url: item.cover,
+                          width: box.maxWidth,
+                          height: box.maxHeight,
+                          fit: BoxFit.cover,
+                        ),
+                      ),
+                    ),
+                    const DecoratedBox(
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(
+                          begin: Alignment.topLeft,
+                          end: Alignment.bottomRight,
+                          colors: [Color(0x8C000000), Color(0xC7000000)],
+                        ),
+                      ),
+                    ),
+                  ],
+                  Padding(
+                    padding: const EdgeInsets.all(_innerPad),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        // 左侧清晰海报（2:3 小卡，圆角+细白边）。
+                        SizedBox(
+                          width: posterW,
+                          child: DecoratedBox(
+                            decoration: BoxDecoration(
+                              borderRadius: BorderRadius.circular(12),
+                              border: Border.all(
+                                color: Colors.white.withValues(alpha: 0.12),
                               ),
                             ),
-                          ),
-                          const SizedBox(width: 8),
-                          Container(
-                            width: 40,
-                            height: 40,
-                            decoration: BoxDecoration(
-                              color: cs.onPrimary,
-                              shape: BoxShape.circle,
+                            child: ClipRRect(
+                              borderRadius: BorderRadius.circular(12),
+                              child: item.cover.isEmpty
+                                  ? ColoredBox(
+                                      color: Colors.white.withValues(
+                                        alpha: 0.10,
+                                      ),
+                                      child: Icon(
+                                        Icons.movie_outlined,
+                                        size: 30,
+                                        color: Colors.white.withValues(
+                                          alpha: 0.60,
+                                        ),
+                                      ),
+                                    )
+                                  // 横屏海报完整显示 + 同图模糊补边
+                                  // （用户 2026-12-04 拍板：不裁切）。
+                                  : HeroCover(
+                                      tag: heroTag,
+                                      child: LayoutBuilder(
+                                        builder: (context, constraints) =>
+                                            AdaptiveCover(
+                                              url: item.cover,
+                                              width: constraints.maxWidth,
+                                              height: constraints.maxHeight,
+                                            ),
+                                      ),
+                                    ),
                             ),
-                            child: Icon(
-                              Icons.play_arrow,
-                              size: 22,
-                              color: cs.primary,
-                            ),
-                          ),
-                        ],
-                      ),
-                      if (hasProgress) ...[
-                        const SizedBox(height: 8),
-                        Text(
-                          FlutterI18n.translate(
-                            context,
-                            'home.lastSeen',
-                            translationParams: {
-                              'position': _formatMs(item.positionMs),
-                              'duration': _formatMs(durationMs),
-                            },
-                          ),
-                          style: TextStyle(
-                            fontSize: 11,
-                            color: cs.onPrimary.withValues(alpha: 0.85),
                           ),
                         ),
-                        const SizedBox(height: 6),
-                        Container(
-                          height: 4,
-                          decoration: BoxDecoration(
-                            color: cs.onPrimary.withValues(alpha: 0.25),
-                            borderRadius: BorderRadius.circular(2),
-                          ),
-                          child: Align(
-                            alignment: Alignment.centerLeft,
-                            child: FractionallySizedBox(
-                              widthFactor: progress,
-                              child: Container(
-                                decoration: BoxDecoration(
-                                  color: cs.onPrimary,
-                                  borderRadius: BorderRadius.circular(2),
+                        const SizedBox(width: 14),
+                        // 右侧信息区（紧凑，用户 2026-12-04 拍板底对齐）：
+                        // 标签 → 标题 → 时间/播放 → 进度，整体贴卡片底部。
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            mainAxisAlignment: MainAxisAlignment.end,
+                            children: [
+                              Row(
+                                children: [
+                                  Flexible(
+                                    child: _ContinueChip(
+                                      episodeTitle: item.episodeTitle,
+                                      color: Colors.white.withValues(
+                                        alpha: 0.90,
+                                      ),
+                                    ),
+                                  ),
+                                  if (item.hasUpdate) ...[
+                                    const SizedBox(width: 6),
+                                    const _UpdateBadge(),
+                                  ],
+                                ],
+                              ),
+                              const SizedBox(height: 6),
+                              Text(
+                                item.title,
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  fontSize: 16,
+                                  fontWeight: FontWeight.w700,
+                                  color: Colors.white,
+                                  height: 1.2,
                                 ),
                               ),
-                            ),
+                              const SizedBox(height: 8),
+                              Row(
+                                children: [
+                                  if (hasProgress)
+                                    Text(
+                                      '${_formatMs(item.positionMs)} / '
+                                      '${_formatMs(durationMs)}',
+                                      style: TextStyle(
+                                        fontSize: 11,
+                                        color: Colors.white.withValues(
+                                          alpha: 0.70,
+                                        ),
+                                      ),
+                                    ),
+                                  const Spacer(),
+                                  Container(
+                                    width: 32,
+                                    height: 32,
+                                    decoration: const BoxDecoration(
+                                      color: Colors.white,
+                                      shape: BoxShape.circle,
+                                    ),
+                                    child: Icon(
+                                      Icons.play_arrow,
+                                      size: 18,
+                                      color: cs.primary,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              if (hasProgress) ...[
+                                const SizedBox(height: 6),
+                                ClipRRect(
+                                  borderRadius: BorderRadius.circular(2),
+                                  child: SizedBox(
+                                    height: 3,
+                                    child: LinearProgressIndicator(
+                                      value: progress,
+                                      backgroundColor: Colors.white.withValues(
+                                        alpha: 0.22,
+                                      ),
+                                      valueColor:
+                                          const AlwaysStoppedAnimation<Color>(
+                                            Colors.white,
+                                          ),
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ],
                           ),
                         ),
                       ],
-                    ],
+                    ),
                   ),
-                ),
+                ],
               ),
-            ],
-          ),
+            );
+          },
         ),
       ),
     );
@@ -358,8 +417,13 @@ class _EmptyHeroCard extends StatelessWidget {
         borderRadius: BorderRadius.circular(24),
         child: Ink(
           height: _ContinueWatchingSectionState._cardHeight,
+          // 与有封面的玻璃卡同一视觉语言：主题色→深一档渐变。
           decoration: BoxDecoration(
-            color: cs.primary,
+            gradient: LinearGradient(
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+              colors: [cs.primary, Color.lerp(cs.primary, Colors.black, 0.30)!],
+            ),
             borderRadius: BorderRadius.circular(24),
           ),
           child: Center(

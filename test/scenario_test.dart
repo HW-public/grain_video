@@ -51,10 +51,11 @@ void main() {
       }
       final installed = container.read(pluginManagerProvider);
       expect(installed.length, releases.length);
-      expect(
-        PluginUpdater.groupBySite(releases).keys.toSet(),
-        containsAll(['360zy.com', 'bilibili.com']),
-      );
+      // 站点分组：fixture（../grain_plugins/dist）会随插件仓库发布变化
+      // （bilibili 已换 vdm8），这里只断言分组可用而非写死站点名。
+      final sites = PluginUpdater.groupBySite(releases).keys.toSet();
+      expect(sites, contains('360zy.com'));
+      expect(sites.length, greaterThanOrEqualTo(2));
 
       // 2) 版本一致时没有待更新项。
       expect(

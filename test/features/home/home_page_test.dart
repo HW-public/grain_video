@@ -75,7 +75,7 @@ void main() {
     expect(find.byType(PageView), findsNothing);
   });
 
-  testWidgets('hero 进度文字按 i18n 模板插值渲染，不露 {{}} 原文', (tester) async {
+  testWidgets('hero 进度文字按「当前 / 总长」紧凑格式渲染', (tester) async {
     final i18nDelegate = FlutterI18nDelegate(
       translationLoader: FileTranslationLoader(
         basePath: 'assets/l10n',
@@ -115,7 +115,7 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 100));
 
-    // 模板 {{position}} / {{duration}} 被替换为 mm:ss。
-    expect(find.text('上次看到 01:30 / 10:00'), findsOneWidget);
+    // 2026-12-04 玻璃卡改版：时间行改为紧凑的「当前 / 总长」mm:ss。
+    expect(find.text('01:30 / 10:00'), findsOneWidget);
   });
 }
