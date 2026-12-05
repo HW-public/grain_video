@@ -45,11 +45,10 @@ class _FavoritesPageState extends ConsumerState<FavoritesPage> {
         .toList();
     try {
       for (final item in targets) {
-        await repo.toggle(
+        // 显式 remove：列表可能未刷新，用 toggle 会读到 false 而「删除变收藏」。
+        await repo.removeFavorite(
           sourcePackage: item.sourcePackage,
           bangumiUrl: item.bangumiUrl,
-          title: item.title,
-          cover: item.cover,
         );
       }
       ref.invalidate(favoritesListProvider);
@@ -147,13 +146,12 @@ class _FavoritesPageState extends ConsumerState<FavoritesPage> {
                   },
                   onRemove: () async {
                     try {
+                      // 显式 remove（用户意图是删除，不能依赖 toggle 的读改写）。
                       await ref
                           .read(favoritesRepositoryProvider)
-                          .toggle(
+                          .removeFavorite(
                             sourcePackage: item.sourcePackage,
                             bangumiUrl: item.bangumiUrl,
-                            title: item.title,
-                            cover: item.cover,
                           );
                       ref.invalidate(favoritesListProvider);
                     } on Object catch (e) {

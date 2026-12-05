@@ -17,6 +17,11 @@ class WatchHistoryRepository {
   final AppDatabase _db;
 
   /// 记录/更新一集的播放进度（同 (sourcePackage, episodeUrl) 覆盖）。
+  ///
+  /// 用唯一键 upsert 而非 delete+insert：自增 id 保持不变，
+  /// 列表 item 的左滑删除/hero 动画不会因 5s 落库而指向失效 id。
+  /// 注意 drift 的 `insertOnConflictUpdate` 默认只认主键，
+  /// 这里必须显式把唯一键列作为 conflict target。
   Future<void> saveProgress({
     required String sourcePackage,
     required String bangumiUrl,
@@ -27,29 +32,29 @@ class WatchHistoryRepository {
     int positionMs = 0,
     int durationMs = 0,
   }) async {
-    await _db.transaction(() async {
-      await (_db.delete(_db.watchHistories)..where(
-            (t) =>
-                t.sourcePackage.equals(sourcePackage) &
-                t.episodeUrl.equals(episodeUrl),
-          ))
-          .go();
-      await _db
-          .into(_db.watchHistories)
-          .insert(
-            WatchHistoriesCompanion.insert(
-              sourcePackage: sourcePackage,
-              bangumiUrl: bangumiUrl,
-              title: title,
-              episodeUrl: episodeUrl,
-              updatedAt: DateTime.now(),
-              cover: Value(cover),
-              episodeTitle: Value(episodeTitle),
-              positionMs: Value(positionMs),
-              durationMs: Value(durationMs),
-            ),
-          );
-    });
+    final row = WatchHistoriesCompanion.insert(
+      sourcePackage: sourcePackage,
+      bangumiUrl: bangumiUrl,
+      title: title,
+      episodeUrl: episodeUrl,
+      updatedAt: DateTime.now(),
+      cover: Value(cover),
+      episodeTitle: Value(episodeTitle),
+      positionMs: Value(positionMs),
+      durationMs: Value(durationMs),
+    );
+    await _db
+        .into(_db.watchHistories)
+        .insert(
+          row,
+          onConflict: DoUpdate(
+            (_) => row,
+            target: [
+              _db.watchHistories.sourcePackage,
+              _db.watchHistories.episodeUrl,
+            ],
+          ),
+        );
   }
 
   /// 最近观看（按更新时间倒序）。
@@ -150,34 +155,64 @@ class FavoritesRepository {
   }
 
   /// 切换收藏状态，返回切换后的状态（true=已收藏）。
+  ///
+  /// 读改写放进同一事务：drift 单连接下事务串行化，连点两次不会双插
+  /// 撞 UNIQUE；写入再叠一层 `DoNothing` 兜底（唯一键冲突即视为已收藏）。
   Future<bool> toggle({
     required String sourcePackage,
     required String bangumiUrl,
     required String title,
     String cover = '',
-  }) async {
-    final fav = await isFavorite(sourcePackage, bangumiUrl);
-    if (fav) {
-      await (_db.delete(_db.favorites)..where(
-            (t) =>
-                t.sourcePackage.equals(sourcePackage) &
-                t.bangumiUrl.equals(bangumiUrl),
-          ))
-          .go();
-      return false;
-    }
-    await _db
-        .into(_db.favorites)
-        .insert(
-          FavoritesCompanion.insert(
-            sourcePackage: sourcePackage,
-            bangumiUrl: bangumiUrl,
-            title: title,
-            createdAt: DateTime.now(),
-            cover: Value(cover),
-          ),
-        );
-    return true;
+  }) {
+    return _db.transaction(() async {
+      final existing =
+          await (_db.select(_db.favorites)..where(
+                (t) =>
+                    t.sourcePackage.equals(sourcePackage) &
+                    t.bangumiUrl.equals(bangumiUrl),
+              ))
+              .getSingleOrNull();
+      if (existing != null) {
+        await (_db.delete(_db.favorites)..where(
+              (t) =>
+                  t.sourcePackage.equals(sourcePackage) &
+                  t.bangumiUrl.equals(bangumiUrl),
+            ))
+            .go();
+        return false;
+      }
+      await _db
+          .into(_db.favorites)
+          .insert(
+            FavoritesCompanion.insert(
+              sourcePackage: sourcePackage,
+              bangumiUrl: bangumiUrl,
+              title: title,
+              createdAt: DateTime.now(),
+              cover: Value(cover),
+            ),
+            onConflict: DoNothing(
+              target: [_db.favorites.sourcePackage, _db.favorites.bangumiUrl],
+            ),
+          );
+      return true;
+    });
+  }
+
+  /// 显式取消收藏（不存在时为空操作）。
+  ///
+  /// 批量删除/按钮取消必须用它，不要复用 [toggle]：列表未刷新时
+  /// toggle 读到 false 会「删除变收藏」。
+  Future<void> removeFavorite({
+    required String sourcePackage,
+    required String bangumiUrl,
+  }) {
+    return (_db.delete(_db.favorites)..where(
+          (t) =>
+              t.sourcePackage.equals(sourcePackage) &
+              t.bangumiUrl.equals(bangumiUrl),
+        ))
+        .go();
   }
 
   Future<List<Favorite>> list() {
@@ -208,7 +243,34 @@ class FollowsRepository {
   }
 
   /// 写入/更新追番进度。
-  Future<void> setProgress({
+  ///
+  /// 单条 UPDATE，影响 0 行即「未追，不处理」：5s 落库的更新不会把
+  /// 刚被移除的追番重新插回来（旧实现 delete+insert 会「复活」）。
+  /// 新建追番请用 [insertFollow]。返回是否命中已追条目。
+  Future<bool> setProgress({
+    required String sourcePackage,
+    required String bangumiUrl,
+    int currentEpisode = 0,
+    int totalEpisode = 0,
+  }) async {
+    final affected =
+        await (_db.update(_db.follows)..where(
+              (t) =>
+                  t.sourcePackage.equals(sourcePackage) &
+                  t.bangumiUrl.equals(bangumiUrl),
+            ))
+            .write(
+              FollowsCompanion(
+                currentEpisode: Value(currentEpisode),
+                totalEpisode: Value(totalEpisode),
+                updatedAt: Value(DateTime.now()),
+              ),
+            );
+    return affected > 0;
+  }
+
+  /// 新建追番记录（已存在则不改，避免并发双击覆盖已有进度）。
+  Future<void> insertFollow({
     required String sourcePackage,
     required String bangumiUrl,
     required String title,
@@ -216,27 +278,22 @@ class FollowsRepository {
     int currentEpisode = 0,
     int totalEpisode = 0,
   }) async {
-    await _db.transaction(() async {
-      await (_db.delete(_db.follows)..where(
-            (t) =>
-                t.sourcePackage.equals(sourcePackage) &
-                t.bangumiUrl.equals(bangumiUrl),
-          ))
-          .go();
-      await _db
-          .into(_db.follows)
-          .insert(
-            FollowsCompanion.insert(
-              sourcePackage: sourcePackage,
-              bangumiUrl: bangumiUrl,
-              title: title,
-              updatedAt: DateTime.now(),
-              cover: Value(cover),
-              currentEpisode: Value(currentEpisode),
-              totalEpisode: Value(totalEpisode),
-            ),
-          );
-    });
+    await _db
+        .into(_db.follows)
+        .insert(
+          FollowsCompanion.insert(
+            sourcePackage: sourcePackage,
+            bangumiUrl: bangumiUrl,
+            title: title,
+            updatedAt: DateTime.now(),
+            cover: Value(cover),
+            currentEpisode: Value(currentEpisode),
+            totalEpisode: Value(totalEpisode),
+          ),
+          onConflict: DoNothing(
+            target: [_db.follows.sourcePackage, _db.follows.bangumiUrl],
+          ),
+        );
   }
 
   Future<Follow?> find(String sourcePackage, String bangumiUrl) {

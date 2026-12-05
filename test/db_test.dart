@@ -61,7 +61,7 @@ void main() {
   });
 
   test('follows progress upsert', () async {
-    await follows.setProgress(
+    await follows.insertFollow(
       sourcePackage: 'p',
       bangumiUrl: 'u',
       title: '追番',
@@ -71,7 +71,6 @@ void main() {
     await follows.setProgress(
       sourcePackage: 'p',
       bangumiUrl: 'u',
-      title: '追番',
       currentEpisode: 7,
       totalEpisode: 12,
     );
