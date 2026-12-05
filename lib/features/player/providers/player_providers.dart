@@ -400,7 +400,14 @@ class PlayerController extends Notifier<PlayerViewState> {
   bool _mediaReady = false;
 
   /// 请求代际：快速连点选集/重试时，只有最新请求能落地状态与 open。
+  /// 流回调在建立时捕获该值，旧媒体迟到的 position/EOF/buffering 事件
+  /// 一律丢弃，避免旧集 EOF 给新集写 ended/进度永久跳过落库（R2-02）。
   int _requestEpoch = 0;
+
+  /// 退页代际：只在 detach（真正卸载媒体）时递增。用于区分「被更新的
+  /// 请求取代」与「页面已退出」——只有后者才需要 stop() 刚打开的媒体
+  /// （R2-01），前者 stop 会误杀新请求的播放。
+  int _exitSeq = 0;
 
   /// 本次进入播放页时的播放器音量：切后台/退出时恢复（用户要求）。
   /// 在首次 [_open] 时记录（此时 Player 才真正创建，测试环境不会触发）。
@@ -425,6 +432,14 @@ class PlayerController extends Notifier<PlayerViewState> {
   /// mpv 可能既不报错也不产生 position tick，不能永远转圈。
   Timer? _startupWatch;
 
+  /// 暂停态 seek 后无 position tick，改用首帧/时长证据判定起播
+  /// （R2-08）；超时仍无证据则报可重试错误。
+  Timer? _pausedFrameWatch;
+
+  /// 本段媒体是否已有真实首帧证据（mpv 报出视频宽或高）。暂停态 seek
+  /// 起播判定用，见 [_startPausedFrameWatch]。
+  bool _mediaFrameReady = false;
+
   /// 本次加载内的起播超时自动重试次数（最多 2 次）。部分源 CDN 时通
   /// 时断：真机实测同一地址 5 次里 1 次能通，自动重开比让用户手点强。
   int _startupRetries = 0;
@@ -434,6 +449,13 @@ class PlayerController extends Notifier<PlayerViewState> {
 
   /// 本集已正常播完：不再周期落库，避免结束页每 5s 写一次相同进度。
   bool _ended = false;
+
+  /// 页面是否仍挂着（未 detach）。detach 后所有在途 open/状态写入都要放弃。
+  bool _attached = true;
+
+  /// 是否处于后台（切后台暂停）。在途 open 据此改为 play:false——媒体仍
+  /// 装载但不有声，回前台继续（与 `_attached` 区分：后者是退页卸载）。
+  bool _backgrounded = false;
 
   @override
   PlayerViewState build() {
@@ -451,9 +473,28 @@ class PlayerController extends Notifier<PlayerViewState> {
       _pendingErrorTimer?.cancel();
       _stallWatch?.cancel();
       _startupWatch?.cancel();
+      _pausedFrameWatch?.cancel();
     });
     // 初始按加载中渲染：load() 在首帧后触发，避免未取流时构建视频区。
     return const PlayerViewState(loading: true);
+  }
+
+  /// 会话级字段复位：新一次 [load] 时整体丢弃上一会话的进度/标志，
+  /// 避免首帧建立在上一次会话的 `ended`/`userPaused`/`mediaReady` 之上。
+  /// （完整修法是引入 PlayerSession，这里先做最小闭环。）
+  void _resetSessionFlags() {
+    _position = Duration.zero;
+    _duration = Duration.zero;
+    _durationHint = null;
+    _seekVisual = null;
+    _seekVisualAt = null;
+    _resumePosition = Duration.zero;
+    _mediaReady = false;
+    _userPaused = false;
+    _ended = false;
+    _seekApplied = true;
+    _lastProgressAt = null;
+    _mediaFrameReady = false;
   }
 
   /// 进入播放页（详情页已并入本页）：校验入参 → 找插件 → 细节见内。
@@ -465,15 +506,22 @@ class PlayerController extends Notifier<PlayerViewState> {
     ref.read(preloadedStreamsProvider.notifier).clear();
     // 请求代际：快速连点/重试时，只有最新请求允许落地（打开新流/写状态）。
     final epoch = ++_requestEpoch;
+    // 倍速是会话偏好（跨媒体保留、不随 load 复位）：重置 state 前先取。
+    final keepRate = state.rate;
+    // 新一轮会话：页面重新视为挂着（旧媒体的迟到事件由各回调的
+    // `_requestEpoch` 代际校验作废，见 [_attachStreamListeners]）。
+    _attached = true;
+    _backgrounded = false;
     _startupRetries = 0;
     if (!args.isEntryValid) {
       state = PlayerViewState(
         args: args,
         error: StateError('missing player params'),
+        rate: keepRate,
       );
       return;
     }
-    state = PlayerViewState(args: args, loading: true);
+    state = PlayerViewState(args: args, loading: true, rate: keepRate);
     // 新一次进入播放页：重新记录初始音量（首次 _open 时取当前值），
     // 并丢弃上一轮的待展示错误。
     _initialVolume = null;
@@ -481,6 +529,9 @@ class PlayerController extends Notifier<PlayerViewState> {
     // 清掉上一轮 seek 冻结帧：否则会盖在新接的流上（旧画面残留）。
     _frameClearTimer?.cancel();
     seekFrame.value = null;
+    // R2-04：会话级字段整体复位。页面 build() 早于 load()，若只重置一半，
+    // 首帧会继承上一会话的 error/ended/locked/fit/rate/mediaReady 等。
+    _resetSessionFlags();
     // 清掉上一轮的媒体引用：加载期间的双击/拖动 seek 不能落到旧流上。
     _activeStream = null;
     _activeMediaUrl = null;
@@ -750,7 +801,7 @@ class PlayerController extends Notifier<PlayerViewState> {
       if (cached.containsKey(nextUrl)) return;
       final stream = await ref
           .read(pluginManagerProvider.notifier)
-          .callWatch(entry, nextUrl);
+          .callWatch(entry, nextUrl, timeout: const Duration(seconds: 10));
       if (stream == null) return;
       // 解析期间用户换了集：这集的"下一集"已不属于当前播放上下文。
       if (state.args.ep != originEp) return;
@@ -778,14 +829,20 @@ class PlayerController extends Notifier<PlayerViewState> {
     _initialVolume ??= player.state.volume;
     _attachStreamListeners(player);
     _mediaReady = false;
+    _mediaFrameReady = false;
     _position = Duration.zero;
     _duration = Duration.zero;
     _lastProgressAt = null;
     _userPaused = false;
     _ended = false;
+    _pausedFrameWatch?.cancel();
+    _pausedFrameWatch = null;
     if (state.ended) state = state.copyWith(ended: false);
     _resumePosition = Duration(milliseconds: resumeMs);
     _seekApplied = resumeMs <= 0;
+    // 退页代际：只有「本次 open 期间页面被 detach」才需要事后 stop，
+    // 被更新的请求取代时媒体已归新请求，不能 stop（R2-01 第二道防线）。
+    final exitSeq = _exitSeq;
     // 缓冲调优只影响建流参数：等它完成再 open，但设总上限，超时照常起播。
     await ref
         .read(playerTuningProvider)
@@ -833,13 +890,46 @@ class PlayerController extends Notifier<PlayerViewState> {
       localPlaylist: localPlaylist,
     );
     if (epoch != _requestEpoch) return;
-    await player.open(Media(mediaUrl, httpHeaders: stream.headers));
+    await player.open(
+      Media(mediaUrl, httpHeaders: stream.headers),
+      // 退页/切后台后到达的 open 不能起播（否则首页/后台开始出声）。
+      // 退页（detach）另由下面的 exitSeq 兜底卸载媒体。
+      play: _attached && !_backgrounded,
+    );
+    // 后台到达：媒体已装载但保持暂停，回前台由用户继续。
+    if (_backgrounded) {
+      try {
+        await player.pause();
+      } on Object {
+        // 平台未初始化（测试）时忽略。
+      }
+    }
+    // 第二道防线：open 在途时页面被 detach（退页/切后台）→ 卸载刚打开
+    // 的媒体。必须先判 detach 代际且仍处于 detach：detach 同时会递增
+    // epoch，被更新请求取代时媒体已归新请求，都不能在这里 stop（会误杀）。
+    if (!_attached && exitSeq != _exitSeq) {
+      try {
+        await player.stop();
+      } on Object {
+        // 平台未初始化（测试）时忽略。
+      }
+      return;
+    }
     if (epoch != _requestEpoch) return;
     _activeStream = stream;
     _activeMediaUrl = mediaUrl;
     _activeHeaders = stream.headers;
     _activeLocalPlaylist = localPlaylist;
     _mediaReady = true;
+    // 会话级 state 已复位（rate=1.0），但单例 mpv 仍带着上一会话的倍速，
+    // 这里按当前 state 重新下发（R2-04 + OPT-04）。
+    try {
+      await player.setRate(state.rate);
+    } on Object {
+      // 平台未初始化（测试）时忽略。
+    }
+    // setRate 期间可能已退页：不能再武装看门狗（会随退页被取消后又复活）。
+    if (epoch != _requestEpoch) return;
     _startStartupWatch(epoch);
   }
 
@@ -853,6 +943,9 @@ class PlayerController extends Notifier<PlayerViewState> {
       if (!_mediaReady || state.started || state.hasError || state.loading) {
         return;
       }
+      // R2-09：后台期间（用户暂停）先不拉起播放；用户回前台点播放
+      // 会清掉标记（[toggle]）并重挂看门狗（[rearmStartupWatch]）。
+      if (_userPaused || _backgrounded) return;
       // 慢/抖源自动重开：每次重开由 _reopenAt 重新挂看门狗。
       if (_startupRetries < 2) {
         _startupRetries++;
@@ -866,6 +959,22 @@ class PlayerController extends Notifier<PlayerViewState> {
         retrying: false,
       );
     });
+  }
+
+  /// 回前台重新武装起播看门狗（R2-09）：`pauseOnExit` 不再取消看门狗，但
+  /// 它可能在后台就已触发（被 `_userPaused` 早退）而失效；回前台重建一次，
+  /// 避免「媒体还在、started=false」永久转圈、无错误无重试。
+  /// 由页面在 `resumed` 时调用（内部自检是否真的需要）。
+  ///
+  /// 这里**不清** `_userPaused`：仍处暂停态时回调会自行早退、不拉起播放；
+  /// 用户点播放（[toggle]）清掉该标记后会再次重建并生效。
+  void rearmStartupWatch() {
+    // 已回前台：后续 open 恢复为自动起播（否则换集会被误判成后台而暂停）。
+    _backgrounded = false;
+    if (!_mediaReady || state.started || state.hasError || state.loading) {
+      return;
+    }
+    _startStartupWatch(_requestEpoch);
   }
 
   /// 每个流 open 前下发代理与 lavf 选项：
@@ -919,9 +1028,17 @@ class PlayerController extends Notifier<PlayerViewState> {
     }
   }
 
+  /// 当前流订阅所绑定的请求代际：与 [_requestEpoch] 不一致时必须重建，
+  /// 否则上一媒体建的回调会把旧集事件写进新集（R2-02）。
+  int _listenerEpoch = -1;
+
   void _attachStreamListeners(Player player) {
-    if (_positionSub != null) return;
+    if (_positionSub != null && _listenerEpoch == _requestEpoch) return;
+    if (_positionSub != null) _cancelStreamListeners();
+    final openId = _requestEpoch;
+    _listenerEpoch = openId;
     _positionSub = player.stream.position.listen((position) {
+      if (openId != _requestEpoch) return;
       // 新流 open 完成前的 tick（换集解析期间旧媒体的尾巴）不可信，
       // 既不能推进进度，也不能把新集误判成已起播。
       if (!_mediaReady) return;
@@ -977,6 +1094,7 @@ class PlayerController extends Notifier<PlayerViewState> {
     });
     // 缓冲中：UI 显示小加载环（不遮控制层）。
     _bufferingSub = player.stream.buffering.listen((buffering) {
+      if (openId != _requestEpoch) return;
       if (buffering != state.buffering) {
         // 真机排查用：欠载进入/恢复的频率就是「断断续续」的直接证据。
         AppLogger.d('player', buffering ? 'cache underrun' : 'cache recovered');
@@ -986,6 +1104,7 @@ class PlayerController extends Notifier<PlayerViewState> {
     // 正常播完（EOF）：不是卡死，抑制停滞看门狗，避免播完弹「网络超时」。
     // 用户点播放键时 media_kit 会从头重播。
     _completedSub = player.stream.completed.listen((completed) {
+      if (openId != _requestEpoch) return;
       if (!completed) return;
       AppLogger.d('player', 'playback completed');
       // 播完先记一次最终进度，再停掉周期落库。
@@ -1001,6 +1120,7 @@ class PlayerController extends Notifier<PlayerViewState> {
     });
     // mpv/ffmpeg 的 HTTP、HLS、缓存日志：只留排障相关行，避免刷屏。
     _logSub ??= player.stream.log.listen((log) {
+      if (openId != _requestEpoch) return;
       final lower = log.text.toLowerCase();
       if (!lower.contains('http') &&
           !lower.contains('hls') &&
@@ -1019,17 +1139,23 @@ class PlayerController extends Notifier<PlayerViewState> {
       });
     }
     // 视频真实尺寸：画面比例自适应 + 全屏方向判定（竖屏源竖屏全屏）。
+    // 同时作为「新流已解出视频」的首帧证据（暂停态 seek 判定，R2-08）。
     _widthSub = player.stream.width.listen((w) {
-      if (w != null && w > 0 && w != state.videoWidth) {
-        state = state.copyWith(videoWidth: w);
+      if (openId != _requestEpoch) return;
+      if (w != null && w > 0) {
+        _mediaFrameReady = true;
+        if (w != state.videoWidth) state = state.copyWith(videoWidth: w);
       }
     });
     _heightSub = player.stream.height.listen((h) {
-      if (h != null && h > 0 && h != state.videoHeight) {
-        state = state.copyWith(videoHeight: h);
+      if (openId != _requestEpoch) return;
+      if (h != null && h > 0) {
+        _mediaFrameReady = true;
+        if (h != state.videoHeight) state = state.copyWith(videoHeight: h);
       }
     });
     _errorSub = player.stream.error.listen((message) {
+      if (openId != _requestEpoch) return;
       if (message.isEmpty) return;
       // 起播后的网络类报错多为 mpv 可自愈的瞬时读失败（tcp/ffurl_read
       // 超时等），mpv 会自行重试，画面/声音通常还在继续。此时升级成
@@ -1052,6 +1178,31 @@ class PlayerController extends Notifier<PlayerViewState> {
         }
       });
     });
+  }
+
+  /// 解绑并置空页面级流订阅（下次 [_attachStreamListeners] 才会重建，
+  /// 它的重入守卫是 `_positionSub != null`）。否则退出后 mpv 的日志
+  /// 仍会持续转进应用日志，日志文件被刷满。
+  void _cancelStreamListeners() {
+    for (final sub in [
+      _positionSub,
+      _errorSub,
+      _widthSub,
+      _heightSub,
+      _bufferingSub,
+      _completedSub,
+      _logSub,
+    ]) {
+      unawaited(sub?.cancel());
+    }
+    _positionSub = null;
+    _errorSub = null;
+    _widthSub = null;
+    _heightSub = null;
+    _bufferingSub = null;
+    _completedSub = null;
+    _logSub = null;
+    _listenerEpoch = -1;
   }
 
   /// 采样 mpv 缓存健康度（每 5s 一次，仅 debug 日志）。
@@ -1168,18 +1319,70 @@ class PlayerController extends Notifier<PlayerViewState> {
       _ended = false;
       state = state.copyWith(ended: false);
     }
+    // 重新起播：刷新起播看门狗窗口（后台恢复时挂的表可能已临近超时，
+    // 不能让它刚点播放就误判起播超时）。
+    if (!wasPlaying) rearmStartupWatch();
+    if (!wasPlaying && state.started) {
+      // 恢复播放：刷新停滞计时基准并确保看门狗在跑（暂停态 seek 路径
+      // 只由首帧看门狗置 started，可能没挂 stall watch）。
+      _lastProgressAt = DateTime.now();
+      _startStallWatch();
+    }
     wasPlaying ? player.pause() : player.play();
   }
 
-  /// 退出播放页：暂停单例 Player（常驻不销毁，再进快启）。
+  /// 切后台/退页：暂停单例 Player，保留媒体与看门狗（回前台继续用）。
+  /// `_userPaused` 置真让看门狗回调不再自动拉起播放，并在 [_open] 里阻止
+  /// **在途**的 open 以 play:true 起播（R2-01 的 Home 键路径）。
   /// 测试环境 media_kit 未初始化等场景静默忽略。
   void pauseOnExit() {
     _userPaused = true;
+    _backgrounded = true;
     try {
       unawaited(ref.read(playerProvider).pause());
     } on Object {
       // 无播放器实例（未起播/测试环境）：无需暂停。
     }
+  }
+
+  /// 退页收尾：作废所有在途请求 + 停掉页面级定时器与流订阅，并**卸载
+  /// 媒体**（`stop()`，不 dispose Player 因此不影响下次进页快启）。
+  ///
+  /// 真机 2026-12-05 现象：退出播放页后日志仍在刷 HLS 分片请求、失败还
+  /// 无限重试。原因：只 pause 的话 mpv 在暂停态继续预读缓存
+  /// （cache-secs=300），且 debug 的 mpv 日志订阅 / 5s 缓存探针都没停。
+  /// 这套定时器是页面级的，必须随页面一起结束（provider 非 autoDispose，
+  /// `ref.onDispose` 在退页时不会执行）。
+  void detachPage() {
+    _startExitWork();
+    try {
+      // stop 只卸载当前媒体、释放 demuxer 缓存（约 96MB），
+      // 下次 load() 会重新 open，无需恢复逻辑。
+      unawaited(ref.read(playerProvider).stop());
+    } on Object {
+      // 无播放器实例（测试环境）：跳过。
+    }
+  }
+
+  void _startExitWork() {
+    // 作废在途 load()/switchEpisode()/_reopenAt()：慢源解析中退页，
+    // 之后到达的 `_open` 不得再 open(play:true) 让后台出声（R2-01）。
+    _requestEpoch++;
+    _exitSeq++;
+    _attached = false;
+    _userPaused = true;
+    _stallWatch?.cancel();
+    _stallWatch = null;
+    _cacheProbe?.cancel();
+    _cacheProbe = null;
+    _startupWatch?.cancel();
+    _startupWatch = null;
+    _pendingErrorTimer?.cancel();
+    _pendingErrorTimer = null;
+    _pausedFrameWatch?.cancel();
+    _pausedFrameWatch = null;
+    _frameClearTimer?.cancel();
+    _cancelStreamListeners();
   }
 
   /// 恢复进入播放页时的播放器音量（切后台/退出播放页时调用）。
@@ -1252,12 +1455,17 @@ class PlayerController extends Notifier<PlayerViewState> {
     final player = ref.read(playerProvider);
     final wasPlaying = player.state.playing;
     final epoch = ++_requestEpoch;
+    // 重开即换媒体：流回调必须重绑到新代际，否则新流的 tick 全被旧
+    // 回调的代际守卫丢掉，画面永久定格（R2-02）。
+    _attachStreamListeners(player);
     AppLogger.d('player', 'reopen @ ${target.inSeconds}s');
     _mediaReady = false;
+    _mediaFrameReady = false;
     _position = target;
     _resumePosition = target;
     _seekApplied = false;
     _lastProgressAt = DateTime.now();
+    final exitSeq = _exitSeq;
     // 起播判定按新流重来：首个 tick 会触发 seek 到目标位置。
     state = state.copyWith(started: false, stalled: false, buffering: false);
     try {
@@ -1281,21 +1489,33 @@ class PlayerController extends Notifier<PlayerViewState> {
         play: wasPlaying,
       );
       if (epoch != _requestEpoch) return;
+      // 重开在途时退页：卸载刚打开的媒体（与 [_open] 同一道防线）。
+      if (!_attached && exitSeq != _exitSeq) {
+        try {
+          await player.stop();
+        } on Object {
+          // 平台未初始化（测试）时忽略。
+        }
+        return;
+      }
       if (!wasPlaying) {
         await player.seek(target);
         _seekApplied = true;
-        // 暂停态 seek 不会有 position tick 回来，显式恢复起播态，
-        // 否则中央大转圈会一直挂着、周期落库也停着。
-        state = state.copyWith(started: true, retrying: false);
+        // R2-08：暂停态 seek 不会有 position tick，**不能**凭此伪造
+        // `started=true`（否则冻结帧被撤 → 黑屏、无加载环、无错误）。
+        // 保持未起播，改用首帧证据（视频尺寸）判定，并挂暂停态看门狗。
+        _startPausedFrameWatch(epoch);
       }
       _mediaReady = true;
       _lastProgressAt = DateTime.now();
       // 重开同样要有起播超时兜底，否则卡住会一直转圈、无错误可重试。
       _startStartupWatch(epoch);
-      // 兜底：3s 内没起播也要撤掉截图，避免一直盖着。
+      // 兜底：起播后 3s 内仍要撤掉截图（未起播则保留，避免黑屏）。
       unawaited(
         Future<void>.delayed(const Duration(seconds: 3), () {
-          if (epoch == _requestEpoch) seekFrame.value = null;
+          if (epoch == _requestEpoch && state.started) {
+            seekFrame.value = null;
+          }
         }),
       );
     } on Object catch (e) {
@@ -1306,6 +1526,55 @@ class PlayerController extends Notifier<PlayerViewState> {
     }
   }
 
+  /// 暂停态 seek 后的首帧看门狗（R2-08）：暂停时 mpv 不产生 position
+  /// tick，改以「视频轨道尺寸已知」（mpv 解出视频头/首帧后 width > 0）
+  /// 作为真实证据；超时仍无证据则报可重试错误，不留下无出口的转圈/黑屏。
+  void _startPausedFrameWatch(int epoch) {
+    _pausedFrameWatch?.cancel();
+    var waited = 0;
+    _pausedFrameWatch = Timer.periodic(const Duration(seconds: 1), (timer) {
+      if (epoch != _requestEpoch) {
+        timer.cancel();
+        _pausedFrameWatch = null;
+        return;
+      }
+      waited++;
+      if (state.hasError || state.started) {
+        // 已有出口（错误页/已起播）：看门狗收工。
+        timer.cancel();
+        _pausedFrameWatch = null;
+        return;
+      }
+      // 只认本轮 open 后的**新**尺寸事件（media_kit 的 width/height 流在
+      // open 时会先置 null 再发新值），不能用 state.videoWidth——它可能
+      // 还是上一段媒体/上一轮 seek 的旧值，会把黑屏误判成已起播。
+      if (_mediaFrameReady) {
+        timer.cancel();
+        _pausedFrameWatch = null;
+        if (!state.started) {
+          // 首帧已在解码器里（非黑屏），撤冻结帧走 started 即可。
+          seekFrame.value = null;
+          state = state.copyWith(
+            started: true,
+            error: null,
+            retrying: false,
+            stalled: false,
+          );
+        }
+        _startStallWatch();
+        return;
+      }
+      if (waited >= 15) {
+        timer.cancel();
+        _pausedFrameWatch = null;
+        state = state.copyWith(
+          error: const SourceException('起播超时，请重试'),
+          retrying: false,
+        );
+      }
+    });
+  }
+
   Future<void> skip(Duration offset) => seekTo(
     _position + offset < Duration.zero ? Duration.zero : _position + offset,
   );
@@ -1314,6 +1583,10 @@ class PlayerController extends Notifier<PlayerViewState> {
     state = state.copyWith(rate: rate);
     await ref.read(playerProvider).setRate(rate);
   }
+
+  /// 当前倍速（跨媒体保留：倍速是会话偏好，不随 load() 复位）。
+  /// 单例 mpv 换流后仍带着它，[_open] 每次重新下发。
+  double get rate => state.rate;
 
   /// 横屏锁屏切换（帧 21:21 控制条「锁屏」）。
   void toggleLock() => state = state.copyWith(locked: !state.locked);
@@ -1363,16 +1636,13 @@ class PlayerController extends Notifier<PlayerViewState> {
             positionMs: positionMs,
             durationMs: durationMs,
           );
-      // 只更新「已追」条目的进度：setProgress 是 delete+insert，
-      // 无条件调用会把每个点播过的条目自动变成追番。
-      final follows = ref.read(followsRepositoryProvider);
-      if (state.episodes.isNotEmpty &&
-          await follows.find(args.src, args.bangumi) != null) {
+      // 只更新「已追」条目的进度：setProgress 是单条 UPDATE，未追条目
+      // 自然是空操作（不会把点播过的条目自动变成追番），无需先 find()。
+      if (state.episodes.isNotEmpty) {
+        final follows = ref.read(followsRepositoryProvider);
         await follows.setProgress(
           sourcePackage: args.src,
           bangumiUrl: args.bangumi,
-          title: args.title,
-          cover: state.cover,
           currentEpisode: state.currentEpIndex + 1,
           totalEpisode: state.episodes.length,
         );

@@ -157,12 +157,14 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
     _autoHideTimer?.cancel();
     unawaited(_playingSub?.cancel());
     _fs.dispose();
-    // 退出播放页：先暂停单例 Player（否则返回后视频还在出声），再落库。
+    // 退出播放页：先落库，再卸载媒体并停掉页面级定时器/mpv 日志订阅
+    // （否则 mpv 在暂停态继续预读 HLS 分片，日志狂刷且失败无限重试）。
     // 这里不能动 provider state：dispose 处于树构建阶段，会触发
     // 「Tried to modify a provider while the widget tree was building」。
     // 锁屏态由下次 load() 的初始状态自动复位，无需 unlock。
     _controller?.pauseOnExit();
     unawaited(_controller?.saveProgress());
+    _controller?.detachPage();
     unawaited(_restoreOrientations());
     // 退出播放页：音量与亮度恢复到进入时的初始值。
     unawaited(_restoreAvState());
@@ -192,6 +194,12 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
           (Object _) {},
         ),
       );
+      // R2-09：后台期间起播看门狗会因 `_userPaused` 早退而失效，回前台
+      // 若媒体还在但未起播（慢源），必须重建，否则永久转圈、无错误无重试。
+      final controller = _controller;
+      if (controller != null) {
+        controller.rearmStartupWatch();
+      }
     }
   }
 

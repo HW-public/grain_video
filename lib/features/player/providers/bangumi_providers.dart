@@ -73,7 +73,7 @@ class BangumiActions {
     if (existing != null) {
       await repo.remove(bangumi.src, bangumi.url);
     } else {
-      await repo.setProgress(
+      await repo.insertFollow(
         sourcePackage: bangumi.src,
         bangumiUrl: bangumi.url,
         title: detail.title,
