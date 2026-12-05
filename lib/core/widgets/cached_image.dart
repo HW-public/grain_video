@@ -14,12 +14,18 @@ class CachedImage extends StatelessWidget {
     this.width,
     this.height,
     this.fit = BoxFit.cover,
+    this.decodeWidth,
   });
 
   final String url;
   final double? width;
   final double? height;
   final BoxFit fit;
+
+  /// 解码宽度（逻辑像素），只作用于 `memCacheWidth`，不影响布局尺寸。
+  /// 给「必然被模糊/放大」的背景图用：按远小于显示尺寸解码即可，
+  /// 避免 2:3 竖版封面按整卡宽解码出数 MB 的位图。
+  final double? decodeWidth;
 
   @override
   Widget build(BuildContext context) {
@@ -34,8 +40,10 @@ class CachedImage extends StatelessWidget {
         (logical != null && logical.isFinite && logical > 0)
         ? (logical * dpr).round()
         : null;
-    final cacheWidth = toPhysical(width);
-    final cacheHeight = cacheWidth == null ? toPhysical(height) : null;
+    final cacheWidth = toPhysical(decodeWidth ?? width);
+    final cacheHeight = decodeWidth != null
+        ? null
+        : (cacheWidth == null ? toPhysical(height) : null);
     return CachedNetworkImage(
       cacheManager: AppImageCache.instance,
       imageUrl: url,

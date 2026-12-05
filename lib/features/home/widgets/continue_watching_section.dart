@@ -68,11 +68,14 @@ class _ContinueWatchingSectionState
                 controller: _controller,
                 onPageChanged: (i) => setState(() => _page = i),
                 itemCount: heroItems.length,
-                itemBuilder: (context, i) => Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: AppTokens.space4,
+                // 每页独立重绘边界：模糊底 + saveLayer 不随相邻页/父级重绘。
+                itemBuilder: (context, i) => RepaintBoundary(
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: AppTokens.space4,
+                    ),
+                    child: _HeroCard(item: heroItems[i]),
                   ),
-                  child: _HeroCard(item: heroItems[i]),
                 ),
               ),
             ),
@@ -204,6 +207,9 @@ class _HeroCard extends StatelessWidget {
           builder: (context, box) {
             final innerH = box.maxHeight - _innerPad * 2;
             final posterW = innerH * 2 / 3;
+            // 右列可用宽：卡宽 - 内边距 - 海报 - 间距。FittedBox 的子树
+            // 拿不到有界宽高，需显式给宽才能保留「时间行两端对齐」。
+            final infoW = box.maxWidth - _innerPad * 2 - posterW - 14;
             return ClipRRect(
               borderRadius: BorderRadius.circular(_radius),
               child: Stack(
@@ -226,7 +232,7 @@ class _HeroCard extends StatelessWidget {
                     )
                   else ...[
                     ImageFiltered(
-                      imageFilter: ui.ImageFilter.blur(sigmaX: 20, sigmaY: 20),
+                      imageFilter: ui.ImageFilter.blur(sigmaX: 14, sigmaY: 14),
                       child: Transform.scale(
                         scale: 1.15,
                         child: CachedImage(
@@ -234,6 +240,9 @@ class _HeroCard extends StatelessWidget {
                           width: box.maxWidth,
                           height: box.maxHeight,
                           fit: BoxFit.cover,
+                          // 模糊底不需要高分辨率：按卡宽 1/4 解码，
+                          // 避免 2:3 竖版封面按整卡宽解出数 MB 位图后丢弃。
+                          decodeWidth: box.maxWidth / 4,
                         ),
                       ),
                     ),
@@ -296,89 +305,98 @@ class _HeroCard extends StatelessWidget {
                         const SizedBox(width: 14),
                         // 右侧信息区（紧凑，用户 2026-12-04 拍板底对齐）：
                         // 标签 → 标题 → 时间/播放 → 进度，整体贴卡片底部。
+                        // 外层 FittedBox 兜住大字体/长标题：内容超高时整体
+                        // 等比缩小而不是 RenderFlex overflow（R2-26）。
                         Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            mainAxisAlignment: MainAxisAlignment.end,
-                            children: [
-                              Row(
+                          child: FittedBox(
+                            fit: BoxFit.scaleDown,
+                            alignment: Alignment.bottomLeft,
+                            child: SizedBox(
+                              width: infoW,
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                mainAxisSize: MainAxisSize.min,
+                                mainAxisAlignment: MainAxisAlignment.end,
                                 children: [
-                                  Flexible(
-                                    child: _ContinueChip(
-                                      episodeTitle: item.episodeTitle,
-                                      color: Colors.white.withValues(
-                                        alpha: 0.90,
+                                  Row(
+                                    children: [
+                                      Flexible(
+                                        child: _ContinueChip(
+                                          episodeTitle: item.episodeTitle,
+                                          color: Colors.white.withValues(
+                                            alpha: 0.90,
+                                          ),
+                                        ),
                                       ),
+                                      if (item.hasUpdate) ...[
+                                        const SizedBox(width: 6),
+                                        const _UpdateBadge(),
+                                      ],
+                                    ],
+                                  ),
+                                  const SizedBox(height: 6),
+                                  Text(
+                                    item.title,
+                                    maxLines: 2,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                      fontSize: 16,
+                                      fontWeight: FontWeight.w700,
+                                      color: Colors.white,
+                                      height: 1.2,
                                     ),
                                   ),
-                                  if (item.hasUpdate) ...[
-                                    const SizedBox(width: 6),
-                                    const _UpdateBadge(),
-                                  ],
-                                ],
-                              ),
-                              const SizedBox(height: 6),
-                              Text(
-                                item.title,
-                                maxLines: 2,
-                                overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(
-                                  fontSize: 16,
-                                  fontWeight: FontWeight.w700,
-                                  color: Colors.white,
-                                  height: 1.2,
-                                ),
-                              ),
-                              const SizedBox(height: 8),
-                              Row(
-                                children: [
-                                  if (hasProgress)
-                                    Text(
-                                      '${_formatMs(item.positionMs)} / '
-                                      '${_formatMs(durationMs)}',
-                                      style: TextStyle(
-                                        fontSize: 11,
-                                        color: Colors.white.withValues(
-                                          alpha: 0.70,
+                                  const SizedBox(height: 8),
+                                  Row(
+                                    children: [
+                                      if (hasProgress)
+                                        Text(
+                                          '${_formatMs(item.positionMs)} / '
+                                          '${_formatMs(durationMs)}',
+                                          style: TextStyle(
+                                            fontSize: 11,
+                                            color: Colors.white.withValues(
+                                              alpha: 0.70,
+                                            ),
+                                          ),
+                                        ),
+                                      const Spacer(),
+                                      Container(
+                                        width: 32,
+                                        height: 32,
+                                        decoration: const BoxDecoration(
+                                          color: Colors.white,
+                                          shape: BoxShape.circle,
+                                        ),
+                                        child: Icon(
+                                          Icons.play_arrow,
+                                          size: 18,
+                                          color: cs.primary,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                  if (hasProgress) ...[
+                                    const SizedBox(height: 6),
+                                    ClipRRect(
+                                      borderRadius: BorderRadius.circular(2),
+                                      child: SizedBox(
+                                        height: 3,
+                                        child: LinearProgressIndicator(
+                                          value: progress,
+                                          backgroundColor: Colors.white
+                                              .withValues(alpha: 0.22),
+                                          valueColor:
+                                              const AlwaysStoppedAnimation<
+                                                Color
+                                              >(Colors.white),
                                         ),
                                       ),
                                     ),
-                                  const Spacer(),
-                                  Container(
-                                    width: 32,
-                                    height: 32,
-                                    decoration: const BoxDecoration(
-                                      color: Colors.white,
-                                      shape: BoxShape.circle,
-                                    ),
-                                    child: Icon(
-                                      Icons.play_arrow,
-                                      size: 18,
-                                      color: cs.primary,
-                                    ),
-                                  ),
+                                  ],
                                 ],
                               ),
-                              if (hasProgress) ...[
-                                const SizedBox(height: 6),
-                                ClipRRect(
-                                  borderRadius: BorderRadius.circular(2),
-                                  child: SizedBox(
-                                    height: 3,
-                                    child: LinearProgressIndicator(
-                                      value: progress,
-                                      backgroundColor: Colors.white.withValues(
-                                        alpha: 0.22,
-                                      ),
-                                      valueColor:
-                                          const AlwaysStoppedAnimation<Color>(
-                                            Colors.white,
-                                          ),
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ],
+                            ),
                           ),
                         ),
                       ],
@@ -413,7 +431,9 @@ class _EmptyHeroCard extends StatelessWidget {
     return Material(
       color: Colors.transparent,
       child: InkWell(
-        onTap: () => context.push(AppRoutes.search),
+        // `/search` 是 StatefulShellRoute 的分支路径：必须用 go 切分支，
+        // push 会把它塞进当前分支（底导错位、双实例、不自动聚焦）。
+        onTap: () => context.go(AppRoutes.search),
         borderRadius: BorderRadius.circular(24),
         child: Ink(
           height: _ContinueWatchingSectionState._cardHeight,
@@ -495,6 +515,8 @@ class _ContinueChip extends StatelessWidget {
     final text = episodeTitle.isEmpty ? base : '$base · $episodeTitle';
     return Text(
       text,
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
       style: TextStyle(fontSize: 10, fontWeight: FontWeight.w600, color: color),
     );
   }
@@ -514,6 +536,7 @@ class _Dots extends StatelessWidget {
     return Padding(
       padding: const EdgeInsets.only(top: 12),
       child: Row(
+        key: const ValueKey('cw-dots'),
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
           for (var i = 0; i < count; i++) ...[
