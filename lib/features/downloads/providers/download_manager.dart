@@ -30,6 +30,14 @@ const double kSoftPauseSegmentThreshold = 0.5;
 bool shouldSoftPauseSegment(double? segmentFraction) =>
     segmentFraction != null && segmentFraction >= kSoftPauseSegmentThreshold;
 
+/// 任务期望态：用户最近一次明确意图。pause/resume/remove 只改这里，
+/// 下载循环写终态前再与代际比对，过期写入一律丢弃（R2-03）。
+enum _Desired { run, stop }
+
+/// HLS 循环的收尾事实：是否在分段边界主动停下、实际完成的分段数。
+/// 完成度只信这个快照，不读可能被后续进度写覆盖的共享状态。
+typedef _HlsOutcome = ({bool softStopped, int done, int total});
+
 class DownloadManager extends Notifier<List<Download>> {
   // 连接阶段也要有超时：仅设 receiveTimeout 时，被丢包/黑洞的连接会
   // 卡在 0% 数分钟（走系统默认超时）。
@@ -40,9 +48,14 @@ class DownloadManager extends Notifier<List<Download>> {
   /// 都通过 `_tokens` 检查后并发启动同一个任务（双写同一文件）。
   final _starting = <int>{};
 
-  /// 软暂停集合：当前 HLS 分段已过半时暂停不掐请求，等本段完整落盘
-  /// 再停（用户拍板 2026-12-01：过半续完这一段，不足一半直接丢弃）。
-  final _softPause = <int>{};
+  /// 每任务期望态（run/stop）。软暂停只登记 stop，由下载循环在分段边界
+  /// 自行停下；resume 改回 run，两者不再共用同一个集合。
+  final _desired = <int, _Desired>{};
+
+  /// 每任务代际：pause/resume/remove 各 +1。下载循环启动时快照，
+  /// 所有终态写入（paused/done/failed）落库前比对，不一致即丢弃——
+  /// 防止收尾窗口内的旧循环用过期判定覆盖用户新意图（R2-03）。
+  final _epoch = <int, int>{};
 
   /// 当前分段下载进度（0~1）；总长未知时为 0。
   final _segmentFraction = <int, double>{};
@@ -94,7 +107,32 @@ class DownloadManager extends Notifier<List<Download>> {
     DownloadGateway.version.value++; // 首载/恢复完成：入口卡等监听方重建
   }
 
-  Future<void> _fail(int id, String message) async {
+  /// 终态写入许可：代际未变，说明本循环启动后用户没有 pause/resume/remove。
+  /// 不满足时本循环的一切终态写入（paused/done/failed）都必须丢弃。
+  bool _ownsLoop(int id, int epoch) => (_epoch[id] ?? 0) == epoch;
+
+  /// 暂停收尾的写入许可：代际未变，或用户停顿意图仍未撤销。
+  /// 后者让软暂停的循环能在分段边界自行写 paused，但绝不写 done/failed。
+  bool _mayWritePaused(int id, int epoch) =>
+      _ownsLoop(id, epoch) || _desired[id] == _Desired.stop;
+
+  Future<void> _fail(int id, String message, {int? epoch}) async {
+    // 过期循环的失败不能盖掉用户新意图（已点继续/已删除）。
+    if (epoch != null && !_ownsLoop(id, epoch)) {
+      if (_desired[id] == _Desired.stop && state.any((d) => d.id == id)) {
+        // 用户恰好点了暂停：按暂停收尾，不把主动停止报成失败。
+        AppLogger.i('download', '#$id stop wins over failure: $message');
+        _patch(id, status: 'paused', errorMsg: '');
+        try {
+          await _repo.updateStatus(id, 'paused', errorMsg: '');
+        } on Object catch (e) {
+          AppLogger.e('download', '#$id persist pause failed', e);
+        }
+      } else {
+        AppLogger.i('download', '#$id stale failure dropped: $message');
+      }
+      return;
+    }
     AppLogger.e('download', '#$id failed: $message');
     // 先更新内存态：DB 写失败也要让 UI 离开「下载中」，避免永久卡住。
     _patch(id, status: 'failed', errorMsg: message);
@@ -235,6 +273,8 @@ class DownloadManager extends Notifier<List<Download>> {
     // 简单并发闸：同时只下 2 个，其余排队等待。
     try {
       while (_activeCount >= 2) {
+        // 排队期间点了暂停：立即退出，不再占名额也不开下。
+        if (_desired[row.id] == _Desired.stop) return;
         await Future<void>.delayed(const Duration(milliseconds: 500));
         final latest = await _byId(row.id);
         if (latest == null || !_activeStates.contains(latest.status)) return;
@@ -242,9 +282,14 @@ class DownloadManager extends Notifier<List<Download>> {
     } finally {
       _starting.remove(row.id);
     }
+    // 闸尾再确认一次：await 期间用户可能已点暂停（pause 只改期望态）。
+    if (_desired[row.id] == _Desired.stop) return;
     _activeCount++;
     final token = CancelToken();
     _tokens[row.id] = token;
+    // 代际必须在同步段内快照：此后 pause/resume/remove 自增，本循环的
+    // 终态写入据此判断是否过期（R2-03）。
+    final epoch = _epoch[row.id] ?? 0;
     // 状态更新失败也必须归还并发名额，否则队列永久卡在「排队中」。
     try {
       await _repo.updateStatus(row.id, 'downloading');
@@ -252,14 +297,14 @@ class DownloadManager extends Notifier<List<Download>> {
     } on Object catch (e) {
       _tokens.remove(row.id);
       _activeCount--;
-      await _fail(row.id, 'status update failed: $e');
+      await _fail(row.id, 'status update failed: $e', epoch: epoch);
       return;
     }
     try {
       final dir = Directory(
         '${(await getApplicationDocumentsDirectory()).path}/downloads',
       )..createSync(recursive: true);
-      final isHls = await _looksLikeHls(row.streamUrl);
+      final isHls = await _looksLikeHls(row.streamUrl, token);
       String ext;
       if (isHls) {
         ext = 'ts';
@@ -281,20 +326,23 @@ class DownloadManager extends Notifier<List<Download>> {
         'download',
         '#${row.id} start (${isHls ? 'hls' : 'file'})-> ${file.path}',
       );
+      // HLS 返回收尾快照（是否在分段边界软停、实际完成分段数）；直连文件
+      // 正常返回即完整，无需快照。
+      final _HlsOutcome? outcome;
       if (isHls) {
-        await _downloadHls(row, file, headers, token);
+        outcome = await _downloadHls(row, file, headers, token);
       } else {
         await _downloadFile(row, file, headers, token);
+        outcome = null;
       }
-      // 软暂停：分段循环已完整写完当前段并主动停下，按暂停收尾。
-      final softPaused = _softPause.remove(row.id);
-      if (softPaused) {
-        AppLogger.i('download', '#${row.id} paused after segment');
-        await _repo.updateStatus(row.id, 'paused');
-        _patch(row.id, status: 'paused');
-        return;
-      }
-      if (!token.isCancelled) {
+      // 完成度只信循环自己的快照，绝不读可能被 resume 改写的共享标记。
+      final complete =
+          outcome == null ||
+          (outcome.total > 0 && outcome.done >= outcome.total);
+      final exists = state.any((d) => d.id == row.id);
+      // 用户当前意图仍是「继续」且数据完整：即使收尾期间 epoch 变了也写 done
+      // （完成的文件就是预期结果，不会产生半截离线文件）。
+      if (complete && exists && _desired[row.id] != _Desired.stop) {
         await _repo.markDone(row.id, file.path);
         _patch(row.id, status: 'done', localPath: file.path);
         unawaited(
@@ -313,26 +361,69 @@ class DownloadManager extends Notifier<List<Download>> {
           ),
         );
         AppLogger.i('download', '#${row.id} done: ${file.lengthSync()} bytes');
+        _desired.remove(row.id);
+        _epoch.remove(row.id);
+        return;
       }
+      // 所有终态写入（paused/done/failed）先过代际闸：代际变了说明本循环
+      // 启动后用户又 pause/resume/remove 过，这次判定已经过期，整笔丢弃。
+      // 唯一例外是用户当前明确要停——此时写 paused 正是其意图（软暂停就是
+      // 靠这个在分段边界落库），但绝不可能写 done/failed。
+      if (!_mayWritePaused(row.id, epoch) || !exists) {
+        AppLogger.i('download', '#${row.id} stale terminal write dropped');
+        return;
+      }
+      // 收尾：软暂停降级为 paused 不报错；分段不全（不应发生）也降级 paused
+      // 并留下原因，绝不让半截 HLS 冒充完成。
+      final message = complete
+          ? null
+          : (outcome.softStopped ? null : '分段不完整，已暂停');
+      AppLogger.i(
+        'download',
+        '#${row.id} paused (${outcome == null ? 'file' : '${outcome.done}/${outcome.total} segments'})',
+      );
+      await _repo.updateStatus(row.id, 'paused', errorMsg: message ?? '');
+      _patch(row.id, status: 'paused', errorMsg: message ?? '');
     } on DioException catch (e) {
       if (e.type == DioExceptionType.cancel) {
-        AppLogger.i('download', '#${row.id} paused');
-        await _repo.updateStatus(row.id, 'paused');
-        _patch(row.id, status: 'paused');
+        // 硬暂停（取消请求）：代际未变或用户仍要停才落 paused。
+        if (_mayWritePaused(row.id, epoch) &&
+            state.any((d) => d.id == row.id)) {
+          AppLogger.i('download', '#${row.id} paused');
+          await _repo.updateStatus(row.id, 'paused', errorMsg: '');
+          _patch(row.id, status: 'paused', errorMsg: '');
+        } else {
+          AppLogger.i('download', '#${row.id} stale cancel dropped');
+        }
       } else {
-        await _fail(row.id, 'network: ${e.message}');
+        await _fail(row.id, 'network: ${e.message}', epoch: epoch);
       }
     } on Object catch (e) {
-      await _fail(row.id, '$e');
+      await _fail(row.id, '$e', epoch: epoch);
     } finally {
       _tokens.remove(row.id);
       _activeCount--;
+      final latest = state.where((d) => d.id == row.id).firstOrNull;
+      if (latest == null) {
+        // 任务已删除：清掉本任务的内存态，避免 map 无界增长。
+        _desired.remove(row.id);
+        _epoch.remove(row.id);
+        _segmentFraction.remove(row.id);
+      } else if (_desired[row.id] == _Desired.run &&
+          _activeStates.contains(latest.status)) {
+        // 收尾窗口内点了继续：本次终态写入已被代际闸丢弃，但状态仍停留在
+        // downloading（resume 写的）。这里无条件续跑一遍，避免半截任务
+        // 永久挂在「下载中」；若新循环已占位，_starting/_tokens 会让它空转退出。
+        AppLogger.i('download', '#${row.id} repump after stale loop');
+        unawaited(_start(latest));
+      }
     }
   }
 
   /// 判断直链是否为 HLS：先看 URL 字面量，再 HEAD 看 content-type /
   /// 重定向后的最终 URL（有些源返回 /playlist?token= 或 302 到 m3u8）。
-  Future<bool> _looksLikeHls(String url) async {
+  /// HEAD 挂任务 token：点暂停后不必再等满 10s 超时。
+  Future<bool> _looksLikeHls(String url, CancelToken token) async {
     if (url.contains('.m3u8')) return true;
     try {
       final res = await _dio.head<void>(
@@ -341,12 +432,16 @@ class DownloadManager extends Notifier<List<Download>> {
           receiveTimeout: const Duration(seconds: 10),
           validateStatus: (status) => status != null && status < 500,
         ),
+        cancelToken: token,
       );
       final contentType =
           res.headers.value(Headers.contentTypeHeader)?.toLowerCase() ?? '';
       if (contentType.contains('mpegurl')) return true;
       if (res.realUri.toString().contains('.m3u8')) return true;
     } on Object {
+      // 用户暂停导致的可取消异常必须上抛：否则会被当成「不是 HLS」，
+      // 用一个已取消的 token 去走文件下载并为 m3u8 算出错误扩展名。
+      if (token.isCancelled) rethrow;
       // HEAD 不被支持/网络失败：退回 URL 判断，由下载失败兜底。
     }
     return false;
@@ -412,7 +507,10 @@ class DownloadManager extends Notifier<List<Download>> {
   ///
   /// 清单按行有序解析：#EXT-X-KEY 推进当前密钥状态（METHOD=NONE 解除），
   /// 分段仅在其声明的密钥区间内解密；IV 缺省用分段序号（HLS 规范）。
-  Future<void> _downloadHls(
+  ///
+  /// 返回收尾快照：软停只在本分段完整落盘后置位，与用户 resume 修改的
+  /// 期望态物理分离，旧循环读完即用，不存在共享标记被中途改写的问题。
+  Future<_HlsOutcome> _downloadHls(
     Download row,
     File file,
     Map<String, String> headers,
@@ -490,6 +588,9 @@ class DownloadManager extends Notifier<List<Download>> {
     final sink = file.openWrite(mode: FileMode.writeOnlyAppend);
     var received = skip > 0 ? file.lengthSync() : 0;
     var done = skip;
+    // 软停只在本分段完整落盘后置 true，且是循环局部变量：用户 resume
+    // 无论如何都改不到它，旧循环只能按自己看到的真实完成度收尾。
+    var softStopped = false;
     try {
       if (mapInit != null && skip == 0) {
         final initBytes = (await _dio.get<List<int>>(
@@ -537,10 +638,11 @@ class DownloadManager extends Notifier<List<Download>> {
           receivedBytes: received,
         );
         // 软暂停：本段已完整落盘，停在这里不再发下一个分段请求。
-        if (_softPause.contains(row.id)) break;
+        if (_desired[row.id] == _Desired.stop) {
+          softStopped = true;
+          break;
+        }
       }
-      // 全部分段已完成时，忽略过程中产生的软暂停标记（应正常完成）。
-      if (done >= segments.length) _softPause.remove(row.id);
       await sink.flush();
     } finally {
       // finally 里的收尾失败不能覆盖原始异常（如用户暂停的 cancel）：
@@ -563,6 +665,7 @@ class DownloadManager extends Notifier<List<Download>> {
       }
       _patch(row.id, doneSegments: done, receivedBytes: received);
     }
+    return (softStopped: softStopped, done: done, total: segments.length);
   }
 
   /// 流式取单个分段：整段收齐才返回（内存缓冲），期间按 content-length
@@ -615,32 +718,36 @@ class DownloadManager extends Notifier<List<Download>> {
     return null;
   }
 
-  /// 暂停：HLS 当前分段已过半 → 软暂停（不掐请求，等本段写完再停）；
-  /// 不足一半或非 HLS → 立即取消（dio 抛 cancel 走 paused）。
-  /// 并发闸排队中/热重启残留的任务没有 token，直接落 paused——
-  /// 闸内轮询发现状态非活跃会自行退出，不会开下（真机抓包：点暂停无效）。
+  /// 暂停：HLS 当前分段已过半 → 软暂停（只登记 stop，不掐请求，等本段
+  /// 写完由下载循环自己停）；不足一半或非 HLS → 立即取消（dio 抛 cancel
+  /// 走 paused）。并发闸排队中/热重启残留的任务没有 token，直接落 paused。
+  /// 无论走哪条分支，都先自增代际：旧循环随后的终态写入一律作废。
   void pause(int id) {
+    _epoch[id] = (_epoch[id] ?? 0) + 1;
+    _desired[id] = _Desired.stop;
     final token = _tokens[id];
     if (token != null) {
-      if (shouldSoftPauseSegment(_segmentFraction[id])) {
-        _softPause.add(id);
-        return;
-      }
+      if (shouldSoftPauseSegment(_segmentFraction[id])) return;
       token.cancel();
       return;
     }
-    unawaited(_repo.updateStatus(id, 'paused'));
-    _patch(id, status: 'paused');
+    unawaited(_repo.updateStatus(id, 'paused', errorMsg: ''));
+    _patch(id, status: 'paused', errorMsg: '');
   }
 
   Future<void> resume(int id) async {
+    // 必须先改期望态与代际，再做任何 await：否则旧循环可能趁 _byId 的
+    // 窗口写终态，而下面的 row 又是在那之前读出的旧进度，续传会重复追加
+    // 已写分段（ts 时间戳回跳、时长只剩断点前）。
+    _epoch[id] = (_epoch[id] ?? 0) + 1;
+    _desired[id] = _Desired.run;
     final row = await _byId(id);
     if (row == null || row.status == 'done') return;
     if (_tokens.containsKey(id)) {
-      // 软暂停收尾中直接续跑：撤销标记即可，避免双开下载循环。
-      _softPause.remove(id);
-      await _repo.updateStatus(id, 'downloading');
-      _patch(id, status: 'downloading');
+      // 循环仍在跑：软暂停的 break 会因期望态变回 run 而不发生；已在收尾
+      // 的循环则由 finally 自行重启。这里不重开，避免双开下载循环。
+      await _repo.updateStatus(id, 'downloading', errorMsg: '');
+      _patch(id, status: 'downloading', errorMsg: '');
       return;
     }
     // 断点续传：保留进度，_download* 按文件长度/已下分段续下。
@@ -652,8 +759,10 @@ class DownloadManager extends Notifier<List<Download>> {
   Future<void> retry(int id) => resume(id);
 
   Future<void> remove(int id) async {
+    // 先让正在收尾的旧循环失效，再删文件/记录；它的终态写入会被代际拦下。
+    _epoch[id] = (_epoch[id] ?? 0) + 1;
+    _desired[id] = _Desired.stop;
     _tokens[id]?.cancel();
-    _softPause.remove(id);
     final row = state.where((d) => d.id == id).firstOrNull;
     if (row != null && row.localPath.isNotEmpty) {
       try {
@@ -665,16 +774,27 @@ class DownloadManager extends Notifier<List<Download>> {
     await _repo.remove(id);
     state = state.where((d) => d.id != id).toList();
     DownloadGateway.version.value++;
+    // 没有存活循环时才回收内存态；有循环则由其 finally 在 !exists 时清理，
+    // 提前删 _epoch 会让旧循环误判代际未变。
+    if (!_tokens.containsKey(id) && !_starting.contains(id)) {
+      _desired.remove(id);
+      _epoch.remove(id);
+      _segmentFraction.remove(id);
+    }
   }
 
   Future<void> pauseAll() async {
-    for (final id in _tokens.keys.toList()) {
+    // 覆盖三种「活跃」：有 token 的正在跑、在串行闸排队的、热重启后残留的
+    // downloading/queued 行。排队中的任务没有 token，也必须登记 stop，
+    // 否则闸内会继续开下（R2-03 的 pause 只改期望态）。
+    final ids = <int>{
+      ..._tokens.keys,
+      ..._starting,
+      for (final d in state)
+        if (_activeStates.contains(d.status)) d.id,
+    };
+    for (final id in ids) {
       pause(id);
-    }
-    for (final d in state.where((d) => _activeStates.contains(d.status))) {
-      if (_softPause.contains(d.id)) continue; // 软暂停由下载循环收尾
-      await _repo.updateStatus(d.id, 'paused');
-      _patch(d.id, status: 'paused');
     }
   }
 
