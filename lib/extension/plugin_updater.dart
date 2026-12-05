@@ -204,13 +204,19 @@ class PluginUpdater {
   }
 
   /// [pendingUpdates] 的版本表版本（未安装的 package 也算待安装）。
+  ///
+  /// 已安装但本地版本为空（metadata 缺 version）时不判「可更新」：
+  /// 拿空串去比较只会得到「清单版本更新」，每次进页面都误报更新。
+  /// 条目仍在表里（值为空串），UI 据此显示「版本未知」。
   static List<PluginRelease> pendingFromVersions(
     List<PluginRelease> releases,
     Map<String, String> installedVersions,
   ) {
     return releases.where((r) {
       final local = installedVersions[r.package];
-      return local == null || compareVersions(r.version, local) > 0;
+      if (local == null) return true; // 未安装 → 待安装
+      if (local.trim().isEmpty) return false; // 版本未知 → 不提示更新
+      return compareVersions(r.version, local) > 0;
     }).toList();
   }
 

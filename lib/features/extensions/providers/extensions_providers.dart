@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/services/app_logger.dart' show AppLogger;
 import '../../../extension/plugin_manager.dart';
 import '../../../extension/plugin_updater.dart';
 
@@ -62,15 +63,18 @@ class PendingUpdatesNotifier extends Notifier<Map<String, PluginRelease>> {
   @override
   Map<String, PluginRelease> build() => const {};
 
-  /// 静默检查：失败（离线/清单不可用）保留旧态，不打扰用户。
-  Future<void> refresh() async {
+  /// 静默检查：失败（离线/清单不可用）保留旧态并返回 false，
+  /// 由调用点决定是否给非阻断提示（不能静默到用户零反馈）。
+  Future<bool> refresh() async {
     try {
       final pending = await ref
           .read(extensionsControllerProvider)
           .checkUpdates();
       state = {for (final r in pending) r.package: r};
-    } catch (_) {
-      // 离线等场景：维持现状。
+      return true;
+    } on Object catch (e) {
+      AppLogger.w('extensions', 'check updates failed', e);
+      return false;
     }
   }
 

@@ -44,7 +44,12 @@
     "repoTitle": "Extension Repository",
     "repoSearchHint": "Search by name or author",
     "repoEmpty": "No extensions available",
-    "installedBadge": "Installed"
+    "installedBadge": "Installed",
+    "loadFailed": "{count} extension(s) failed to load",
+    "loadFailedHint": "The file may be corrupted or incompatible. Retry or check the runtime logs.",
+    "viewLogs": "View logs",
+    "retryLoad": "Retry",
+    "versionUnknown": "Version unknown"
   },
   "search": {
     "hint": "Search anime, manga, novels…",

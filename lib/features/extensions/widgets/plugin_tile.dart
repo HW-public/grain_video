@@ -47,6 +47,15 @@ class PluginTile extends StatelessWidget {
     return _icons[hash];
   }
 
+  /// 版本行：本地版本为空（metadata 缺 version）时显示「版本未知」，
+  /// 不要说成「未知 · 最新」——无法判断是否有更新。
+  static String _versionLabel(BuildContext context, String version) {
+    if (version.trim().isEmpty) {
+      return FlutterI18n.translate(context, 'extensions.versionUnknown');
+    }
+    return '$version · ${FlutterI18n.translate(context, 'extensions.latest')}';
+  }
+
   @override
   Widget build(BuildContext context) {
     final pending = release;
@@ -96,7 +105,7 @@ class PluginTile extends StatelessWidget {
                     const SizedBox(height: 2),
                     Text(
                       pending == null
-                          ? '${entry.info.version} · ${FlutterI18n.translate(context, 'extensions.latest')}'
+                          ? _versionLabel(context, entry.info.version)
                           : FlutterI18n.translate(
                               context,
                               'extensions.updatable',

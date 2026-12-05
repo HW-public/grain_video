@@ -44,7 +44,12 @@
     "repoTitle": "扩展仓库",
     "repoSearchHint": "搜索扩展名称或作者",
     "repoEmpty": "仓库暂无可用扩展",
-    "installedBadge": "已安装"
+    "installedBadge": "已安装",
+    "loadFailed": "{count} 个扩展装载失败",
+    "loadFailedHint": "文件可能损坏或与当前版本不兼容，可重试或查看运行日志。",
+    "viewLogs": "查看日志",
+    "retryLoad": "重试",
+    "versionUnknown": "版本未知"
   },
   "search": {
     "hint": "搜索番剧、漫画、小说…",

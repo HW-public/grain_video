@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart' show ValueNotifier;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:grain_engine/grain_engine.dart';
 import 'package:path_provider/path_provider.dart';
@@ -59,14 +60,19 @@ class PluginManager extends Notifier<List<PluginEntry>> {
 
   /// 最近一次 [load] 中装载失败的插件数：扩展页刷新后据此提示
   /// （坏插件不能只从列表里静默消失）。
-  int lastLoadFailures = 0;
+  ///
+  /// 用 [ValueNotifier] 而不是普通字段：全部装载失败时插件表仍是空表，
+  /// 状态相等不会触发重建，失败数必须自有一条通知通道。
+  final ValueNotifier<int> loadFailureCount = ValueNotifier(0);
+
+  int get lastLoadFailures => loadFailureCount.value;
 
   /// 装载目录中的全部 .wasm 插件（替换当前已装载的）。
   /// 单个插件失败（非法文件/trap/超时）不影响其余插件。
   Future<void> load({Directory? dir}) async {
     final d = dir ?? await _defaultDir();
     if (!await d.exists()) {
-      lastLoadFailures = 0;
+      loadFailureCount.value = 0;
       _sync(const []);
       return;
     }
@@ -90,7 +96,7 @@ class PluginManager extends Notifier<List<PluginEntry>> {
           return null;
         }),
     ]);
-    lastLoadFailures = failures;
+    loadFailureCount.value = failures;
     _sync([
       for (final e in loaded)
         if (e != null) e,
@@ -196,36 +202,53 @@ class PluginManager extends Notifier<List<PluginEntry>> {
   /// 指定插件的日志环（guest + 宿主事件统一时间线）。
   List<LogEntry> logsOf(PluginEntry entry) => entry.plugin.logs;
 
+  /// 插件调用默认预算：用户点击路径（详情/起播/搜索）留给慢源足够时间。
+  /// 后台路径（首页 latest 合并、追更刷新、预载下一集）由调用点显式传 10s。
+  static const Duration defaultTimeout = Duration(seconds: 30);
+
   /// 调 latest；插件域异常在边界统一转成应用异常体系。
-  Future<List<BangumiItem>> callLatest(PluginEntry entry, int page) async {
+  Future<List<BangumiItem>> callLatest(
+    PluginEntry entry,
+    int page, {
+    Duration timeout = defaultTimeout,
+  }) async {
     return _guard(entry, 'callLatest', () async {
-      final raw = await entry.plugin.callLatest(page);
+      final raw = await entry.plugin.callLatest(page, timeout: timeout);
       return BangumiItem.parseList(raw);
     });
   }
 
   Future<List<BangumiItem>> callSearch(
     PluginEntry entry,
-    String keyword,
-  ) async {
+    String keyword, {
+    Duration timeout = defaultTimeout,
+  }) async {
     return _guard(entry, 'callSearch', () async {
-      final raw = await entry.plugin.callSearch(keyword);
+      final raw = await entry.plugin.callSearch(keyword, timeout: timeout);
       return BangumiItem.parseList(raw);
     });
   }
 
   /// 条目详情（插件未实现 detail 时抛 AbiError）。
-  Future<BangumiDetail?> callDetail(PluginEntry entry, String url) async {
+  Future<BangumiDetail?> callDetail(
+    PluginEntry entry,
+    String url, {
+    Duration timeout = defaultTimeout,
+  }) async {
     return _guard(entry, 'callDetail', () async {
-      final raw = await entry.plugin.callDetail(url);
+      final raw = await entry.plugin.callDetail(url, timeout: timeout);
       return BangumiDetail.parse(raw);
     });
   }
 
   /// 解析播放直链（插件未实现 watch 时抛 AbiError）。
-  Future<StreamInfo?> callWatch(PluginEntry entry, String url) async {
+  Future<StreamInfo?> callWatch(
+    PluginEntry entry,
+    String url, {
+    Duration timeout = defaultTimeout,
+  }) async {
     return _guard(entry, 'callWatch', () async {
-      final raw = await entry.plugin.callWatch(url);
+      final raw = await entry.plugin.callWatch(url, timeout: timeout);
       return StreamInfo.parse(raw);
     });
   }
@@ -248,6 +271,16 @@ class PluginManager extends Notifier<List<PluginEntry>> {
     } on FormatException catch (e) {
       AppLogger.w('plugin', '$op bad payload: ${entry.info.package}', e);
       throw app.PluginRuntimeException(e.message, e);
+    } on app.AppException {
+      // 已是应用异常体系（理论上不会从引擎逃出）：保持原类型。
+      rethrow;
+    } on Object catch (e) {
+      // 兜底：非信封 trap / 宿主异常（引擎只保证自己的 GrainException
+      // 类型化）。必须在边界定性为插件域异常，否则会逃到
+      // AppException.wrap 的消息特征归类（含 "timeout" 的插件消息
+      // 会被误判成 NetworkException）。
+      AppLogger.w('plugin', '$op failed (untyped): ${entry.info.package}', e);
+      throw app.PluginRuntimeException('$e', e);
     }
   }
 

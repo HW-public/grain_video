@@ -1,8 +1,12 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_i18n/flutter_i18n.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../core/exceptions/error_text.dart';
+import '../../../core/services/app_logger.dart' hide LogEntry;
 import '../../../core/theme/tokens.dart';
 import '../../../core/widgets/async_view.dart';
 import '../../../core/widgets/swipe_delete_tile.dart';
@@ -29,7 +33,22 @@ class _ExtensionsPageState extends ConsumerState<ExtensionsPage> {
     super.initState();
     // 进入页面静默检查一次更新，供行内药丸/可更新状态展示。
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      ref.read(pendingUpdatesProvider.notifier).refresh();
+      if (!mounted) return;
+      // 跨 await 提前捕获 messenger 与文案，失败给非阻断提示（离线时
+      // 用户进页至少知道「检查更新失败」，不是零反馈）。
+      final messenger = ScaffoldMessenger.of(context);
+      final failedText = FlutterI18n.translate(
+        context,
+        'extensions.checkUpdatesFailed',
+      );
+      final updates = ref.read(pendingUpdatesProvider.notifier);
+      unawaited(() async {
+        final ok = await updates.refresh();
+        if (ok || !mounted) return;
+        messenger
+          ..hideCurrentSnackBar()
+          ..showSnackBar(SnackBar(content: Text(failedText)));
+      }());
     });
   }
 
@@ -47,32 +66,12 @@ class _ExtensionsPageState extends ConsumerState<ExtensionsPage> {
           IconButton(
             tooltip: FlutterI18n.translate(context, 'extensions.reload'),
             icon: const Icon(Icons.refresh),
-            onPressed: () => _run(context, () async {
-              await controller.reload();
-              await ref.read(pendingUpdatesProvider.notifier).refresh();
-              if (!context.mounted) return;
-              final failed = ref
-                  .read(pluginManagerProvider.notifier)
-                  .lastLoadFailures;
-              _toast(
-                context,
-                failed > 0
-                    ? FlutterI18n.translate(
-                        context,
-                        'extensions.reloadPartial',
-                        translationParams: {'count': '$failed'},
-                      )
-                    : FlutterI18n.translate(context, 'extensions.reloaded'),
-              );
-            }),
+            onPressed: () => _reloadAll(context),
           ),
         ],
       ),
       body: entries.isEmpty
-          ? EmptyState(
-              icon: Icons.extension_outlined,
-              message: FlutterI18n.translate(context, 'extensions.empty'),
-            )
+          ? _emptyBody(context)
           : ListView(
               padding: const EdgeInsets.fromLTRB(
                 AppTokens.space4,
@@ -195,18 +194,123 @@ class _ExtensionsPageState extends ConsumerState<ExtensionsPage> {
     );
   }
 
+  /// 空态：区分「装载失败」与「未安装任何扩展」——有 .wasm 但全部没装上
+  /// 时不能显示「还没有安装插件」（用户以为要重新导入）。
+  Widget _emptyBody(BuildContext context) {
+    // 全部装载失败时空表状态不变，失败数走独立通知通道重建空态。
+    return ValueListenableBuilder<int>(
+      valueListenable: ref
+          .read(pluginManagerProvider.notifier)
+          .loadFailureCount,
+      builder: (context, failures, _) {
+        if (failures <= 0) {
+          return EmptyState(
+            icon: Icons.extension_outlined,
+            message: FlutterI18n.translate(context, 'extensions.empty'),
+          );
+        }
+        final cs = Theme.of(context).colorScheme;
+        return Center(
+          child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(Icons.extension_off_outlined, size: 48, color: cs.error),
+                const SizedBox(height: 12),
+                Text(
+                  FlutterI18n.translate(
+                    context,
+                    'extensions.loadFailed',
+                    translationParams: {'count': '$failures'},
+                  ),
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w600,
+                    color: cs.onSurface,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  FlutterI18n.translate(context, 'extensions.loadFailedHint'),
+                  textAlign: TextAlign.center,
+                  style: TextStyle(fontSize: 12, color: cs.outline),
+                ),
+                const SizedBox(height: 16),
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    TextButton(
+                      // 运行日志是「我的」二级页；扩展页只压栈导航。
+                      onPressed: () => context.push('/me/logs'),
+                      child: Text(
+                        FlutterI18n.translate(context, 'extensions.viewLogs'),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    FilledButton.tonal(
+                      onPressed: () => _reloadAll(context),
+                      child: Text(
+                        FlutterI18n.translate(context, 'extensions.retryLoad'),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  /// 重新扫描安装目录 + 静默检查更新，并按 `lastLoadFailures` 反馈结果。
+  Future<void> _reloadAll(BuildContext context) async {
+    final messenger = ScaffoldMessenger.of(context);
+    final reloadedText = FlutterI18n.translate(context, 'extensions.reloaded');
+    final controller = ref.read(extensionsControllerProvider);
+    // 跨 await 的文案：提前捕获翻译函数，避免 async gap 用 context。
+    String partialText(int count) => FlutterI18n.translate(
+      context,
+      'extensions.reloadPartial',
+      translationParams: {'count': '$count'},
+    );
+    String errorText(Object e) => friendlyError(context, e);
+    String message;
+    try {
+      await controller.reload();
+      // 更新检查失败不阻断扫描结果提示（离线时仍要看到「已重新扫描」）。
+      await ref.read(pendingUpdatesProvider.notifier).refresh();
+      if (!mounted) return;
+      final failed = ref.read(pluginManagerProvider.notifier).lastLoadFailures;
+      message = failed > 0 ? partialText(failed) : reloadedText;
+    } on Object catch (e) {
+      AppLogger.w('extensions', 'reload failed', e);
+      if (!mounted) return;
+      message = errorText(e);
+    }
+    if (!mounted) return;
+    messenger
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(message)));
+  }
+
   Future<void> _run(
     BuildContext context,
     Future<void> Function() action, {
     String? errorPrefix,
   }) async {
+    // 跨 await 的错误文案：提前捕获翻译函数，避免 async gap 用 context。
+    String errorText(Object e) => friendlyError(context, e);
+    final prefix =
+        errorPrefix ?? FlutterI18n.translate(context, 'common.retry');
     try {
       await action();
-    } catch (e) {
+    } on Object catch (e) {
+      AppLogger.w('extensions', 'action failed ($prefix)', e);
       if (!context.mounted) return;
-      final prefix =
-          errorPrefix ?? FlutterI18n.translate(context, 'common.retry');
-      _toast(context, '$prefix: $e');
+      _toast(context, '$prefix: ${errorText(e)}');
     }
   }
 
