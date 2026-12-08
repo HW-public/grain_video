@@ -74,9 +74,13 @@ android {
     }
 
     // Android 15+ 16KB 页大小合规：原生库以未压缩 + 16KB 页对齐方式打包。
+    // 同时排除不受支持的 32 位 ARM 原生库：grain_engine v1.1.0 起不再提供
+    // armeabi-v7a（wasmi 后端已决策不做），Flutter Gradle 插件会在
+    // defaultConfig 之后重设 abiFilters，因此只能在这里按路径排除。
     packagingOptions {
         jniLibs {
             useLegacyPackaging = false
+            excludes += setOf("lib/armeabi-v7a/**", "lib/armeabi/**")
         }
     }
 }
