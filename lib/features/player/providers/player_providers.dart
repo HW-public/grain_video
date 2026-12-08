@@ -801,7 +801,7 @@ class PlayerController extends Notifier<PlayerViewState> {
       if (cached.containsKey(nextUrl)) return;
       final stream = await ref
           .read(pluginManagerProvider.notifier)
-          .callWatch(entry, nextUrl, timeout: const Duration(seconds: 10));
+          .callWatch(entry, nextUrl, timeout: PluginManager.backgroundTimeout);
       if (stream == null) return;
       // 解析期间用户换了集：这集的"下一集"已不属于当前播放上下文。
       if (state.args.ep != originEp) return;

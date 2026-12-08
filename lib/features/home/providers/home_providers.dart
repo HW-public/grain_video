@@ -35,7 +35,7 @@ final mergedLatestProvider = FutureProvider<List<SourcedItem>>((ref) async {
       try {
         final items = await ref
             .read(pluginManagerProvider.notifier)
-            .callLatest(e, 1, timeout: const Duration(seconds: 10));
+            .callLatest(e, 1, timeout: PluginManager.backgroundTimeout);
         succeeded++;
         return (entry: e, items: items);
       } on Object catch (err) {
@@ -97,7 +97,7 @@ Future<void> _refreshFollowsSilently(WidgetRef ref) async {
             .callDetail(
               entry,
               f.bangumiUrl,
-              timeout: const Duration(seconds: 10),
+              timeout: PluginManager.backgroundTimeout,
             );
         final total = detail?.episodes.length ?? 0;
         if (total > 0 && total != f.totalEpisode) {

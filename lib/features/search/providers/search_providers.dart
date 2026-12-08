@@ -181,7 +181,7 @@ class SourceLatest extends AsyncNotifier<List<BangumiItem>> {
     _page = 1;
     final items = await ref
         .read(pluginManagerProvider.notifier)
-        .callLatest(_entry, 1, timeout: const Duration(seconds: 10));
+        .callLatest(_entry, 1, timeout: PluginManager.backgroundTimeout);
     _hasMore = items.length >= 20; // 各源单页 20 条范式
     return items;
   }
