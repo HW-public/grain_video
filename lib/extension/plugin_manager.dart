@@ -53,17 +53,6 @@ class PluginManager extends Notifier<List<PluginEntry>> {
       ..addAll(next);
   }
 
-  /// 单次调用燃料预算（指令计数）。
-  ///
-  /// v1.1.0 起死循环的第一道防线是 [epochInterruption]（按墙钟，见 load），
-  /// fuel 退为**防御纵深**：指令计数独立于 ticker 线程，ticker 失效时仍能
-  /// 兜住无限烧 CPU。实测开销约 8%（450ms → 489ms 最快样本），相对真实
-  /// 调用（2.7~8.8s）只占 1.4%，值得保留。
-  ///
-  /// 预算值：100k 实测不够（bili-wbi latest 即 trap），100M 给足余量，
-  /// 纯计算死循环约 7 秒内被掐。
-  static const int _perCallFuel = 100000000;
-
   /// 单实例线性内存上限（16 MiB，与引擎默认一致）。
   /// 插件 metadata 声明了 `maxMemoryBytes` 时引擎以声明值为准。
   static const int _maxPluginMemoryBytes = 16 << 20;
@@ -348,11 +337,9 @@ class PluginEntry {
   static Future<PluginEntry> load(String wasmPath) async {
     final plugin = await GrainPlugin.instantiate(
       wasmPath,
-      consumeFuel: true,
-      perCallFuel: PluginManager._perCallFuel,
-      // 按墙钟掐死死循环 guest（fuel 只算指令数，拦不住长阻塞调用）。
-      // 引擎默认 tick 100ms、单次预算 30s；App 侧的 timeout 分层更细
-      // （后台 10s / 用户点击 30s），由调用方传 timeout 收紧。
+      // 死循环防护由 epoch 中断（按墙钟）承担，不再开 fuel 指令计量：
+      // armv7/wasmi 已决策不做，现存 ABI（arm64/x86_64）都是 wasmtime，
+      // epoch 全覆盖；省下 fuel 计数的约 8% 指令开销。
       epochInterruption: true,
       // 单实例线性内存上限：插件 metadata 声明时引擎自动生效，
       // 这里显式给同值兜底（未声明也不会无上限）。

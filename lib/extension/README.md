@@ -13,14 +13,15 @@
 
 ## 宿主沙箱默认配置
 
-`PluginEntry.load` 以 `consumeFuel: true + perCallFuel: 100000000 +
-epochInterruption: true + maxMemoryBytes: 16 MiB` 实例化：
+`PluginEntry.load` 以 `epochInterruption: true + maxMemoryBytes: 16 MiB`
+实例化：
 
-- **epoch 中断**是第一道防线（按墙钟，预算随调用 timeout 对齐 ×1.2）：
-  死循环 guest 在预算附近被 trap，不影响宿主与其他插件；
-- **fuel 计量**是防御纵深（指令预算 100M）：指令计数独立于 ticker 线程，
-  ticker 失效时仍能兜住无限烧 CPU；
+- **epoch 中断**是唯一的死循环防线（按墙钟，预算随调用 timeout 对齐 ×1.2）：
+  guest 在预算附近被 trap，不影响宿主与其他插件；
 - **内存上限** 16 MiB：超出即 `memory.grow` 失败 → `SandboxError`。
+
+不再开启 fuel 指令计量：armv7/wasmi 已决策不做，现存 ABI（arm64/x86_64）
+都是 wasmtime，epoch 全覆盖，省下约 8% 的指令计数开销。
 
 SSRF 收窄（`allowedHosts`）对 v1 插件已由 metadata 的 `permissions.net`
 自动接管；v0.2 插件按需开启 `enforceMetadata`。
