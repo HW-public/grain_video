@@ -53,9 +53,15 @@ class PluginManager extends Notifier<List<PluginEntry>> {
       ..addAll(next);
   }
 
-  /// 单次调用燃料预算：真实插件（2 次 HTTP 往返 + 签名计算）经实测
-  /// 100k 不够（bili-wbi latest 即触发 trap）；100M 给足余量，
-  /// 死循环插件约 7 秒内被掐（fuel 耗尽 trap，宿主不受影响）。
+  /// 单次调用燃料预算（指令计数）。
+  ///
+  /// v1.1.0 起死循环的第一道防线是 [epochInterruption]（按墙钟，见 load），
+  /// fuel 退为**防御纵深**：指令计数独立于 ticker 线程，ticker 失效时仍能
+  /// 兜住无限烧 CPU。实测开销约 8%（450ms → 489ms 最快样本），相对真实
+  /// 调用（2.7~8.8s）只占 1.4%，值得保留。
+  ///
+  /// 预算值：100k 实测不够（bili-wbi latest 即 trap），100M 给足余量，
+  /// 纯计算死循环约 7 秒内被掐。
   static const int _perCallFuel = 100000000;
 
   /// 单实例线性内存上限（16 MiB，与引擎默认一致）。
