@@ -29,7 +29,33 @@ class CdnProxy {
   static const _probeTimeout = Duration(milliseconds: 700);
   static const _dnsTimeout = Duration(milliseconds: 1200);
   static const _cacheTtl = Duration(minutes: 10);
-  static const _allowedPorts = {80, 443};
+
+  /// 拒绝的端口：特权端口（<1024，除 80/443）与常见危险服务。
+  /// 其余端口一律放行——影视源的播放列表/分片常用非标准端口
+  /// （如 142.248.97.115:21302、8xxx 等），硬白名单会让起播直接失败。
+  static const _blockedPorts = <int>{
+    21,
+    22,
+    23,
+    25,
+    135,
+    137,
+    138,
+    139,
+    445,
+    1433,
+    1521,
+    3306,
+    3389,
+    5432,
+    6379,
+    27017,
+  };
+
+  static bool _isAllowedPort(int port) {
+    if (port < 1024 && port != 80 && port != 443) return false;
+    return !_blockedPorts.contains(port);
+  }
 
   ServerSocket? _server;
   String? _url;
@@ -116,7 +142,11 @@ class CdnProxy {
         return;
       }
       final target = parseAuthority(parts[1]);
-      if (target == null || !_allowedPorts.contains(target.port)) {
+      // 端口白名单只挡明显的滥用（telnet/smtp 等）；片源的播放列表/分片
+      // 常跑在非标准端口上（实测毒蛇电影用 142.248.97.115:21302），白名单
+      // 会把它们全部 403 拒绝，导致「起播即失败」。改为只排除特权端口
+      // 与常见危险服务端口。
+      if (target == null || !_isAllowedPort(target.port)) {
         client.write('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');
         await client.flush();
         await iterator.cancel();
