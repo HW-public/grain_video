@@ -58,6 +58,10 @@ class PluginManager extends Notifier<List<PluginEntry>> {
   /// 死循环插件约 7 秒内被掐（fuel 耗尽 trap，宿主不受影响）。
   static const int _perCallFuel = 100000000;
 
+  /// 单实例线性内存上限（16 MiB，与引擎默认一致）。
+  /// 插件 metadata 声明了 `maxMemoryBytes` 时引擎以声明值为准。
+  static const int _maxPluginMemoryBytes = 16 << 20;
+
   /// 最近一次 [load] 中装载失败的插件数：扩展页刷新后据此提示
   /// （坏插件不能只从列表里静默消失）。
   ///
@@ -203,8 +207,31 @@ class PluginManager extends Notifier<List<PluginEntry>> {
   List<LogEntry> logsOf(PluginEntry entry) => entry.plugin.logs;
 
   /// 插件调用默认预算：用户点击路径（详情/起播/搜索）留给慢源足够时间。
-  /// 后台路径（首页 latest 合并、追更刷新、预载下一集）由调用点显式传 10s。
+  /// 后台路径（首页 latest 合并、追更刷新、预载下一集）用
+  /// [backgroundTimeout]，比默认短但不能太短。
   static const Duration defaultTimeout = Duration(seconds: 30);
+
+  /// 后台调用预算（首页合并 / 追更刷新 / 预载下一集）。
+  ///
+  /// 实测 360zy 在桌面网络稳态就要 2.8~6.6s（不是冷启动开销），
+  /// 10s 在移动网络下会误杀正常调用；15s 兼顾「后台别占太久」与
+  /// 「慢源不至于白失败」。真正卡死的由 epoch 中断在 budget×1.2 兜底。
+  static const Duration backgroundTimeout = Duration(seconds: 15);
+
+  /// 让引擎的 epoch 预算与本次调用预算对齐（+20% 余量）。
+  ///
+  /// 引擎的 epoch 中断按墙钟 trap 死循环 guest，默认 30s。若 App 侧传了
+  /// 更紧的 10s（后台路径）而脉冲仍按 30s，慢插件会白占 20s。这里在每次
+  /// 调用前把预算压到与 timeout 一致——留 20% 余量，保证正常插件不会因为
+  /// 「墙钟比耗时略紧」被误杀，真正的死循环仍在预算附近被掐。
+  void _applyCallBudget(PluginEntry entry, Duration timeout) {
+    final budget = timeout * 1.2;
+    try {
+      entry.plugin.setGuestCallBudget(budget);
+    } on Object {
+      // 未启用 epoch 中断或实例已释放：静默跳过（不影响本次调用）。
+    }
+  }
 
   /// 调 latest；插件域异常在边界统一转成应用异常体系。
   Future<List<BangumiItem>> callLatest(
@@ -212,6 +239,7 @@ class PluginManager extends Notifier<List<PluginEntry>> {
     int page, {
     Duration timeout = defaultTimeout,
   }) async {
+    _applyCallBudget(entry, timeout);
     return _guard(entry, 'callLatest', () async {
       final raw = await entry.plugin.callLatest(page, timeout: timeout);
       return BangumiItem.parseList(raw);
@@ -223,6 +251,7 @@ class PluginManager extends Notifier<List<PluginEntry>> {
     String keyword, {
     Duration timeout = defaultTimeout,
   }) async {
+    _applyCallBudget(entry, timeout);
     return _guard(entry, 'callSearch', () async {
       final raw = await entry.plugin.callSearch(keyword, timeout: timeout);
       return BangumiItem.parseList(raw);
@@ -235,6 +264,7 @@ class PluginManager extends Notifier<List<PluginEntry>> {
     String url, {
     Duration timeout = defaultTimeout,
   }) async {
+    _applyCallBudget(entry, timeout);
     return _guard(entry, 'callDetail', () async {
       final raw = await entry.plugin.callDetail(url, timeout: timeout);
       return BangumiDetail.parse(raw);
@@ -247,6 +277,7 @@ class PluginManager extends Notifier<List<PluginEntry>> {
     String url, {
     Duration timeout = defaultTimeout,
   }) async {
+    _applyCallBudget(entry, timeout);
     return _guard(entry, 'callWatch', () async {
       final raw = await entry.plugin.callWatch(url, timeout: timeout);
       return StreamInfo.parse(raw);
@@ -313,6 +344,13 @@ class PluginEntry {
       wasmPath,
       consumeFuel: true,
       perCallFuel: PluginManager._perCallFuel,
+      // 按墙钟掐死死循环 guest（fuel 只算指令数，拦不住长阻塞调用）。
+      // 引擎默认 tick 100ms、单次预算 30s；App 侧的 timeout 分层更细
+      // （后台 10s / 用户点击 30s），由调用方传 timeout 收紧。
+      epochInterruption: true,
+      // 单实例线性内存上限：插件 metadata 声明时引擎自动生效，
+      // 这里显式给同值兜底（未声明也不会无上限）。
+      maxMemoryBytes: PluginManager._maxPluginMemoryBytes,
     );
     return PluginEntry._(
       plugin: plugin,
