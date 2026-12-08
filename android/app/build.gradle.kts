@@ -36,6 +36,13 @@ android {
         targetSdk = 36
         versionCode = flutter.versionCode
         versionName = flutter.versionName
+        // grain_engine v1.1.0 起不再提供 armeabi-v7a 原生库
+        // （wasmi 后端已决策不做，构建脚本对该 ABI 退出码 2）。
+        // 不打进 APK 可避免 32 位设备装上后 libgrain_wasm_dart.so
+        // 缺失导致插件全部装载失败。
+        ndk {
+            abiFilters += listOf("arm64-v8a", "x86_64")
+        }
     }
 
     // 签名方案：读 android/key.properties（不进版本库）；文件不存在时 release 回落 debug 签名
