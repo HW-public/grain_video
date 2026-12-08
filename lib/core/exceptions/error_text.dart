@@ -13,6 +13,8 @@ String friendlyError(BuildContext context, Object error) {
     PluginException() => 'error.pluginMissing',
     PluginUpdateException() => 'error.pluginUpdate',
     PluginTimeoutException() => 'error.pluginTimeout',
+    PluginPermissionException() => 'error.pluginPermission',
+    PluginCircuitOpenException() => 'error.pluginCircuitOpen',
     PluginRuntimeException() => 'error.pluginFailed',
     SourceException() => 'error.sourceBad',
     PlaybackException() => 'error.sourceBad',

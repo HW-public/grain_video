@@ -289,10 +289,17 @@ class PluginManager extends Notifier<List<PluginEntry>> {
     SandboxError() => app.PluginRuntimeException(e.message, e),
     AbiError() => app.PluginRuntimeException(e.message, e),
     PluginLogicError() => app.PluginRuntimeException(e.message, e),
+    // v1.1.0 新增：权限拒绝（插件 metadata.permissions 未覆盖目标 host）。
+    PermissionError() => app.PluginPermissionException(e.message, e),
     CapabilityError(:final httpStatus) =>
       httpStatus != null && httpStatus >= 400
           ? app.SourceException(e.message, e)
           : app.NetworkException(e.message, e),
+    // 熔断（circuit_open）在引擎里没从 barrel 导出；按 code 匹配。
+    GrainException(code: 'circuit_open') => app.PluginCircuitOpenException(
+      e.message,
+      e,
+    ),
     _ => app.PluginRuntimeException(e.message, e),
   };
 }

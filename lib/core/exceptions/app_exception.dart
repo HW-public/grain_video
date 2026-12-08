@@ -99,6 +99,19 @@ final class PluginRuntimeException extends AppException {
   const PluginRuntimeException(super.message, [super.cause]);
 }
 
+/// 插件被权限策略拒绝（v1 权限 v1：metadata.permissions 未覆盖目标 host）。
+///
+/// 与 [PluginRuntimeException] 区分开：这是**配置问题**（插件权限声明不全），
+/// 换源或更新扩展可解，不是插件本身崩了。
+final class PluginPermissionException extends AppException {
+  const PluginPermissionException(super.message, [super.cause]);
+}
+
+/// 插件连续 trap 触发熔断（引擎侧 circuit_open，需重载扩展才恢复）。
+final class PluginCircuitOpenException extends AppException {
+  const PluginCircuitOpenException(super.message, [super.cause]);
+}
+
 /// 播放类：mpv 起播/解码失败。
 final class PlaybackException extends AppException {
   const PlaybackException(super.message, [super.cause]);

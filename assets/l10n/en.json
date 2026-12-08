@@ -293,7 +293,9 @@
     "pluginFailed": "Extension runtime error. Please retry",
     "sourceBad": "This source is unavailable right now. Try another source",
     "storage": "Storage is full or unreadable",
-    "unknown": "Something went wrong. Please try again later"
+    "unknown": "Something went wrong. Please try again later",
+    "pluginPermission": "This source lacks network permission. Please update the extension.",
+    "pluginCircuitOpen": "Extension disabled after repeated failures. Please reload it."
   },
   "logs": {
     "title": "Runtime logs",

@@ -293,7 +293,9 @@
     "pluginFailed": "扩展运行出错，请重试",
     "sourceBad": "该源暂时不可用，建议换个源试试",
     "storage": "存储空间不足或读写失败",
-    "unknown": "出错了，请稍后重试"
+    "unknown": "出错了，请稍后重试",
+    "pluginPermission": "该源缺少网络权限，请更新扩展",
+    "pluginCircuitOpen": "扩展连续失败已停用，请重载扩展"
   },
   "logs": {
     "title": "运行日志",
