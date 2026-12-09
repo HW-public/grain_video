@@ -5,6 +5,7 @@ import 'package:flutter_staggered_grid_view/flutter_staggered_grid_view.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../core/routes.dart';
+import '../../../core/services/app_logger.dart';
 import '../../../core/theme/tokens.dart';
 import '../../../core/widgets/bangumi_card.dart';
 import '../../../core/widgets/skeleton.dart';
@@ -71,6 +72,14 @@ class MergedLatestSection extends ConsumerWidget {
                     itemCount: gridItems.length,
                     itemBuilder: (context, i) {
                       final hit = gridItems[i];
+                      // 诊断：封面为空时首页只剩占位图，需要能定位是
+                      // 插件没给 cover 还是 URL 不可达。
+                      if (hit.item.cover.isEmpty) {
+                        AppLogger.w(
+                          'home',
+                          'empty cover: ${hit.sourcePackage} ${hit.item.title}',
+                        );
+                      }
                       final heroTag = hit.item.cover.isEmpty
                           ? ''
                           : 'ml:${hit.sourcePackage}:${hit.item.cover}';
