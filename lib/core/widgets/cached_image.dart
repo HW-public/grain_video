@@ -2,6 +2,7 @@ import 'package:cached_network_image/cached_network_image.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../cache/app_image_cache.dart';
+import '../services/app_logger.dart';
 
 /// 带磁盘缓存的网络图（cached_network_image 封装）：
 /// 命中即秒显，未命中/失败时显示统一占位（surfaceAlt 底 + 图标）。
@@ -54,7 +55,11 @@ class CachedImage extends StatelessWidget {
       memCacheWidth: cacheWidth,
       memCacheHeight: cacheHeight,
       placeholder: (_, _) => const _ImagePlaceholder(),
-      errorWidget: (_, _, _) => const _ImagePlaceholder(),
+      errorWidget: (_, _, error) {
+        // 封面加载失败此前完全静默（只显示占位图），线上无从排查。
+        AppLogger.w('image', 'load failed: $url', error);
+        return const _ImagePlaceholder();
+      },
     );
   }
 }
