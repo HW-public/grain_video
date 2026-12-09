@@ -5,6 +5,7 @@ import '../../../core/theme/tokens.dart';
 import '../../../extension/plugin_manager.dart';
 import '../../../extension/plugin_updater.dart';
 import '../providers/extensions_providers.dart';
+import 'plugin_icon.dart';
 
 /// 单个插件条目卡（Figma 27:210 范式）：白底 r12 高 76，
 /// 矢量 icon 36 + 名称 14/600 + 包名 11 + 版本行 11；
@@ -72,10 +73,12 @@ class PluginTile extends StatelessWidget {
           padding: const EdgeInsets.symmetric(horizontal: AppTokens.space4),
           child: Row(
             children: [
-              SizedBox(
-                width: 36,
-                height: 36,
-                child: Icon(_iconFor(entry), size: 28, color: cs.onSurface),
+              // 有声明图标就用原站图标，缺失回落到按站点哈希的矢量图标。
+              PluginIcon(
+                iconUrl: entry.info.icon,
+                fallback: _iconFor(entry),
+                size: 36,
+                iconColor: cs.onSurface,
               ),
               const SizedBox(width: AppTokens.space3),
               Expanded(

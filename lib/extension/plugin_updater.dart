@@ -335,6 +335,7 @@ class PluginRelease {
     required this.signature,
     this.site = '',
     this.impl = '',
+    this.icon = '',
   });
 
   static PluginRelease? fromJson(Object? json) {
@@ -364,6 +365,7 @@ class PluginRelease {
       signature: sig.toLowerCase(),
       site: s('site'),
       impl: s('impl'),
+      icon: s('icon'),
     );
   }
 
@@ -380,6 +382,9 @@ class PluginRelease {
 
   /// 实现语言标识（如 `rust` / `ts`）。
   final String impl;
+
+  /// 插件图标在线地址（插件 metadata 声明，可为空）。
+  final String icon;
 
   @override
   String toString() => 'PluginRelease($package $version)';

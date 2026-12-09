@@ -16,6 +16,7 @@ class PluginInfo {
     required this.webSite,
     required this.lang,
     required this.nsfw,
+    required this.icon,
   });
 
   /// 从 [GrainPlugin.metadata]（JSON 字符串）解析。
@@ -38,6 +39,7 @@ class PluginInfo {
       webSite: s('webSite'),
       lang: s('lang'),
       nsfw: m['nsfw'] == true,
+      icon: s('icon'),
     );
   }
 
@@ -58,6 +60,9 @@ class PluginInfo {
   final String webSite;
   final String lang;
   final bool nsfw;
+
+  /// 插件图标在线地址（metadata 声明，可为空）。
+  final String icon;
 
   @override
   String toString() => 'PluginInfo($name $version, $package)';

@@ -53,6 +53,8 @@ dependencies:
   crypto: ^3.0.8
   cryptography: ^2.9.0
   flutter_local_notifications: ^19.0.0 # 下载完成系统通知（Android）
+  flutter_svg: ^2.5.1 # 插件图标可能声明 SVG（Flutter 原生不支持）
+  image: ^4.13.1 # 插件图标解码 ICO/BMP/TIFF（原生只认 PNG/JPEG/GIF/WebP）
 
 # flutter_rust_bridge → puppeteer 依赖 petitparser ^5/^6，
 # 与 flutter_i18n → toml 0.17 的 petitparser ^7 冲突。puppeteer 仅被 frb 的

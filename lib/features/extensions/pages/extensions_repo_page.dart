@@ -9,6 +9,7 @@ import '../../../core/widgets/async_view.dart';
 import '../../../extension/plugin_manager.dart';
 import '../../../extension/plugin_updater.dart';
 import '../providers/extensions_providers.dart';
+import '../widgets/plugin_icon.dart';
 
 /// 扩展仓库（Figma 131:146 范式）：搜索 pill + 仓库清单卡
 /// （icon 48/名称/作者·版本/右侧状态药丸：安装/更新/已安装/安装中）。
@@ -324,18 +325,12 @@ class _RepoCardState extends State<_RepoCard> {
       ),
       child: Row(
         children: [
-          Container(
-            width: 40,
-            height: 40,
-            decoration: BoxDecoration(
-              color: _iconColor,
-              borderRadius: BorderRadius.circular(AppTokens.radiusCard),
-            ),
-            child: const Icon(
-              Icons.extension_outlined,
-              color: Colors.white,
-              size: 22,
-            ),
+          PluginIcon(
+            iconUrl: release.icon,
+            fallback: Icons.extension_outlined,
+            size: 40,
+            fallbackColor: _iconColor,
+            iconColor: Colors.white,
           ),
           const SizedBox(width: AppTokens.space3),
           Expanded(

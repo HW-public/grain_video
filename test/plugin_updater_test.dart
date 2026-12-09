@@ -174,4 +174,24 @@ void main() {
     expect(ok, isNotNull);
     expect(ok!.sha256, 'ab' * 32); // 归一为小写
   });
+
+  test('manifest parsing reads optional icon url', () {
+    PluginRelease? parse(Map<String, Object?> extra) => PluginRelease.fromJson({
+      'package': 'p',
+      'name': 'n',
+      'version': 'v1.0.0',
+      'file': 'p.wasm',
+      'url': 'https://x/p.wasm',
+      'sha256': 'AB' * 32,
+      'signature': 'CD' * 64,
+      ...extra,
+    });
+
+    // 声明了图标：原样读出。
+    expect(parse({'icon': 'https://x/i.png'})!.icon, 'https://x/i.png');
+    // 未声明：空串（不阻塞解析，UI 回落矢量图标）。
+    expect(parse({})!.icon, '');
+    // 类型不对：按空串处理，不抛。
+    expect(parse({'icon': 42})!.icon, '');
+  });
 }
