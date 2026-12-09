@@ -53,7 +53,8 @@ class PluginTile extends StatelessWidget {
     if (version.trim().isEmpty) {
       return FlutterI18n.translate(context, 'extensions.versionUnknown');
     }
-    return '$version · ${FlutterI18n.translate(context, 'extensions.latest')}';
+    return '${PluginUpdater.displayVersion(version)} · '
+        '${FlutterI18n.translate(context, 'extensions.latest')}';
   }
 
   @override
@@ -110,8 +111,12 @@ class PluginTile extends StatelessWidget {
                               context,
                               'extensions.updatable',
                               translationParams: {
-                                'from': entry.info.version,
-                                'to': pending.version,
+                                'from': PluginUpdater.displayVersion(
+                                  entry.info.version,
+                                ),
+                                'to': PluginUpdater.displayVersion(
+                                  pending.version,
+                                ),
                               },
                             ),
                       style: TextStyle(

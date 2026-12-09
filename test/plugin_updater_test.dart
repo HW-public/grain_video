@@ -17,6 +17,15 @@ void main() {
     expect(PluginUpdater.compareVersions('1.0', '1.0.0'), 0);
   });
 
+  test('displayVersion adds v only when missing', () {
+    // 清单版本被 build_dist 剥掉 v，metadata 版本自带 v，显示层要统一。
+    expect(PluginUpdater.displayVersion('0.0.3'), 'v0.0.3');
+    expect(PluginUpdater.displayVersion('v0.0.3'), 'v0.0.3');
+    expect(PluginUpdater.displayVersion('V1.2.0'), 'V1.2.0');
+    expect(PluginUpdater.displayVersion(' 0.0.3 '), 'v0.0.3');
+    expect(PluginUpdater.displayVersion(''), '');
+  });
+
   test('pendingFromVersions filters installed up-to-date packages', () {
     const releases = [
       PluginRelease(

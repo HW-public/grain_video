@@ -59,7 +59,7 @@ class _ExtensionsRepoPageState extends ConsumerState<ExtensionsRepoPage> {
       ref.invalidate(repoManifestProvider);
       message =
           '$importedPrefix: ${imported.info.name} '
-          '${imported.info.version}';
+          '${PluginUpdater.displayVersion(imported.info.version)}';
     } catch (e) {
       message = '$failedPrefix: ${context.mounted ? errorText(e) : e}';
     }
@@ -89,7 +89,9 @@ class _ExtensionsRepoPageState extends ConsumerState<ExtensionsRepoPage> {
       ref.invalidate(repoManifestProvider);
       ref.invalidate(pendingUpdatesProvider);
       ref.invalidate(pluginManagerProvider);
-      message = '$installedPrefix: ${release.version}';
+      message =
+          '$installedPrefix: '
+          '${PluginUpdater.displayVersion(release.version)}';
     } catch (e) {
       message = '$failedPrefix: ${context.mounted ? errorText(e) : e}';
     }
@@ -310,8 +312,7 @@ class _RepoCardState extends State<_RepoCard> {
                 const SizedBox(height: 4),
                 Text(
                   '${release.site.isEmpty ? release.package : release.site} · '
-                  // 清单 version 自带 `v` 前缀（v0.0.3），无条件再拼会变成 vv0.0.3。
-                  '${release.version.startsWith('v') ? '' : 'v'}${release.version}',
+                  '${PluginUpdater.displayVersion(release.version)}',
                   style: TextStyle(
                     fontSize: 12,
                     color: cs.onSurface.withValues(alpha: 0.65),

@@ -259,6 +259,18 @@ class PluginUpdater {
     );
   }
 
+  /// 显示用版本号：统一补 `v` 前缀。
+  ///
+  /// 两个来源不一致——插件 metadata 自带 `v`（v0.0.3），而清单由
+  /// build_dist 剥掉 `v`（grain_plugins/scripts/meta_row.py）。UI 一律
+  /// 经此格式化，既不会出现 `vv0.0.3`，也不会在更新提示里出现
+  /// `v0.0.2 → 0.0.3` 这种前后不一致。
+  static String displayVersion(String version) {
+    final v = version.trim();
+    if (v.isEmpty) return v;
+    return v.startsWith('v') || v.startsWith('V') ? v : 'v$v';
+  }
+
   /// 版本比较（宽松语义版本）：`v1.2.3` 与 `1.2.3` 等价；
   /// 数字段逐段比较，缺段视为 0；非数字后缀（-beta 等）只参与
   /// 兜底字符串比较。无法解析时按字符串比较。
