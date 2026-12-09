@@ -310,7 +310,8 @@ class _RepoCardState extends State<_RepoCard> {
                 const SizedBox(height: 4),
                 Text(
                   '${release.site.isEmpty ? release.package : release.site} · '
-                  'v${release.version}',
+                  // 清单 version 自带 `v` 前缀（v0.0.3），无条件再拼会变成 vv0.0.3。
+                  '${release.version.startsWith('v') ? '' : 'v'}${release.version}',
                   style: TextStyle(
                     fontSize: 12,
                     color: cs.onSurface.withValues(alpha: 0.65),
