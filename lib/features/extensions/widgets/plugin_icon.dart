@@ -69,12 +69,13 @@ class PluginIcon extends StatelessWidget {
   Widget _buildIcon(String url, Widget fallbackIcon) {
     final ext = _extensionOf(url);
     if (ext == 'svg') {
-      return SvgPicture.network(
-        url,
-        width: size,
-        height: size,
-        fit: BoxFit.contain,
-        placeholderBuilder: (_) => Center(child: fallbackIcon),
+      // SVG 也走 AppImageCache：SvgPicture.network 自带 HTTP 但不进缓存，
+      // 每次重建都会重下。统一取缓存文件后用 SvgPicture.file 渲染。
+      return _CachedAssetIcon(
+        url: url,
+        size: size,
+        fallback: fallbackIcon,
+        build: (file) => SvgPicture.file(file, fit: BoxFit.contain),
       );
     }
     if (_rasterExtensions.contains(ext)) {
@@ -94,6 +95,65 @@ class PluginIcon extends StatelessWidget {
     final dot = path.lastIndexOf('.');
     if (dot < 0 || dot == path.length - 1) return '';
     return path.substring(dot + 1).toLowerCase();
+  }
+}
+
+/// 命中缓存直接返回；未命中下载并写入缓存（与封面共用同一 CacheManager）。
+Future<File?> _cachedIconFile(String url) async {
+  final manager = AppImageCache.instance;
+  final cached = await manager.getFileFromCache(url);
+  if (cached != null) return cached.file;
+  final downloaded = await manager.downloadFile(url);
+  return downloaded.file;
+}
+
+/// 取缓存文件后交给 [build] 渲染（SVG 等需要文件而非字节的格式）。
+class _CachedAssetIcon extends StatefulWidget {
+  const _CachedAssetIcon({
+    required this.url,
+    required this.size,
+    required this.fallback,
+    required this.build,
+  });
+
+  final String url;
+  final double size;
+  final Widget fallback;
+  final Widget Function(File file) build;
+
+  @override
+  State<_CachedAssetIcon> createState() => _CachedAssetIconState();
+}
+
+class _CachedAssetIconState extends State<_CachedAssetIcon> {
+  Future<File?>? _future;
+
+  @override
+  void initState() {
+    super.initState();
+    _future = _cachedIconFile(widget.url);
+  }
+
+  @override
+  void didUpdateWidget(_CachedAssetIcon oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.url != widget.url) _future = _cachedIconFile(widget.url);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return FutureBuilder<File?>(
+      future: _future,
+      builder: (context, snapshot) {
+        final file = snapshot.data;
+        if (file == null) return Center(child: widget.fallback);
+        return SizedBox(
+          width: widget.size,
+          height: widget.size,
+          child: widget.build(file),
+        );
+      },
+    );
   }
 }
 
@@ -133,7 +193,7 @@ class _DecodedIconState extends State<_DecodedIcon> {
 
   Future<Uint8List?> _load() async {
     try {
-      final file = await _cachedFile(widget.url);
+      final file = await _cachedIconFile(widget.url);
       if (file == null) return null;
       final bytes = await file.readAsBytes();
       final decoded = img.decodeImage(bytes);
@@ -143,15 +203,6 @@ class _DecodedIconState extends State<_DecodedIcon> {
     } on Object {
       return null;
     }
-  }
-
-  /// 命中缓存直接返回；未命中下载并写入缓存（与封面共用同一 CacheManager）。
-  Future<File?> _cachedFile(String url) async {
-    final manager = AppImageCache.instance;
-    final cached = await manager.getFileFromCache(url);
-    if (cached != null) return cached.file;
-    final downloaded = await manager.downloadFile(url);
-    return downloaded.file;
   }
 
   @override
