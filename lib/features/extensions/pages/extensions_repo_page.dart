@@ -316,7 +316,7 @@ class _RepoCardState extends State<_RepoCard> {
     final release = widget.release;
     final cs = Theme.of(context).colorScheme;
     return Container(
-      height: 96,
+      height: 72,
       padding: const EdgeInsets.symmetric(horizontal: AppTokens.space4 - 4),
       decoration: BoxDecoration(
         color: cs.surface,
@@ -325,8 +325,8 @@ class _RepoCardState extends State<_RepoCard> {
       child: Row(
         children: [
           Container(
-            width: 48,
-            height: 48,
+            width: 40,
+            height: 40,
             decoration: BoxDecoration(
               color: _iconColor,
               borderRadius: BorderRadius.circular(AppTokens.radiusCard),
@@ -334,7 +334,7 @@ class _RepoCardState extends State<_RepoCard> {
             child: const Icon(
               Icons.extension_outlined,
               color: Colors.white,
-              size: 26,
+              size: 22,
             ),
           ),
           const SizedBox(width: AppTokens.space3),
@@ -353,12 +353,12 @@ class _RepoCardState extends State<_RepoCard> {
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                 ),
-                const SizedBox(height: 4),
+                const SizedBox(height: 2),
                 Text(
                   '${release.site.isEmpty ? release.package : release.site} · '
                   '${PluginUpdater.displayVersion(release.version)}',
                   style: TextStyle(
-                    fontSize: 12,
+                    fontSize: 11.5,
                     color: cs.onSurface.withValues(alpha: 0.65),
                   ),
                   maxLines: 1,
