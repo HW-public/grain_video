@@ -14,11 +14,7 @@
     "backHome": "Back to home"
   },
   "extensions": {
-    "empty": "No plugins installed. Use + to import a .wasm file.",
-    "import": "Import plugin",
-    "importHint": "Absolute path to a .wasm file",
-    "imported": "Imported",
-    "importFailed": "Import failed",
+    "empty": "No plugins installed yet.",
     "reload": "Rescan",
     "reloaded": "Rescanned",
     "reloadPartial": "{count} extension(s) failed to load",

@@ -14,11 +14,7 @@
     "backHome": "回到首页"
   },
   "extensions": {
-    "empty": "还没有安装插件，点右上角 + 导入 .wasm",
-    "import": "导入插件",
-    "importHint": "输入 .wasm 文件的绝对路径",
-    "imported": "已导入",
-    "importFailed": "导入失败",
+    "empty": "还没有安装扩展",
     "reload": "重新扫描",
     "reloaded": "已重新扫描",
     "reloadPartial": "{count} 个插件装载失败",

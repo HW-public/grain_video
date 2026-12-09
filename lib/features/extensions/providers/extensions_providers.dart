@@ -1,5 +1,3 @@
-import 'dart:io';
-
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/services/app_logger.dart' show AppLogger;
@@ -28,10 +26,6 @@ class ExtensionsController {
 
   /// 重新扫描安装目录。
   Future<void> reload() => _manager.load();
-
-  /// 导入本地 `.wasm`（path 为用户输入的绝对路径）。
-  Future<PluginEntry> importWasm(String path) =>
-      _manager.importPlugin(File(path));
 
   /// 删除插件（释放实例并删除文件）。
   Future<void> remove(PluginEntry entry) => _manager.removePlugin(entry);

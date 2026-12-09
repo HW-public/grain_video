@@ -23,51 +23,14 @@ class ExtensionsRepoPage extends ConsumerStatefulWidget {
 }
 
 class _ExtensionsRepoPageState extends ConsumerState<ExtensionsRepoPage> {
-  final _query = ValueNotifier('');
+  /// 搜索关键词。挂在 TextEditingController 上，× 清空才能同步回输入框
+  /// 文本（只改 ValueNotifier 的话输入框内容会残留）。
+  final _queryController = TextEditingController();
 
   @override
   void dispose() {
-    _query.dispose();
+    _queryController.dispose();
     super.dispose();
-  }
-
-  /// 导入本地 `.wasm`（管理页顶栏按设计稿只留刷新，导入入口移到这里）。
-  Future<void> _importDialog(BuildContext context) async {
-    final controller = ref.read(extensionsControllerProvider);
-    final path = await showDialog<String>(
-      context: context,
-      builder: (_) => const _ImportPathDialog(),
-    );
-    final trimmed = path?.trim() ?? '';
-    if (trimmed.isEmpty || !context.mounted) return;
-    // 异步前取好 messenger 与文案前缀，后续不再跨 gap 用 context。
-    final messenger = ScaffoldMessenger.of(context);
-    final importedPrefix = FlutterI18n.translate(
-      context,
-      'extensions.imported',
-    );
-    final failedPrefix = FlutterI18n.translate(
-      context,
-      'extensions.importFailed',
-    );
-    // 跨 await 的错误文案：提前捕获翻译函数，避免 async gap 直接
-    // 使用 context（use_build_context_synchronously）。
-    String errorText(Object e) => friendlyError(context, e);
-    String message;
-    try {
-      final imported = await controller.importWasm(trimmed);
-      ref.invalidate(pluginManagerProvider);
-      ref.invalidate(repoManifestProvider);
-      message =
-          '$importedPrefix: ${imported.info.name} '
-          '${PluginUpdater.displayVersion(imported.info.version)}';
-    } catch (e) {
-      message = '$failedPrefix: ${context.mounted ? errorText(e) : e}';
-    }
-    if (!context.mounted) return;
-    messenger
-      ..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(content: Text(message)));
   }
 
   Future<void> _install(PluginRelease release) async {
@@ -124,29 +87,24 @@ class _ExtensionsRepoPageState extends ConsumerState<ExtensionsRepoPage> {
     return Scaffold(
       appBar: AppBar(
         title: Text(FlutterI18n.translate(context, 'extensions.repoTitle')),
-        actions: [
-          // 本地 .wasm 导入入口（管理页顶栏已按设计稿只留刷新）。
-          IconButton(
-            tooltip: FlutterI18n.translate(context, 'extensions.import'),
-            icon: const Icon(Icons.upload_file_outlined),
-            onPressed: () => _importDialog(context),
-          ),
-        ],
       ),
-      body: Column(
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(
-              AppTokens.space4,
-              AppTokens.space2,
-              AppTokens.space4,
-              AppTokens.space3,
-            ),
-            child: ValueListenableBuilder<String>(
-              valueListenable: _query,
-              builder: (context, query, _) {
-                return TextField(
-                  onChanged: (value) => _query.value = value,
+      body: ValueListenableBuilder<TextEditingValue>(
+        valueListenable: _queryController,
+        // 搜索框与列表都要读关键词，必须由同一个 builder 包住：
+        // 只包搜索框时列表读的是裸值，打字不会触发重建（搜索结果不更新）。
+        builder: (context, value, _) {
+          final query = value.text;
+          return Column(
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(
+                  AppTokens.space4,
+                  AppTokens.space2,
+                  AppTokens.space4,
+                  AppTokens.space3,
+                ),
+                child: TextField(
+                  controller: _queryController,
                   decoration: InputDecoration(
                     hintText: FlutterI18n.translate(
                       context,
@@ -162,85 +120,88 @@ class _ExtensionsRepoPageState extends ConsumerState<ExtensionsRepoPage> {
                         ? null
                         : IconButton(
                             icon: const Icon(Icons.close, size: 18),
-                            onPressed: () => _query.value = '',
+                            onPressed: _queryController.clear,
                           ),
                   ),
-                );
-              },
-            ),
-          ),
-          Expanded(
-            child: RefreshIndicator(
-              color: Theme.of(context).colorScheme.primary,
-              onRefresh: _refresh,
-              child: AsyncView<List<PluginRelease>>(
-                value: manifest,
-                // 清单加载失败（镜像全不可达/离线）可就地重试，不用退出重进。
-                onRetry: () => ref.invalidate(repoManifestProvider),
-                builder: (context, releases) {
-                  final query = _query.value.trim().toLowerCase();
-                  final visible = query.isEmpty
-                      ? releases
-                      : releases
-                            .where(
-                              (r) =>
-                                  r.name.toLowerCase().contains(query) ||
-                                  r.package.toLowerCase().contains(query) ||
-                                  r.site.toLowerCase().contains(query),
-                            )
-                            .toList();
-                  if (visible.isEmpty) {
-                    // 空态也要能下拉刷新，故包一层可滚动容器。
-                    return ListView(
-                      physics: const AlwaysScrollableScrollPhysics(),
-                      children: [
-                        SizedBox(
-                          height: MediaQuery.sizeOf(context).height * 0.5,
-                          child: EmptyState(
-                            icon: Icons.inventory_2_outlined,
-                            message: FlutterI18n.translate(
-                              context,
-                              'extensions.repoEmpty',
+                ),
+              ),
+              Expanded(
+                child: RefreshIndicator(
+                  color: Theme.of(context).colorScheme.primary,
+                  onRefresh: _refresh,
+                  child: AsyncView<List<PluginRelease>>(
+                    value: manifest,
+                    // 清单加载失败（镜像全不可达/离线）可就地重试，不用退出重进。
+                    onRetry: () => ref.invalidate(repoManifestProvider),
+                    builder: (context, releases) {
+                      final keyword = query.trim().toLowerCase();
+                      final visible = keyword.isEmpty
+                          ? releases
+                          : releases
+                                .where(
+                                  (r) =>
+                                      r.name.toLowerCase().contains(keyword) ||
+                                      r.package.toLowerCase().contains(
+                                        keyword,
+                                      ) ||
+                                      r.site.toLowerCase().contains(keyword),
+                                )
+                                .toList();
+                      if (visible.isEmpty) {
+                        // 空态也要能下拉刷新，故包一层可滚动容器。
+                        return ListView(
+                          physics: const AlwaysScrollableScrollPhysics(),
+                          children: [
+                            SizedBox(
+                              height: MediaQuery.sizeOf(context).height * 0.5,
+                              child: EmptyState(
+                                icon: Icons.inventory_2_outlined,
+                                message: FlutterI18n.translate(
+                                  context,
+                                  'extensions.repoEmpty',
+                                ),
+                              ),
                             ),
-                          ),
+                          ],
+                        );
+                      }
+                      final installedPkgs = installed
+                          .map((e) => e.info.package)
+                          .toSet();
+                      return ListView.separated(
+                        physics: const AlwaysScrollableScrollPhysics(),
+                        padding: const EdgeInsets.fromLTRB(
+                          AppTokens.space4,
+                          0,
+                          AppTokens.space4,
+                          AppTokens.space6,
                         ),
-                      ],
-                    );
-                  }
-                  final installedPkgs = installed
-                      .map((e) => e.info.package)
-                      .toSet();
-                  return ListView.separated(
-                    physics: const AlwaysScrollableScrollPhysics(),
-                    padding: const EdgeInsets.fromLTRB(
-                      AppTokens.space4,
-                      0,
-                      AppTokens.space4,
-                      AppTokens.space6,
-                    ),
-                    itemCount: visible.length,
-                    separatorBuilder: (_, _) =>
-                        const SizedBox(height: AppTokens.space3),
-                    itemBuilder: (context, index) {
-                      final release = visible[index];
-                      final isInstalled = installedPkgs.contains(
-                        release.package,
-                      );
-                      return _RepoCard(
-                        release: release,
-                        installed: isInstalled,
-                        // pendingUpdates 含未安装项：只有已安装才算可更新。
-                        updatable:
-                            isInstalled && pending.containsKey(release.package),
-                        onInstall: () => _install(release),
+                        itemCount: visible.length,
+                        separatorBuilder: (_, _) =>
+                            const SizedBox(height: AppTokens.space3),
+                        itemBuilder: (context, index) {
+                          final release = visible[index];
+                          final isInstalled = installedPkgs.contains(
+                            release.package,
+                          );
+                          return _RepoCard(
+                            release: release,
+                            installed: isInstalled,
+                            // pendingUpdates 含未安装项：只有已安装才算可更新。
+                            updatable:
+                                isInstalled &&
+                                pending.containsKey(release.package),
+                            onInstall: () => _install(release),
+                          );
+                        },
                       );
                     },
-                  );
-                },
+                  ),
+                ),
               ),
-            ),
-          ),
-        ],
+            ],
+          );
+        },
       ),
     );
   }
@@ -426,53 +387,6 @@ class _RepoCardState extends State<_RepoCard> {
         FlutterI18n.translate(context, 'extensions.install'),
         style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
       ),
-    );
-  }
-}
-
-/// 导入路径输入弹窗：TextEditingController 随元素创建/销毁。
-/// 控制器若由调用方在外部 dispose，弹窗 pop 后元素尚未卸载，
-/// dispose 触发的置空通知会让仍挂载的 InputDecorator 带着 dirty 状态
-/// 被 deactivate（framework 断言「Tried to build dirty widget in the
-/// wrong build scope」）；交给 State 生命周期后 dispose 发生在卸载流程内，
-/// 时序安全。
-class _ImportPathDialog extends StatefulWidget {
-  const _ImportPathDialog();
-
-  @override
-  State<_ImportPathDialog> createState() => _ImportPathDialogState();
-}
-
-class _ImportPathDialogState extends State<_ImportPathDialog> {
-  final _controller = TextEditingController();
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return AlertDialog(
-      title: Text(FlutterI18n.translate(context, 'extensions.import')),
-      content: TextField(
-        controller: _controller,
-        autofocus: true,
-        decoration: InputDecoration(
-          hintText: FlutterI18n.translate(context, 'extensions.importHint'),
-        ),
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(),
-          child: Text(FlutterI18n.translate(context, 'common.cancel')),
-        ),
-        FilledButton(
-          onPressed: () => Navigator.of(context).pop(_controller.text),
-          child: Text(FlutterI18n.translate(context, 'common.confirm')),
-        ),
-      ],
     );
   }
 }
