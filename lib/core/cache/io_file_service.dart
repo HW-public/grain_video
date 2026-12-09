@@ -62,7 +62,14 @@ class _IOGetResponse implements FileServiceResponse {
   Stream<List<int>> get content => _response;
 
   @override
-  int? get contentLength => _response.contentLength;
+  // dart:io 对 chunked 响应（无 Content-Length）返回 -1；直接透传会让
+  // cache_manager 把负数当 expectedTotalBytes 传给 Flutter 图片解码，
+  // 触发 `expectedTotalBytes >= 0` 断言（实测 360zy/vdm8 图标即此情形）。
+  // 归一为 null 表示「长度未知」。
+  int? get contentLength {
+    final length = _response.contentLength;
+    return length < 0 ? null : length;
+  }
 
   @override
   int get statusCode => _response.statusCode;
