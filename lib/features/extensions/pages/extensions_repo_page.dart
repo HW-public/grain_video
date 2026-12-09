@@ -3,6 +3,7 @@ import 'package:flutter_i18n/flutter_i18n.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/exceptions/error_text.dart';
+import '../../../core/services/app_logger.dart';
 import '../../../core/theme/tokens.dart';
 import '../../../core/widgets/async_view.dart';
 import '../../../extension/plugin_manager.dart';
@@ -101,6 +102,19 @@ class _ExtensionsRepoPageState extends ConsumerState<ExtensionsRepoPage> {
       ..showSnackBar(SnackBar(content: Text(message)));
   }
 
+  /// 下拉刷新：重拉清单并重算待更新表（安装状态随 pluginManagerProvider 走）。
+  /// RefreshIndicator 不消费 onRefresh 的错误，这里兜底避免未捕获异步异常；
+  /// 失败本身由 AsyncView 的错误态呈现。
+  Future<void> _refresh() async {
+    try {
+      // useResult：刷新结果不需要，但需「使用」返回值（unused_result）。
+      final _ = await ref.refresh(repoManifestProvider.future);
+      await ref.read(pendingUpdatesProvider.notifier).refresh();
+    } on Object catch (e) {
+      AppLogger.w('extensions', 'repo refresh failed', e);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final manifest = ref.watch(repoManifestProvider);
@@ -156,58 +170,74 @@ class _ExtensionsRepoPageState extends ConsumerState<ExtensionsRepoPage> {
             ),
           ),
           Expanded(
-            child: AsyncView<List<PluginRelease>>(
-              value: manifest,
-              // 清单加载失败（镜像全不可达/离线）可就地重试，不用退出重进。
-              onRetry: () => ref.invalidate(repoManifestProvider),
-              builder: (context, releases) {
-                final query = _query.value.trim().toLowerCase();
-                final visible = query.isEmpty
-                    ? releases
-                    : releases
-                          .where(
-                            (r) =>
-                                r.name.toLowerCase().contains(query) ||
-                                r.package.toLowerCase().contains(query) ||
-                                r.site.toLowerCase().contains(query),
-                          )
-                          .toList();
-                if (visible.isEmpty) {
-                  return EmptyState(
-                    icon: Icons.inventory_2_outlined,
-                    message: FlutterI18n.translate(
-                      context,
-                      'extensions.repoEmpty',
-                    ),
-                  );
-                }
-                final installedPkgs = installed
-                    .map((e) => e.info.package)
-                    .toSet();
-                return ListView.separated(
-                  padding: const EdgeInsets.fromLTRB(
-                    AppTokens.space4,
-                    0,
-                    AppTokens.space4,
-                    AppTokens.space6,
-                  ),
-                  itemCount: visible.length,
-                  separatorBuilder: (_, _) =>
-                      const SizedBox(height: AppTokens.space3),
-                  itemBuilder: (context, index) {
-                    final release = visible[index];
-                    final isInstalled = installedPkgs.contains(release.package);
-                    return _RepoCard(
-                      release: release,
-                      installed: isInstalled,
-                      // pendingUpdates 含未安装项：只有已安装才算可更新。
-                      updatable:
-                          isInstalled && pending.containsKey(release.package),
-                      onInstall: () => _install(release),
+            child: RefreshIndicator(
+              color: Theme.of(context).colorScheme.primary,
+              onRefresh: _refresh,
+              child: AsyncView<List<PluginRelease>>(
+                value: manifest,
+                // 清单加载失败（镜像全不可达/离线）可就地重试，不用退出重进。
+                onRetry: () => ref.invalidate(repoManifestProvider),
+                builder: (context, releases) {
+                  final query = _query.value.trim().toLowerCase();
+                  final visible = query.isEmpty
+                      ? releases
+                      : releases
+                            .where(
+                              (r) =>
+                                  r.name.toLowerCase().contains(query) ||
+                                  r.package.toLowerCase().contains(query) ||
+                                  r.site.toLowerCase().contains(query),
+                            )
+                            .toList();
+                  if (visible.isEmpty) {
+                    // 空态也要能下拉刷新，故包一层可滚动容器。
+                    return ListView(
+                      physics: const AlwaysScrollableScrollPhysics(),
+                      children: [
+                        SizedBox(
+                          height: MediaQuery.sizeOf(context).height * 0.5,
+                          child: EmptyState(
+                            icon: Icons.inventory_2_outlined,
+                            message: FlutterI18n.translate(
+                              context,
+                              'extensions.repoEmpty',
+                            ),
+                          ),
+                        ),
+                      ],
                     );
-                  },
-                );
-              },
+                  }
+                  final installedPkgs = installed
+                      .map((e) => e.info.package)
+                      .toSet();
+                  return ListView.separated(
+                    physics: const AlwaysScrollableScrollPhysics(),
+                    padding: const EdgeInsets.fromLTRB(
+                      AppTokens.space4,
+                      0,
+                      AppTokens.space4,
+                      AppTokens.space6,
+                    ),
+                    itemCount: visible.length,
+                    separatorBuilder: (_, _) =>
+                        const SizedBox(height: AppTokens.space3),
+                    itemBuilder: (context, index) {
+                      final release = visible[index];
+                      final isInstalled = installedPkgs.contains(
+                        release.package,
+                      );
+                      return _RepoCard(
+                        release: release,
+                        installed: isInstalled,
+                        // pendingUpdates 含未安装项：只有已安装才算可更新。
+                        updatable:
+                            isInstalled && pending.containsKey(release.package),
+                        onInstall: () => _install(release),
+                      );
+                    },
+                  );
+                },
+              ),
             ),
           ),
         ],
