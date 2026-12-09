@@ -12,13 +12,18 @@ import '../../../extension/plugin_manager.dart';
 
 /// 最近观看历史（首页「继续观看」横滑条数据源）。
 /// 常驻不自动销毁：切底部 tab 回来保持缓存，仅下拉刷新重新拉取。
+/// 按已安装插件过滤：源卸载后条目播不了，不应再占 hero 位。
 final recentWatchProvider = FutureProvider<List<WatchHistory>>((ref) async {
-  return ref.watch(watchHistoryRepositoryProvider).recent(limit: 20);
+  final installed = ref.watch(installedPluginPackagesProvider);
+  return ref
+      .watch(watchHistoryRepositoryProvider)
+      .recent(limit: 20, sourcePackages: installed);
 });
 
 /// 追番列表（首页「追更提醒」数据源）。常驻缓存，同上。
 final followsProvider = FutureProvider<List<Follow>>((ref) async {
-  return ref.watch(followsRepositoryProvider).list();
+  final installed = ref.watch(installedPluginPackagesProvider);
+  return ref.watch(followsRepositoryProvider).list(sourcePackages: installed);
 });
 
 /// 跨源条目：内容 + 所属插件包名（点跳详情取 src 用）。

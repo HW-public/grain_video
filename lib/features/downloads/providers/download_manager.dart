@@ -78,7 +78,12 @@ class DownloadManager extends Notifier<List<Download>> {
           d.status != 'failed',
     );
     // 「我的」入口卡数量：读当前记录数（配合 version 触发重建）。
-    DownloadGateway.count = () => state.length;
+    // 与下载页一致按已安装插件过滤；调用时读（非 build 时快照），
+    // 插件装卸由「我的」页 watch 的内容 provider 触发整卡重建刷新。
+    DownloadGateway.count = () {
+      final installed = ref.read(installedPluginPackagesProvider);
+      return state.where((d) => installed.contains(d.sourcePackage)).length;
+    };
     Future<void>.microtask(_restoreInterruptedTasks);
     return const [];
   }

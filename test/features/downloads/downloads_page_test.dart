@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:grain_video/data/db/database.dart';
 import 'package:grain_video/data/db/repositories.dart';
+import 'package:grain_video/extension/plugin_manager.dart';
 import 'package:grain_video/features/downloads/pages/downloads_page.dart';
 import 'package:flutter_localizations/flutter_localizations.dart'
     show GlobalWidgetsLocalizations;
@@ -28,7 +29,14 @@ void main() {
 
     await tester.pumpWidget(
       ProviderScope(
-        overrides: [databaseProvider.overrideWithValue(db)],
+        overrides: [
+          databaseProvider.overrideWithValue(db),
+          // 下载页按已安装插件过滤；测试无 wasm 可装载，显式声明
+          // 种子数据所属的包名「已安装」。
+          installedPluginPackagesProvider.overrideWithValue({
+            'com.example.fake',
+          }),
+        ],
         child: MaterialApp(
           localizationsDelegates: [
             FlutterI18nDelegate(
@@ -79,7 +87,14 @@ void main() {
 
     await tester.pumpWidget(
       ProviderScope(
-        overrides: [databaseProvider.overrideWithValue(db)],
+        overrides: [
+          databaseProvider.overrideWithValue(db),
+          // 下载页按已安装插件过滤；测试无 wasm 可装载，显式声明
+          // 种子数据所属的包名「已安装」。
+          installedPluginPackagesProvider.overrideWithValue({
+            'com.example.fake',
+          }),
+        ],
         child: MaterialApp(
           localizationsDelegates: [
             FlutterI18nDelegate(

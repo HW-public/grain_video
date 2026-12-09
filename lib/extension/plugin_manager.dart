@@ -20,6 +20,15 @@ export 'package:grain_engine/grain_engine.dart' show LogEntry;
 final pluginManagerProvider =
     NotifierProvider<PluginManager, List<PluginEntry>>(PluginManager.new);
 
+/// 已安装插件包名集合。
+///
+/// 本机内容数据（观看历史/收藏/追番/下载）按它过滤展示：源已卸载的条目
+/// 无法播放，隐藏优于点开报错；数据本身保留，重装同源即恢复可见。
+/// 放在 extension 层：features 之间禁止互相 import，各内容页都要用它。
+final installedPluginPackagesProvider = Provider<Set<String>>((ref) {
+  return {for (final e in ref.watch(pluginManagerProvider)) e.info.package};
+});
+
 class PluginManager extends Notifier<List<PluginEntry>> {
   /// 已装载实例镜像。riverpod 3 禁止在 dispose 生命周期内读写 [state]，
   /// 故实例释放走本列表，状态同步由 [_sync] 维护。

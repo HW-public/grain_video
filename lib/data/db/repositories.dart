@@ -58,11 +58,24 @@ class WatchHistoryRepository {
   }
 
   /// 最近观看（按更新时间倒序）。
-  Future<List<WatchHistory>> recent({int limit = 50}) {
-    return (_db.select(_db.watchHistories)
-          ..orderBy([(t) => OrderingTerm.desc(t.updatedAt)])
-          ..limit(limit))
-        .get();
+  ///
+  /// [sourcePackages] 非空集合时按来源插件过滤（已卸载源的条目不展示，
+  /// 见 installedPluginPackagesProvider）；空集合直接返回空——全部源
+  /// 都卸载了，没有什么可播的。
+  Future<List<WatchHistory>> recent({
+    int limit = 50,
+    Set<String>? sourcePackages,
+  }) {
+    if (sourcePackages != null && sourcePackages.isEmpty) {
+      return Future.value(const []);
+    }
+    final query = _db.select(_db.watchHistories)
+      ..orderBy([(t) => OrderingTerm.desc(t.updatedAt)])
+      ..limit(limit);
+    if (sourcePackages != null) {
+      query.where((t) => t.sourcePackage.isIn(sourcePackages));
+    }
+    return query.get();
   }
 
   /// 删除单条观看历史（左滑删除）。
@@ -215,10 +228,18 @@ class FavoritesRepository {
         .go();
   }
 
-  Future<List<Favorite>> list() {
-    return (_db.select(
-      _db.favorites,
-    )..orderBy([(t) => OrderingTerm.desc(t.createdAt)])).get();
+  /// 收藏列表（按收藏时间倒序）；[sourcePackages] 语义同
+  /// [WatchHistoryRepository.recent]。
+  Future<List<Favorite>> list({Set<String>? sourcePackages}) {
+    if (sourcePackages != null && sourcePackages.isEmpty) {
+      return Future.value(const []);
+    }
+    final query = _db.select(_db.favorites)
+      ..orderBy([(t) => OrderingTerm.desc(t.createdAt)]);
+    if (sourcePackages != null) {
+      query.where((t) => t.sourcePackage.isIn(sourcePackages));
+    }
+    return query.get();
   }
 }
 
@@ -305,10 +326,18 @@ class FollowsRepository {
         .getSingleOrNull();
   }
 
-  Future<List<Follow>> list() {
-    return (_db.select(
-      _db.follows,
-    )..orderBy([(t) => OrderingTerm.desc(t.updatedAt)])).get();
+  /// 追番列表（按更新时间倒序）；[sourcePackages] 语义同
+  /// [WatchHistoryRepository.recent]。
+  Future<List<Follow>> list({Set<String>? sourcePackages}) {
+    if (sourcePackages != null && sourcePackages.isEmpty) {
+      return Future.value(const []);
+    }
+    final query = _db.select(_db.follows)
+      ..orderBy([(t) => OrderingTerm.desc(t.updatedAt)]);
+    if (sourcePackages != null) {
+      query.where((t) => t.sourcePackage.isIn(sourcePackages));
+    }
+    return query.get();
   }
 
   Future<void> remove(String sourcePackage, String bangumiUrl) async {

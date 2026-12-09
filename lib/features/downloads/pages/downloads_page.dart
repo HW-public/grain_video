@@ -12,6 +12,7 @@ import '../../../core/widgets/async_view.dart';
 import '../../../core/widgets/adaptive_cover.dart';
 import '../../../core/widgets/hero_cover.dart';
 import '../../../core/widgets/swipe_delete_tile.dart';
+import '../../../extension/plugin_manager.dart';
 import '../providers/download_manager.dart';
 
 /// 下载管理（Figma 98:6 范式）：汇总卡 + 三态分段 + 条目行
@@ -63,7 +64,13 @@ class _DownloadsPageState extends ConsumerState<DownloadsPage> {
 
   @override
   Widget build(BuildContext context) {
-    final items = ref.watch(downloadManagerProvider);
+    // 展示层按已安装插件过滤（管理器 state 保持全量，暂停/恢复等
+    // 管理逻辑不受影响）：源卸载后任务无法播放，隐藏优于点开报错。
+    final installed = ref.watch(installedPluginPackagesProvider);
+    final items = ref
+        .watch(downloadManagerProvider)
+        .where((d) => installed.contains(d.sourcePackage))
+        .toList();
     final cs = Theme.of(context).colorScheme;
     final downloading = items.where((d) => d.status == 'downloading').length;
     final done = items.where((d) => d.status == 'done').length;

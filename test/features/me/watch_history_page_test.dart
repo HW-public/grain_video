@@ -7,6 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:grain_video/data/db/database.dart';
 import 'package:grain_video/core/widgets/swipe_delete_tile.dart';
 import 'package:grain_video/data/db/repositories.dart';
+import 'package:grain_video/extension/plugin_manager.dart';
 import 'package:grain_video/features/me/pages/watch_history_page.dart';
 import 'package:flutter_localizations/flutter_localizations.dart'
     show GlobalWidgetsLocalizations;
@@ -37,7 +38,14 @@ void main() {
 
     await tester.pumpWidget(
       ProviderScope(
-        overrides: [databaseProvider.overrideWithValue(db)],
+        overrides: [
+          databaseProvider.overrideWithValue(db),
+          // 历史列表按已安装插件过滤；测试无 wasm 可装载，显式声明
+          // 种子数据所属的包名「已安装」。
+          installedPluginPackagesProvider.overrideWithValue({
+            'com.example.fake',
+          }),
+        ],
         child: MaterialApp(
           localizationsDelegates: [
             FlutterI18nDelegate(
@@ -100,7 +108,14 @@ void main() {
 
     await tester.pumpWidget(
       ProviderScope(
-        overrides: [databaseProvider.overrideWithValue(db)],
+        overrides: [
+          databaseProvider.overrideWithValue(db),
+          // 历史列表按已安装插件过滤；测试无 wasm 可装载，显式声明
+          // 种子数据所属的包名「已安装」。
+          installedPluginPackagesProvider.overrideWithValue({
+            'com.example.fake',
+          }),
+        ],
         child: MaterialApp(
           localizationsDelegates: [
             FlutterI18nDelegate(
@@ -136,6 +151,55 @@ void main() {
     expect((await repo.recent()).length, 1);
   });
 
+  testWidgets('已卸载源的观看历史不展示，已安装源保留', (tester) async {
+    final repo = WatchHistoryRepository(db);
+    await repo.saveProgress(
+      sourcePackage: 'com.example.fake',
+      bangumiUrl: 'https://example.com/1',
+      title: '在装源的番',
+      episodeUrl: 'ep-1',
+    );
+    await repo.saveProgress(
+      sourcePackage: 'com.example.gone',
+      bangumiUrl: 'https://example.com/2',
+      title: '已卸载源的番',
+      episodeUrl: 'ep-2',
+    );
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          databaseProvider.overrideWithValue(db),
+          installedPluginPackagesProvider.overrideWithValue({
+            'com.example.fake',
+          }),
+        ],
+        child: MaterialApp(
+          localizationsDelegates: [
+            FlutterI18nDelegate(
+              translationLoader: FileTranslationLoader(
+                basePath: 'assets/l10n',
+                fallbackFile: 'zh',
+                useCountryCode: false,
+              ),
+            ),
+            GlobalMaterialLocalizations.delegate,
+            GlobalWidgetsLocalizations.delegate,
+            GlobalCupertinoLocalizations.delegate,
+          ],
+          supportedLocales: const [Locale('zh')],
+          home: const WatchHistoryPage(),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('在装源的番'), findsOneWidget);
+    expect(find.text('已卸载源的番'), findsNothing);
+    // 数据未删除：卸载只是隐藏，重装即恢复可见。
+    expect((await repo.recent()).length, 2);
+  });
+
   testWidgets('同番多集共用封面时 Hero tag 仍按行唯一', (tester) async {
     final repo = WatchHistoryRepository(db);
     for (var i = 1; i <= 2; i++) {
@@ -151,7 +215,14 @@ void main() {
 
     await tester.pumpWidget(
       ProviderScope(
-        overrides: [databaseProvider.overrideWithValue(db)],
+        overrides: [
+          databaseProvider.overrideWithValue(db),
+          // 历史列表按已安装插件过滤；测试无 wasm 可装载，显式声明
+          // 种子数据所属的包名「已安装」。
+          installedPluginPackagesProvider.overrideWithValue({
+            'com.example.fake',
+          }),
+        ],
         child: MaterialApp(
           localizationsDelegates: [
             FlutterI18nDelegate(

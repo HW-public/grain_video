@@ -4,15 +4,22 @@ import '../../../core/cache/app_image_cache.dart';
 import '../../../core/update/app_updater.dart';
 import '../../../data/db/database.dart';
 import '../../../data/db/repositories.dart';
+import '../../../extension/plugin_manager.dart';
 
 /// 「我的-观看历史」列表：AsyncNotifier 保持三态语义。
 ///
 /// 左滑删除走乐观移除（先同步从 state 去掉满足 Dismissible
 /// 「onDismissed 后须同步出树」的断言，再后台落库）。
+///
+/// 列表按已安装插件过滤：源卸载后条目无法播放，隐藏优于点开报错；
+/// watch installedPluginPackagesProvider 让装卸插件即时刷新列表。
 class WatchHistoryListNotifier extends AsyncNotifier<List<WatchHistory>> {
   @override
   Future<List<WatchHistory>> build() {
-    return ref.watch(watchHistoryRepositoryProvider).recent();
+    final installed = ref.watch(installedPluginPackagesProvider);
+    return ref
+        .watch(watchHistoryRepositoryProvider)
+        .recent(sourcePackages: installed);
   }
 
   /// 乐观删除：UI 立即移除，数据库后台落盘。
@@ -26,7 +33,9 @@ class WatchHistoryListNotifier extends AsyncNotifier<List<WatchHistory>> {
   Future<void> refresh() async {
     state = const AsyncLoading();
     state = await AsyncValue.guard(
-      () => ref.read(watchHistoryRepositoryProvider).recent(),
+      () => ref
+          .read(watchHistoryRepositoryProvider)
+          .recent(sourcePackages: ref.read(installedPluginPackagesProvider)),
     );
   }
 
@@ -43,11 +52,13 @@ final watchHistoryListProvider =
     );
 
 final favoritesListProvider = FutureProvider<List<Favorite>>((ref) {
-  return ref.watch(favoritesRepositoryProvider).list();
+  final installed = ref.watch(installedPluginPackagesProvider);
+  return ref.watch(favoritesRepositoryProvider).list(sourcePackages: installed);
 });
 
 final followsListProvider = FutureProvider<List<Follow>>((ref) {
-  return ref.watch(followsRepositoryProvider).list();
+  final installed = ref.watch(installedPluginPackagesProvider);
+  return ref.watch(followsRepositoryProvider).list(sourcePackages: installed);
 });
 
 /// 图片缓存磁盘占用（字节），缓存清理页与「我的」行共用。
