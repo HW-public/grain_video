@@ -45,7 +45,15 @@
     "loadFailedHint": "The file may be corrupted or incompatible. Retry or check the runtime logs.",
     "viewLogs": "View logs",
     "retryLoad": "Retry",
-    "versionUnknown": "Version unknown"
+    "versionUnknown": "Version unknown",
+    "typeBangumi": "Video",
+    "typeMovie": "Video",
+    "typeManga": "Manga",
+    "typeNovel": "Novel",
+    "typeMusic": "Music",
+    "langZh": "Chinese",
+    "langEn": "English",
+    "langJa": "Japanese"
   },
   "search": {
     "hint": "Search anime, manga, novels…",

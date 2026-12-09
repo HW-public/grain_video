@@ -45,7 +45,15 @@
     "loadFailedHint": "文件可能损坏或与当前版本不兼容，可重试或查看运行日志。",
     "viewLogs": "查看日志",
     "retryLoad": "重试",
-    "versionUnknown": "版本未知"
+    "versionUnknown": "版本未知",
+    "typeBangumi": "影视",
+    "typeMovie": "影视",
+    "typeManga": "漫画",
+    "typeNovel": "小说",
+    "typeMusic": "音乐",
+    "langZh": "中文",
+    "langEn": "英文",
+    "langJa": "日文"
   },
   "search": {
     "hint": "搜索番剧、漫画、小说…",

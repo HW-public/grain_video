@@ -58,6 +58,33 @@ class PluginTile extends StatelessWidget {
         '${FlutterI18n.translate(context, 'extensions.latest')}';
   }
 
+  /// 类型/语言标签：metadata 的 type/lang 映射为本地化短词，未识别不显示。
+  List<String> _tags(BuildContext context) {
+    final out = <String>[];
+    const typeKeys = {
+      'bangumi': 'extensions.typeBangumi',
+      'movie': 'extensions.typeMovie',
+      'manga': 'extensions.typeManga',
+      'novel': 'extensions.typeNovel',
+      'music': 'extensions.typeMusic',
+    };
+    const langKeys = {
+      'zh': 'extensions.langZh',
+      'zh-cn': 'extensions.langZh',
+      'zh-tw': 'extensions.langZh',
+      'en': 'extensions.langEn',
+      'ja': 'extensions.langJa',
+    };
+    final typeKey = typeKeys[entry.info.type.toLowerCase()];
+    if (typeKey != null) out.add(FlutterI18n.translate(context, typeKey));
+    final langKey = langKeys[entry.info.lang.toLowerCase()];
+    if (langKey != null) out.add(FlutterI18n.translate(context, langKey));
+    return out;
+  }
+
+  /// 站点行：优先 webSite 主机名（去 www.），回退 package。
+  String get _siteLabel => siteOfEntry(entry);
+
   @override
   Widget build(BuildContext context) {
     final pending = release;
@@ -69,7 +96,7 @@ class PluginTile extends StatelessWidget {
       child: InkWell(
         onTap: onTap,
         child: Container(
-          height: 76,
+          height: 84,
           padding: const EdgeInsets.symmetric(horizontal: AppTokens.space4),
           child: Row(
             children: [
@@ -77,7 +104,7 @@ class PluginTile extends StatelessWidget {
               PluginIcon(
                 iconUrl: entry.info.icon,
                 fallback: _iconFor(entry),
-                size: 36,
+                size: 44,
                 iconColor: cs.onSurface,
               ),
               const SizedBox(width: AppTokens.space3),
@@ -86,21 +113,32 @@ class PluginTile extends StatelessWidget {
                   mainAxisAlignment: MainAxisAlignment.center,
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
-                      entry.info.name,
-                      style: TextStyle(
-                        fontSize: 14,
-                        fontWeight: FontWeight.w600,
-                        color: cs.onSurface,
-                      ),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
+                    Row(
+                      children: [
+                        Flexible(
+                          child: Text(
+                            entry.info.name,
+                            style: TextStyle(
+                              fontSize: 14,
+                              fontWeight: FontWeight.w600,
+                              color: cs.onSurface,
+                            ),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                        // 类型/语言标签：紧跟在名称后，小号弱底 pill。
+                        if (_tags(context).isNotEmpty) ...[
+                          const SizedBox(width: AppTokens.space2),
+                          _TagRow(tags: _tags(context)),
+                        ],
+                      ],
                     ),
-                    const SizedBox(height: 2),
+                    const SizedBox(height: 3),
                     Text(
-                      entry.info.package,
+                      _siteLabel,
                       style: TextStyle(
-                        fontSize: 11,
+                        fontSize: 11.5,
                         color: cs.onSurface.withValues(alpha: 0.65),
                       ),
                       maxLines: 1,
@@ -161,6 +199,42 @@ class PluginTile extends StatelessWidget {
           ),
         ),
       ),
+    );
+  }
+}
+
+/// 名称后的小号类型/语言标签组（弱底 pill，不抢标题视觉）。
+class _TagRow extends StatelessWidget {
+  const _TagRow({required this.tags});
+
+  final List<String> tags;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        for (var i = 0; i < tags.length; i++) ...[
+          if (i > 0) const SizedBox(width: 4),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+            decoration: BoxDecoration(
+              color: cs.primary.withValues(alpha: 0.10),
+              borderRadius: BorderRadius.circular(AppTokens.radiusChip),
+            ),
+            child: Text(
+              tags[i],
+              style: TextStyle(
+                fontSize: 10,
+                height: 1.3,
+                fontWeight: FontWeight.w500,
+                color: cs.primary,
+              ),
+            ),
+          ),
+        ],
+      ],
     );
   }
 }
