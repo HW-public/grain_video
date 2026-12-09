@@ -103,25 +103,78 @@ class _ExtensionsRepoPageState extends ConsumerState<ExtensionsRepoPage> {
                   AppTokens.space4,
                   AppTokens.space3,
                 ),
-                child: TextField(
-                  controller: _queryController,
-                  decoration: InputDecoration(
-                    hintText: FlutterI18n.translate(
-                      context,
-                      'extensions.repoSearchHint',
-                    ),
-                    prefixIcon: const Icon(Icons.search, size: 18),
-                    isDense: true,
-                    contentPadding: const EdgeInsets.symmetric(
-                      horizontal: AppTokens.space3,
-                      vertical: AppTokens.space3,
-                    ),
-                    suffixIcon: query.isEmpty
-                        ? null
-                        : IconButton(
-                            icon: const Icon(Icons.close, size: 18),
-                            onPressed: _queryController.clear,
+                // 与搜索页 .searchbar 同范式：白底 pill 高 44、圆角 22、
+                // 无描边无阴影，边框交给默认 InputDecoration 会显脏。
+                child: Container(
+                  height: 44,
+                  decoration: BoxDecoration(
+                    color: Theme.of(context).colorScheme.surface,
+                    borderRadius: BorderRadius.circular(22),
+                  ),
+                  child: Row(
+                    children: [
+                      Padding(
+                        padding: const EdgeInsets.only(left: AppTokens.space4),
+                        child: Icon(
+                          Icons.search,
+                          size: 18,
+                          color: Theme.of(
+                            context,
+                          ).colorScheme.onSurface.withValues(alpha: 0.45),
+                        ),
+                      ),
+                      Expanded(
+                        child: TextField(
+                          controller: _queryController,
+                          textInputAction: TextInputAction.search,
+                          style: TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w400,
+                            color: Theme.of(
+                              context,
+                            ).colorScheme.onSurface.withValues(alpha: 0.65),
                           ),
+                          cursorColor: Theme.of(context).colorScheme.primary,
+                          cursorWidth: 2,
+                          decoration: InputDecoration(
+                            isDense: true,
+                            contentPadding: const EdgeInsets.symmetric(
+                              horizontal: AppTokens.space2,
+                            ),
+                            border: InputBorder.none,
+                            hintText: FlutterI18n.translate(
+                              context,
+                              'extensions.repoSearchHint',
+                            ),
+                            hintStyle: TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w400,
+                              color: Theme.of(
+                                context,
+                              ).colorScheme.onSurface.withValues(alpha: 0.65),
+                            ),
+                          ),
+                        ),
+                      ),
+                      // 有内容时显示清除 ×（实时过滤，无需提交按钮）。
+                      if (query.isNotEmpty)
+                        GestureDetector(
+                          onTap: _queryController.clear,
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: AppTokens.space2,
+                            ),
+                            child: Icon(
+                              Icons.cancel,
+                              size: 16,
+                              color: Theme.of(
+                                context,
+                              ).colorScheme.onSurface.withValues(alpha: 0.45),
+                            ),
+                          ),
+                        ),
+                      const SizedBox(width: AppTokens.space2),
+                    ],
                   ),
                 ),
               ),
