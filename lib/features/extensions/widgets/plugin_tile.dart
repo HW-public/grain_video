@@ -7,8 +7,8 @@ import '../../../extension/plugin_updater.dart';
 import '../providers/extensions_providers.dart';
 import 'plugin_icon.dart';
 
-/// 单个插件条目卡（Figma 27:210 范式演进版）：白底 r12 高 72，
-/// 矢量/在线 icon 42 + 两行文本：
+/// 单个插件条目卡（Figma 27:210 范式演进版）：白底 r12 高 64，
+/// 矢量/在线 icon 40 + 两行文本：
 /// - 第一行 名称 14/600，类型/语言标签右对齐贴边
 /// - 第二行 站点 · 版本 11.5；有更新时整行变主题色并显示「vA → vB 可更新」
 /// 右侧出「更新」描边药丸；无「设置 ›」入口（配置项随扩展详情页一并取消，
@@ -98,7 +98,7 @@ class PluginTile extends StatelessWidget {
       child: InkWell(
         onTap: onTap,
         child: Container(
-          height: 72,
+          height: 64,
           padding: const EdgeInsets.symmetric(horizontal: AppTokens.space4),
           child: Row(
             children: [
@@ -106,7 +106,7 @@ class PluginTile extends StatelessWidget {
               PluginIcon(
                 iconUrl: entry.info.icon,
                 fallback: _iconFor(entry),
-                size: 42,
+                size: 40,
                 iconColor: cs.onSurface,
               ),
               const SizedBox(width: AppTokens.space3),
@@ -136,7 +136,7 @@ class PluginTile extends StatelessWidget {
                         ],
                       ],
                     ),
-                    const SizedBox(height: 4),
+                    const SizedBox(height: 2),
                     // 第二行：站点 · 版本 / 更新提示（左），更新按钮（右）。
                     // 按钮与标签共用同一条右边线，避免两行右缘参差。
                     Row(
