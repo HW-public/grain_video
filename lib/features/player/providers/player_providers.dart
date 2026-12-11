@@ -259,6 +259,20 @@ bool _isM3u8(String url) {
   return path.endsWith('.m3u8');
 }
 
+/// 起播前的错误消息是否属于「连接不上」类失败（CDN 死节点 / 线路黑洞 /
+/// 代理 502 快速失败）。这类失败重试同一节点通常无意义，错误页应引导
+/// 换源，而不是让用户反复点重试。
+bool _isConnectFailure(String message) {
+  final m = message.toLowerCase();
+  return m.contains('failed to open') ||
+      m.contains('connection') ||
+      m.contains('timed out') ||
+      m.contains('timeout') ||
+      m.contains('unreachable') ||
+      m.contains('502') ||
+      m.contains('refused');
+}
+
 /// mpv 缓冲调优：media_kit 默认 `network-timeout=5` + 磁盘缓存，在弱网/
 /// HLS 源上会周期性重连/落盘，表现为「每隔几秒卡一下」。这里统一放大
 /// 缓存并改为纯内存缓存。
@@ -1174,7 +1188,12 @@ class PlayerController extends Notifier<PlayerViewState> {
       _pendingErrorTimer = Timer(const Duration(milliseconds: 1500), () {
         if (errorEpoch != _requestEpoch) return;
         if (!state.started && !state.hasError) {
-          state = state.copyWith(error: message);
+          // 连接类失败（CDN 死节点/黑线路）给「源不可用」而非泛化网络
+          // 错误：消息按失败特征归类，引导用户换源而不是反复重试。
+          final error = _isConnectFailure(message)
+              ? SourceException(message)
+              : message;
+          state = state.copyWith(error: error);
         }
       });
     });

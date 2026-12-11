@@ -62,6 +62,12 @@ class CdnProxy {
   Future<String?>? _starting;
   final Map<String, _Choice> _cache = {};
 
+  /// 连续连接失败的 host（host → 连续失败次数）。死节点上 mpv 会持续
+  /// 重试，每次都要等满 5s 超时；连续失败达到阈值后直接回 502 快速失败，
+  /// 让播放器尽快走错误/换源路径，而不是让用户对着转圈干等几十秒。
+  final Map<String, int> _failStreak = {};
+  static const _failLimit = 2;
+
   /// 代理地址（`http://127.0.0.1:<port>`）；启动失败返回 null，调用方
   /// 回退为不走代理。幂等。
   Future<String?> ensureStarted() {
@@ -154,6 +160,19 @@ class CdnProxy {
         return;
       }
       var ip = await _pick(target.host);
+      // 该 host 连续连不通：已确认是死节点/线路问题，快速失败让播放器
+      // 立刻报错（用户点重试或换源），不再逐次等满连接超时。
+      if ((_failStreak[target.host] ?? 0) >= _failLimit) {
+        AppLogger.d(
+          'cdnproxy',
+          'fast-fail ${target.host} (${_failStreak[target.host]} failures)',
+        );
+        client.write('HTTP/1.1 502 Bad Gateway\r\nConnection: close\r\n\r\n');
+        await client.flush();
+        await iterator.cancel();
+        client.destroy();
+        return;
+      }
       Socket upstream;
       try {
         upstream = await Socket.connect(
@@ -161,16 +180,26 @@ class CdnProxy {
           target.port,
           timeout: const Duration(seconds: 5),
         );
+        _failStreak.remove(target.host);
       } on Object {
         // 缓存节点已失效：丢弃缓存重选一次，仍失败才让调用方感知。
-        if (ip == null) rethrow;
+        if (ip == null) {
+          _failStreak[target.host] = (_failStreak[target.host] ?? 0) + 1;
+          rethrow;
+        }
         _cache.remove(target.host);
         ip = await _pick(target.host);
-        upstream = await Socket.connect(
-          ip ?? target.host,
-          target.port,
-          timeout: const Duration(seconds: 5),
-        );
+        try {
+          upstream = await Socket.connect(
+            ip ?? target.host,
+            target.port,
+            timeout: const Duration(seconds: 5),
+          );
+          _failStreak.remove(target.host);
+        } on Object {
+          _failStreak[target.host] = (_failStreak[target.host] ?? 0) + 1;
+          rethrow;
+        }
       }
       AppLogger.d('cdnproxy', 'CONNECT ${target.host} -> ${ip ?? '-'}');
       client.write('HTTP/1.1 200 Connection Established\r\n\r\n');

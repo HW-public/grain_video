@@ -34,12 +34,20 @@ class IOFileService extends FileService {
     return '${uri.scheme}://${uri.host}/';
   }
 
+  /// 国内网络不可达的图床域名（后缀匹配）：插件源常从搜索结果页直接
+  /// 抓 `gstatic.com` 缩略图，这些请求必然等满超时才失败（实测 15s），
+  /// 期间封面一直是占位图。直接抛错跳过，让调用方立刻落回占位图。
+  static const _unreachableHosts = {'gstatic.com', 'googleusercontent.com'};
+
   @override
   Future<FileServiceResponse> get(
     String url, {
     Map<String, String>? headers,
   }) async {
     final uri = Uri.parse(url);
+    if (_unreachableHosts.any(uri.host.endsWith)) {
+      throw HttpException('host unreachable from CN network', uri: uri);
+    }
     final request = await _client
         .getUrl(uri)
         .timeout(const Duration(seconds: 20));
