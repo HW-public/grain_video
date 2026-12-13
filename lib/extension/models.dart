@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:isolate';
 
 import 'package:html/parser.dart' as html_parser;
 
@@ -96,14 +97,13 @@ class BangumiItem {
 
   /// 解析插件返回的 JSON 数组字符串；非 JSON/非数组视为插件异常
   /// （抛 FormatException，由 PluginManager 边界转成 PluginRuntimeException），
-  /// 单个元素不合法仍跳过。
-  static List<BangumiItem> parseList(String raw) {
-    Object? json;
-    try {
-      json = jsonDecode(raw);
-    } on FormatException catch (e) {
-      throw FormatException('plugin returned invalid JSON: ${e.message}');
-    }
+  /// 单个元素不合法仍跳过。纯函数，便于单测。
+  static List<BangumiItem> parseList(String raw) =>
+      parseJson(decodePluginJson(raw));
+
+  /// 已解码 JSON（大响应由 [decodePluginJson] 在后台 isolate 产出）→ 条目列表。
+  /// 校验与 [parseList] 完全一致，自定义对象映射始终留在当前 isolate。
+  static List<BangumiItem> parseJson(Object? json) {
     if (json is! List) {
       throw FormatException(
         'plugin expected a JSON array, got ${json.runtimeType}',
@@ -193,6 +193,26 @@ class BangumiDetail {
 
   @override
   String toString() => 'BangumiDetail($title, ${episodes.length} 集)';
+}
+
+/// 超过该字节数的插件响应走后台 isolate 解码（K-19：大 JSON 不占主 isolate）。
+const int pluginJsonIsolateThreshold = 64 * 1024;
+
+/// 解码插件 JSON：小响应同步；大响应在 `Isolate.run` 后台解码。
+/// 只返回原始 JSON 结构，对象映射仍由当前 isolate 的 `parseJson` 完成
+/// （自定义对象跨 isolate 需 deep copy，得不偿失）。
+Future<Object?> decodePluginJsonAsync(String raw) async {
+  if (raw.length <= pluginJsonIsolateThreshold) return decodePluginJson(raw);
+  return Isolate.run(() => decodePluginJson(raw));
+}
+
+/// 解析插件 JSON（同步）：非 JSON 抛 FormatException（带插件域前缀）。
+Object? decodePluginJson(String raw) {
+  try {
+    return jsonDecode(raw);
+  } on FormatException catch (e) {
+    throw FormatException('plugin returned invalid JSON: ${e.message}');
+  }
 }
 
 /// HTML 实体解码 + 标签剥离（html 包解析取纯文本）。

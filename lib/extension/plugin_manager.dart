@@ -34,6 +34,17 @@ class PluginManager extends Notifier<List<PluginEntry>> {
   /// 故实例释放走本列表，状态同步由 [_sync] 维护。
   final List<PluginEntry> _live = [];
 
+  /// 每实例在途调用计数（K-01）。
+  ///
+  /// worker 线程跑 guest 期间宿主 reply 事件必须送达；此刻 `dispose()`
+  /// 会取消 host-call 订阅 → worker 永远等不到 reply、实例锁不释放 →
+  /// 该实例后续调用全部永久挂起，并连累 frb 线程池。
+  /// dispose 前先等计数归零（键取 [PluginEntry]，实例即唯一身份）。
+  final Map<PluginEntry, int> _inflight = {};
+
+  /// 各实例空闲通知：计数归零时 complete 并移除。
+  final Map<PluginEntry, Completer<void>> _idle = {};
+
   @override
   List<PluginEntry> build() {
     ref.onDispose(() {
@@ -60,6 +71,54 @@ class PluginManager extends Notifier<List<PluginEntry>> {
     _live
       ..clear()
       ..addAll(next);
+  }
+
+  /// 等在途调用归零；超时也放行（卡住比泄漏更糟：引擎侧 dispose 已
+  /// 不会阻塞，最坏是本条调用拿不到结果）。并发等待共享同一个 completer。
+  /// 已从 [_inflight] 消失（dispose 过的旧实例）立即返回。
+  Future<void> _waitIdle(
+    PluginEntry e, {
+    Duration timeout = const Duration(seconds: 30),
+  }) async {
+    final deadline = DateTime.now().add(timeout);
+    while (_inflight.containsKey(e)) {
+      final remaining = deadline.difference(DateTime.now());
+      if (remaining <= Duration.zero) {
+        AppLogger.w(
+          'plugin',
+          'dispose wait timeout (${timeout.inSeconds}s): ${e.info.package}',
+        );
+        return;
+      }
+      final done = _idle.putIfAbsent(e, Completer<void>.new).future;
+      try {
+        await done.timeout(remaining);
+      } on TimeoutException {
+        AppLogger.w(
+          'plugin',
+          'dispose wait timeout (${timeout.inSeconds}s): ${e.info.package}',
+        );
+        return;
+      }
+    }
+  }
+
+  void _enterInflight(PluginEntry e) {
+    _inflight.update(e, (n) => n + 1, ifAbsent: () => 1);
+  }
+
+  void _exitInflight(PluginEntry e) {
+    // 键不存在说明计数已被 `_disposeAllIdle` 清空（实例已释放）：直接返回。
+    // 不能默认成 1——那会把「enter/exit 不配对」这类 bug 静默掩盖。
+    final current = _inflight[e];
+    if (current == null) return;
+    final left = current - 1;
+    if (left > 0) {
+      _inflight[e] = left;
+      return;
+    }
+    _inflight.remove(e);
+    _idle.remove(e)?.complete();
   }
 
   /// 单实例线性内存上限（16 MiB，与引擎默认一致）。
@@ -94,11 +153,15 @@ class PluginManager extends Notifier<List<PluginEntry>> {
   Future<void> _load(Directory? dir) async {
     final d = dir ?? await _defaultDir();
     if (!await d.exists()) {
+      // 无插件目录 = 全部卸载：同样要等在途调用（并发等待，不串行叠加）。
+      await _disposeAllIdle();
       loadFailureCount.value = 0;
       _sync(const []);
       return;
     }
-    disposeAll();
+    // K-01：reload 会重装全部实例，必须等在途调用结束再拆。
+    // 已有的 `_loading` 去重保证并发 load 共用同一次，不会把这个等待放大。
+    await _disposeAllIdle();
 
     final files = await d
         .list()
@@ -198,7 +261,11 @@ class PluginManager extends Notifier<List<PluginEntry>> {
       (e) => e.info.sourcePath == entry.info.sourcePath,
     );
     if (oldIndex >= 0) {
-      state[oldIndex].plugin.dispose();
+      final old = state[oldIndex];
+      // K-01：旧实例可能仍在 worker 上跑 guest，dispose 会丢 host reply
+      // 事件并永久卡死该实例（进而耗尽 frb 线程池）。先等在途调用结束。
+      await _waitIdle(old);
+      old.plugin.dispose();
       _sync([
         for (var i = 0; i < state.length; i++)
           if (i == oldIndex) entry else state[i],
@@ -211,6 +278,8 @@ class PluginManager extends Notifier<List<PluginEntry>> {
 
   /// 卸载插件：释放实例并从安装目录删除文件。
   Future<void> removePlugin(PluginEntry entry) async {
+    // K-01：同 installBytes，dispose 前等在途调用结束。
+    await _waitIdle(entry);
     entry.plugin.dispose();
     _sync(state.where((e) => e != entry).toList());
     final f = File(entry.info.sourcePath);
@@ -220,11 +289,31 @@ class PluginManager extends Notifier<List<PluginEntry>> {
   /// 重新扫描安装目录（等价于 [load] 无参默认行为）。
   Future<void> reload() => load();
 
-  /// 卸载并释放全部插件实例。
+  /// 卸载并释放全部插件实例（reload 内部路径）。
+  ///
+  /// 并发等待所有实例 idle 后再统一 dispose；`_disposeAllIdle` 的等待不串行
+  /// 叠加，启动装载不会退化成逐个 30s 串行。保留同步版供 `_sync` 之外调用。
+  Future<void> _disposeAllIdle() async {
+    final entries = state;
+    if (entries.isNotEmpty) {
+      await Future.wait(entries.map(_waitIdle));
+    }
+    for (final e in entries) {
+      e.plugin.dispose();
+    }
+    _inflight.clear();
+    _idle.clear();
+    _sync(const []);
+  }
+
+  /// 同步卸载（无在途等待）：仅限确定没有在途调用的场景（如容器销毁）。
+  /// 正常卸载路径请走 [removePlugin] / [reload]。
   void disposeAll() {
     for (final e in state) {
       e.plugin.dispose();
     }
+    _inflight.clear();
+    _idle.clear();
     _sync(const []);
   }
 
@@ -256,6 +345,7 @@ class PluginManager extends Notifier<List<PluginEntry>> {
   /// 上限由 `pump` 的 [timeout] 参数在 Dart 侧保证。因此无需逐次下发。
 
   /// 调 latest；插件域异常在边界统一转成应用异常体系。
+  /// 大响应（>64KB）的 JSON 解码走后台 isolate，主线程只做轻量映射。
   Future<List<BangumiItem>> callLatest(
     PluginEntry entry,
     int page, {
@@ -263,7 +353,7 @@ class PluginManager extends Notifier<List<PluginEntry>> {
   }) async {
     return _guard(entry, 'callLatest', () async {
       final raw = await entry.plugin.callLatest(page, timeout: timeout);
-      return BangumiItem.parseList(raw);
+      return BangumiItem.parseJson(await decodePluginJsonAsync(raw));
     });
   }
 
@@ -274,7 +364,7 @@ class PluginManager extends Notifier<List<PluginEntry>> {
   }) async {
     return _guard(entry, 'callSearch', () async {
       final raw = await entry.plugin.callSearch(keyword, timeout: timeout);
-      return BangumiItem.parseList(raw);
+      return BangumiItem.parseJson(await decodePluginJsonAsync(raw));
     });
   }
 
@@ -303,11 +393,13 @@ class PluginManager extends Notifier<List<PluginEntry>> {
   }
 
   /// 插件域异常 → 应用异常体系（UI 只用 friendlyError，不再按字符串猜类型）。
+  /// 同时在途计数 +1/-1：dispose 前 [_waitIdle] 据此等在途 worker 调用结束。
   Future<T> _guard<T>(
     PluginEntry entry,
     String op,
     Future<T> Function() run,
   ) async {
+    _enterInflight(entry);
     try {
       return await run();
     } on GrainException catch (e) {
@@ -330,6 +422,8 @@ class PluginManager extends Notifier<List<PluginEntry>> {
       // 会被误判成 NetworkException）。
       AppLogger.w('plugin', '$op failed (untyped): ${entry.info.package}', e);
       throw app.PluginRuntimeException('$e', e);
+    } finally {
+      _exitInflight(entry);
     }
   }
 

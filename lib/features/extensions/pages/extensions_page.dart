@@ -112,7 +112,10 @@ class _ExtensionsPageState extends ConsumerState<ExtensionsPage> {
                           context,
                           () async {
                             await controller.install(release);
-                            await updates.refresh();
+                            // 先乐观移除该条目的「可更新」标记，按钮立即
+                            // 复位（K-10）；清单重算异步进行，不阻塞提示。
+                            updates.remove(release.package);
+                            unawaited(updates.refresh());
                             if (!context.mounted) return;
                             _toast(
                               context,

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
@@ -70,15 +71,28 @@ class PluginUpdater {
   /// 拉取并解析清单（网络/格式错误抛 [PluginUpdateException]）。
   ///
   /// 镜像链：GitHub 加速前缀 → 官方 Release 直连；单源短超时，总预算 40s。
-  /// 逐源失败全部留痕到运行日志，便于真机排查。
+  /// 每个来源再套一层总时限（K-18）：dio 的 `receiveTimeout` 只是分块间隔，
+  /// 涓流镜像可以无限续命——超过剩余预算即用 [CancelToken] 取消请求，
+  /// Future 以 [TimeoutException] 结束而不是挂住。
   Future<List<PluginRelease>> fetchManifest({Duration? timeout}) async {
     final deadline = DateTime.now().add(const Duration(seconds: 40));
+    // K-18：单来源硬上限 20s（镜像链是冗余，一个来源不该吃掉全部预算）。
+    const perSource = Duration(seconds: 20);
     final errors = <String>[];
     for (final url in mirrorUrls(manifestUrl)) {
-      if (DateTime.now().isAfter(deadline)) break;
+      final remaining = deadline.difference(DateTime.now());
+      if (remaining <= Duration.zero) break;
+      final budget = remaining < perSource ? remaining : perSource;
       final host = Uri.tryParse(url)?.host ?? url;
       try {
-        final releases = await _fetchManifestFrom(url, timeout: timeout);
+        final releases = await _withBudget(
+          budget,
+          (cancelToken) => _fetchManifestFrom(
+            url,
+            timeout: timeout,
+            cancelToken: cancelToken,
+          ),
+        );
         AppLogger.i('plugins', 'manifest <- $host');
         return releases;
       } on Object catch (e) {
@@ -95,9 +109,11 @@ class PluginUpdater {
   Future<List<PluginRelease>> _fetchManifestFrom(
     String url, {
     Duration? timeout,
+    CancelToken? cancelToken,
   }) async {
     final resp = await _dio.get<dynamic>(
       url,
+      cancelToken: cancelToken,
       options: Options(
         responseType: ResponseType.plain,
         followRedirects: true,
@@ -115,6 +131,34 @@ class PluginUpdater {
       if (r != null) releases.add(r);
     }
     return releases;
+  }
+
+  /// 给单个网络请求加总时限（K-18）：到点 `cancel` 掉 dio 请求，
+  /// Future 以 [TimeoutException] 结束（不抛 dio 的取消类型，调用方统一
+  /// 当作该来源失败处理即可）。
+  static Future<T> _withBudget<T>(
+    Duration budget,
+    Future<T> Function(CancelToken cancelToken) run,
+  ) async {
+    if (budget <= Duration.zero) {
+      throw TimeoutException('网络请求超出总预算', Duration.zero);
+    }
+    final cancelToken = CancelToken();
+    final timer = Timer(budget, () {
+      if (!cancelToken.isCancelled) {
+        cancelToken.cancel('超时（${budget.inSeconds}s 总预算）');
+      }
+    });
+    try {
+      return await run(cancelToken);
+    } on DioException catch (e) {
+      if (CancelToken.isCancel(e)) {
+        throw TimeoutException('网络请求超出总预算（${budget.inSeconds}s）');
+      }
+      rethrow;
+    } finally {
+      timer.cancel();
+    }
   }
 
   /// 校验下载字节：sha256 匹配清单，且签名对
@@ -221,26 +265,27 @@ class PluginUpdater {
   }
 
   /// 下载 wasm：与清单同一条镜像链（jsDelivr 多边缘 → 加速前缀 → 官方源），
-  /// 总预算 60s。
+  /// 总预算 60s；每个来源再用 [CancelToken] 套剩余预算做硬截止（K-18）——
+  /// 涓流镜像无限续命时，到点取消并切下一源，不会永久转圈。
   Future<List<int>> _downloadWasm(
     PluginRelease release, {
     Duration? timeout,
   }) async {
     final deadline = DateTime.now().add(const Duration(seconds: 60));
+    // K-18：单来源硬上限 30s；涓流镜像不能在总预算内无限续命。
+    const perSource = Duration(seconds: 30);
     final errors = <String>[];
     for (final url in mirrorUrls(release.url)) {
-      if (DateTime.now().isAfter(deadline)) break;
+      final remaining = deadline.difference(DateTime.now());
+      if (remaining <= Duration.zero) break;
+      final budget = remaining < perSource ? remaining : perSource;
       final host = Uri.tryParse(url)?.host ?? url;
       try {
-        final resp = await _dio.get<List<int>>(
-          url,
-          options: Options(
-            responseType: ResponseType.bytes,
-            followRedirects: true,
-            receiveTimeout: timeout ?? const Duration(seconds: 30),
-          ),
+        final bytes = await _withBudget(
+          budget,
+          (cancelToken) =>
+              _downloadFrom(url, timeout: timeout, cancelToken: cancelToken),
         );
-        final bytes = resp.data ?? const <int>[];
         if (bytes.isNotEmpty) {
           AppLogger.i('plugins', 'wasm ${release.file} <- $host');
           return bytes;
@@ -257,6 +302,23 @@ class PluginUpdater {
     throw PluginUpdateException(
       '下载 ${release.file} 失败（${errors.length} 个来源均不可用）',
     );
+  }
+
+  Future<List<int>> _downloadFrom(
+    String url, {
+    Duration? timeout,
+    CancelToken? cancelToken,
+  }) async {
+    final resp = await _dio.get<List<int>>(
+      url,
+      cancelToken: cancelToken,
+      options: Options(
+        responseType: ResponseType.bytes,
+        followRedirects: true,
+        receiveTimeout: timeout ?? const Duration(seconds: 30),
+      ),
+    );
+    return resp.data ?? const <int>[];
   }
 
   /// 显示用版本号：统一补 `v` 前缀。

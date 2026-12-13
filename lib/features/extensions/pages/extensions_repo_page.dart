@@ -56,8 +56,13 @@ class _ExtensionsRepoPageState extends ConsumerState<ExtensionsRepoPage> {
       // 不 invalidate 任何 provider：清单与已安装状态都不变（安装本身已在
       // 管理器内 _sync 更新），而 invalidate(pluginManagerProvider) 会先
       // 回到空表再异步装载，已安装徽标会闪回「安装」一下。
-      // 待更新表重算一次（新装的版本已是清单版本，该条目应消失）。
-      await ref.read(pendingUpdatesProvider.notifier).refresh();
+      //
+      // 待更新表先乐观移除该条目、再异步重算（K-10）：清单刷新有几十秒
+      // 预算，安装已成功时按钮必须立刻复位；refresh 内部自带 catch，稍后
+      // 完成时该条目自然消失。
+      final updates = ref.read(pendingUpdatesProvider.notifier);
+      updates.remove(release.package);
+      unawaited(updates.refresh());
       message =
           '$installedPrefix: '
           '${PluginUpdater.displayVersion(release.version)}';
