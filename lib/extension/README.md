@@ -34,6 +34,9 @@ SSRF 收窄（`allowedHosts`）对 v1 插件已由 metadata 的 `permissions.net
 导入即更新（同名覆盖），当前有"先覆盖后验证"的已知缺陷；
 安全替换与在线更新设计见 [docs/plugin-update.md](../../docs/plugin-update.md)。
 
+watch 返回值可选的 `network` 字段（CDN 解析策略声明）见
+[docs/plugin-network-contract.md](../../docs/plugin-network-contract.md)。
+
 ## UI 层用法
 
 ```dart

@@ -998,7 +998,12 @@ class PlayerController extends Notifier<PlayerViewState> {
     final downgraded = stream.url.replaceFirst('https://', 'http://');
     if (!await _playlistAlive(downgraded, stream.headers)) return stream;
     AppLogger.i('player', 'https dead, downgrade to http: ${stream.url}');
-    return StreamInfo(url: downgraded, headers: stream.headers);
+    return StreamInfo(
+      url: downgraded,
+      headers: stream.headers,
+      resolve: stream.resolve,
+      hosts: stream.hosts,
+    );
   }
 
   /// 探活：4s 内拿到非 4xx/5xx 响应即视为可用。

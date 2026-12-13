@@ -201,9 +201,37 @@ String _sanitizeText(String raw) {
   return text.trim();
 }
 
-/// 播放流：watch 结果 `{"url","headers"?}`。
+/// 节点解析策略（扩展 `watch` 返回值 `network.resolve`）。
+///
+/// 只决定「域名如何变成连接」与「是否注入代理」；HLS 广告过滤不受它影响，
+/// 见 docs/plugin-network-contract.md。
+enum StreamResolve {
+  /// 多源交叉验证 + TLS 实证 + 吞吐优选（默认）。
+  trusted,
+
+  /// 跳过优选，按系统 DNS 连接；仍注入代理用于分片转发。
+  system,
+
+  /// 同上且不注入任何代理。
+  none;
+
+  static StreamResolve parse(Object? raw) {
+    return switch (raw) {
+      'system' => StreamResolve.system,
+      'none' => StreamResolve.none,
+      _ => StreamResolve.trusted,
+    };
+  }
+}
+
+/// 播放流：watch 结果 `{"url","headers"?,"network"?}`。
 class StreamInfo {
-  const StreamInfo({required this.url, this.headers = const {}});
+  const StreamInfo({
+    required this.url,
+    this.headers = const {},
+    this.resolve = StreamResolve.trusted,
+    this.hosts = const {},
+  });
 
   static StreamInfo? parse(String raw) {
     Object? json;
@@ -222,7 +250,32 @@ class StreamInfo {
         if (k is String && v is String) headers[k] = v;
       });
     }
-    return StreamInfo(url: url, headers: headers);
+    // network 为可选字段：缺失/类型不符一律回落默认值，保证老插件与
+    // 老宿主双向兼容（宿主不认识就忽略，插件不返回就走 trusted）。
+    var resolve = StreamResolve.trusted;
+    final hosts = <String, List<String>>{};
+    final rawNetwork = json['network'];
+    if (rawNetwork is Map) {
+      resolve = StreamResolve.parse(rawNetwork['resolve']);
+      final rawHosts = rawNetwork['hosts'];
+      if (rawHosts is Map) {
+        rawHosts.forEach((k, v) {
+          if (k is! String || k.isEmpty) return;
+          if (v is! List) return;
+          final ips = <String>[];
+          for (final item in v) {
+            if (item is String && item.isNotEmpty) ips.add(item);
+          }
+          if (ips.isNotEmpty) hosts[k] = ips;
+        });
+      }
+    }
+    return StreamInfo(
+      url: url,
+      headers: headers,
+      resolve: resolve,
+      hosts: hosts,
+    );
   }
 
   /// 播放直链（m3u8/mp4/dash）。
@@ -231,6 +284,18 @@ class StreamInfo {
   /// 播放所需请求头（UA/Referer 等），注入 media_kit Player。
   final Map<String, String> headers;
 
+  /// 节点解析策略，默认 [StreamResolve.trusted]。
+  final StreamResolve resolve;
+
+  /// 扩展声明的可用 IP（域名 → IPv4 列表）。宿主须 TLS 验证后才采用。
+  final Map<String, List<String>> hosts;
+
+  /// 当前播放域名对应的扩展声明 IP（未声明时为空）。
+  List<String> get declaredHosts {
+    final host = Uri.tryParse(url)?.host ?? '';
+    return hosts[host] ?? const [];
+  }
+
   @override
-  String toString() => 'StreamInfo($url)';
+  String toString() => 'StreamInfo($url, resolve=${resolve.name})';
 }
