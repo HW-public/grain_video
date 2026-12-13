@@ -29,4 +29,13 @@ void main() {
       throwsA(anything),
     );
   });
+
+  test('非污染域名的失败不改变错误类型（其它扩展不受影响）', () async {
+    // 不在污染名单、也没有多源解析结果的域名：失败应原样抛出连接错误，
+    // 而不是被包装/吞掉——这是改动前对其它图床的行为。
+    await expectLater(
+      service.get('https://example.invalid/a.png'),
+      throwsA(isA<SocketException>()),
+    );
+  });
 }

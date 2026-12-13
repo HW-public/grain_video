@@ -124,6 +124,13 @@ class CdnProxy {
     _failStreak[host] = _FailStreak(count, DateTime.now());
   }
 
+  /// 解析 host 并返回经过交叉验证的候选 IP（可能为空）。
+  ///
+  /// 给非 mpv 的 HTTP 流量（图片等）复用同一套防污染解析：dart:io 的
+  /// `HttpClient` 走系统 DNS，对这类源会拿到 Facebook 网段的假地址。
+  /// 返回空表示不信任任何候选，调用方应按域名直连。
+  Future<Set<String>> resolveTrusted(String host) => _candidates(host);
+
   /// 播放器反馈一次缓存欠载（卡顿）。
   ///
   /// 同一 host 在 [_stallWindow] 内累计到 [_stallLimit] 次，就清掉它的优选

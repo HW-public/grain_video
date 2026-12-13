@@ -3,6 +3,8 @@ import 'dart:io';
 
 import 'package:flutter_cache_manager/flutter_cache_manager.dart';
 
+import '../net/cdn_proxy.dart';
+
 /// 基于 dart:io [HttpClient] 的 FileService 替代。
 ///
 /// 背景：flutter_cache_manager 默认 HttpFileService（package:http）在部分
@@ -39,6 +41,26 @@ class IOFileService extends FileService {
   /// 期间封面一直是占位图。直接抛错跳过，让调用方立刻落回占位图。
   static const _unreachableHosts = {'gstatic.com', 'googleusercontent.com'};
 
+  /// 被确认存在 DNS 污染的图床域名（后缀匹配）。
+  ///
+  /// 实测 `fffgood.com` / `pic.feifeixiang.com` 的系统 DNS 返回
+  /// 31.13.95.x、157.240.0.x 等 Facebook 网段假地址，真实图床在
+  /// 172.247.x / 162.209.x。只对这些域名做交叉验证解析：其它图床维持
+  /// 原有「按域名直连」行为，不额外增加解析开销，也不改变 CDN 就近调度。
+  static const _poisonedHosts = {'fffgood.com', 'pic.feifeixiang.com'};
+
+  /// 本次运行中实际失败的域名（host → 时间）：即便不在已知名单里，
+  /// 超时/连不上过一次也纳入污染解析，避免新出现的污染源永远加载不出。
+  /// 上限 [maxFailedHosts]，防止长期运行无限累积。
+  final Map<String, DateTime> _failedHosts = {};
+  static const _maxFailedHosts = 64;
+
+  bool _needsTrustedResolve(String host) {
+    if (_poisonedHosts.any(host.endsWith)) return true;
+    final failedAt = _failedHosts[host];
+    return failedAt != null;
+  }
+
   @override
   Future<FileServiceResponse> get(
     String url, {
@@ -48,14 +70,115 @@ class IOFileService extends FileService {
     if (_unreachableHosts.any(uri.host.endsWith)) {
       throw HttpException('host unreachable from CN network', uri: uri);
     }
+    final host = uri.host;
+    // 已知/曾失败的污染域名：直接按交叉验证出的可信 IP 连接。
+    if (_needsTrustedResolve(host)) {
+      final response = await _getTrusted(uri, headers);
+      if (response != null) return response;
+    }
+    // 默认路径：与改动前完全一致（系统 DNS，按域名连接）。
+    try {
+      return await _getByHost(uri, headers);
+    } on Object {
+      // 首次失败：若是 DNS 污染导致的超时，记下来并改用可信 IP 再试一次。
+      if (_needsTrustedResolve(host)) rethrow;
+      if (_failedHosts.length >= _maxFailedHosts) _failedHosts.clear();
+      _failedHosts[host] = DateTime.now();
+      final response = await _getTrusted(uri, headers);
+      if (response != null) return response;
+      rethrow;
+    }
+  }
+
+  /// 交叉验证解析后按可信 IP 连接；无可信候选或全部失败返回 null。
+  Future<FileServiceResponse?> _getTrusted(
+    Uri uri,
+    Map<String, String>? headers,
+  ) async {
+    Set<String> ips;
+    try {
+      ips = await CdnProxy.instance.resolveTrusted(uri.host);
+    } on Object {
+      return null;
+    }
+    if (ips.isEmpty) return null;
+    return _getByIp(uri, ips, headers);
+  }
+
+  /// 按可信 IP 逐个尝试，返回首个成功响应。
+  ///
+  /// 用 `connectionFactory` 把底层连接指向指定 IP，而 URI 保持原域名——
+  /// 这样 TLS 的 SNI、证书校验、Host 头全部按域名走，只有 DNS 解析结果
+  /// 被我们锁定（直接把 host 换成 IP 会让 SNI 变成 IP，握手必失败）。
+  Future<FileServiceResponse?> _getByIp(
+    Uri uri,
+    Set<String> ips,
+    Map<String, String>? headers,
+  ) async {
+    final port = uri.port != 0 ? uri.port : (uri.scheme == 'https' ? 443 : 80);
+    for (final ip in ips) {
+      final client = HttpClient()
+        ..findProxy = ((_) => 'DIRECT')
+        ..connectionTimeout = const Duration(seconds: 6)
+        ..idleTimeout = const Duration(seconds: 30)
+        ..connectionFactory = ((url, proxyHost, proxyPort) async {
+          final Future<Socket> pending = () async {
+            final raw = await Socket.connect(
+              ip,
+              port,
+              timeout: const Duration(seconds: 6),
+            );
+            if (url.scheme != 'https') return raw;
+            // SNI 仍用原域名；证书校验也按域名进行。
+            return SecureSocket.secure(
+              raw,
+              host: url.host,
+            ).timeout(const Duration(seconds: 6));
+          }();
+          return ConnectionTask.fromSocket<Socket>(pending, () {});
+        });
+      try {
+        final request = await client
+            .getUrl(uri)
+            .timeout(const Duration(seconds: 6));
+        _applyHeaders(request, uri, headers);
+        final response = await request.close().timeout(
+          const Duration(seconds: 15),
+        );
+        if (response.statusCode >= 500) {
+          await response.drain<void>();
+          continue;
+        }
+        return _IOGetResponse(response, uri);
+      } on Object {
+        // 该节点不可用，试下一个。
+      } finally {
+        // 响应流仍在使用时不能强关，交给 GC；仅在失败路径关闭。
+      }
+    }
+    return null;
+  }
+
+  Future<FileServiceResponse> _getByHost(
+    Uri uri,
+    Map<String, String>? headers,
+  ) async {
     final request = await _client
         .getUrl(uri)
         .timeout(const Duration(seconds: 20));
+    _applyHeaders(request, uri, headers);
+    final response = await request.close().timeout(const Duration(seconds: 30));
+    return _IOGetResponse(response, uri);
+  }
+
+  void _applyHeaders(
+    HttpClientRequest request,
+    Uri uri,
+    Map<String, String>? headers,
+  ) {
     request.headers.set(HttpHeaders.userAgentHeader, _browserUa);
     request.headers.set(HttpHeaders.refererHeader, _refererFor(uri));
     headers?.forEach(request.headers.add);
-    final response = await request.close().timeout(const Duration(seconds: 30));
-    return _IOGetResponse(response, uri);
   }
 }
 
