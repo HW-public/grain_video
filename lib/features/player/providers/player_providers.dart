@@ -839,6 +839,11 @@ class PlayerController extends Notifier<PlayerViewState> {
     bool refreshCdn = true,
   }) async {
     final player = ref.read(playerProvider);
+    // 部分源的 HTTPS 已失效而 HTTP 仍可用（实测 v.fengbao14.com：https 超时、
+    // http 200）。插件只声明 https 地址时，先探测播放列表；连不上就整体降级
+    // 到 http（分片地址相对列表解析，一并走 http）。探测只花一次短超时。
+    stream = await _downgradeToHttpIfDead(stream);
+    if (epoch != _requestEpoch) return;
     // 记录本次进页的初始音量（换集不会覆盖，仍以进页时为准）。
     _initialVolume ??= player.state.volume;
     _attachStreamListeners(player);
@@ -975,7 +980,47 @@ class PlayerController extends Notifier<PlayerViewState> {
     });
   }
 
-  /// 回前台重新武装起播看门狗（R2-09）：`pauseOnExit` 不再取消看门狗，但
+  /// https 播放列表连不上而 http 可用时，返回换 scheme 后的流。
+  ///
+  /// 只处理 m3u8：直链 mp4 的降级收益小，且 https 失效多是证书/线路问题。
+  /// 分片地址在 m3u8 里通常是相对路径，跟随播放列表一起走 http；绝对地址
+  /// 的源本来就带 scheme，不受影响。
+  Future<StreamInfo> _downgradeToHttpIfDead(StreamInfo stream) async {
+    if (!stream.url.startsWith('https://') || !_isM3u8(stream.url)) {
+      return stream;
+    }
+    // 先确认 https 死了再确认 http 活着——两个条件都满足才降级，
+    // 避免把正常可用的 https 误降成明文 http。
+    if (await _playlistAlive(stream.url, stream.headers)) return stream;
+    final downgraded = stream.url.replaceFirst('https://', 'http://');
+    if (!await _playlistAlive(downgraded, stream.headers)) return stream;
+    AppLogger.i('player', 'https dead, downgrade to http: ${stream.url}');
+    return StreamInfo(url: downgraded, headers: stream.headers);
+  }
+
+  /// 探活：4s 内拿到非 4xx/5xx 响应即视为可用。
+  ///
+  /// 用 GET + `Range: bytes=0-0` 而不是 HEAD：不少 CDN 对 HEAD 直接回 405，
+  /// 会把活着的源误判成死的。只读 1 字节，代价可忽略；416（范围不可满足）
+  /// 说明服务活着，也算可用。
+  Future<bool> _playlistAlive(String url, Map<String, String> headers) async {
+    final client = HttpClient()..connectionTimeout = const Duration(seconds: 4);
+    try {
+      final req = await client
+          .getUrl(Uri.parse(url))
+          .timeout(const Duration(seconds: 4));
+      req.headers.set(HttpHeaders.rangeHeader, 'bytes=0-0');
+      headers.forEach(req.headers.set);
+      final res = await req.close().timeout(const Duration(seconds: 4));
+      await res.drain<void>();
+      return res.statusCode < 400 || res.statusCode == 416;
+    } on Object {
+      return false;
+    } finally {
+      client.close(force: true);
+    }
+  }
+
   /// 它可能在后台就已触发（被 `_userPaused` 早退）而失效；回前台重建一次，
   /// 避免「媒体还在、started=false」永久转圈、无错误无重试。
   /// 由页面在 `resumed` 时调用（内部自检是否真的需要）。

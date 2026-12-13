@@ -62,11 +62,36 @@ class CdnProxy {
   Future<String?>? _starting;
   final Map<String, _Choice> _cache = {};
 
-  /// 连续连接失败的 host（host → 连续失败次数）。死节点上 mpv 会持续
-  /// 重试，每次都要等满 5s 超时；连续失败达到阈值后直接回 502 快速失败，
+  /// 连续连接失败的 host（host → 失败记录）。死节点上 mpv 会持续重试，
+  /// 每次都要等满 5s 超时；连续失败达到阈值后直接回 502 快速失败，
   /// 让播放器尽快走错误/换源路径，而不是让用户对着转圈干等几十秒。
-  final Map<String, int> _failStreak = {};
+  ///
+  /// 记录带时间戳并在 [_failTtl] 后自然过期：没有过期的话，一次网络抖动
+  /// 就会让该 host 在本进程生命周期内永久 502，源恢复了也播不了。
+  final Map<String, _FailStreak> _failStreak = {};
   static const _failLimit = 2;
+  static const _failTtl = Duration(seconds: 30);
+
+  /// 当前该 host 是否处于快速失败窗口内；过期即清除。
+  bool _isFastFailing(String host) {
+    final streak = _failStreak[host];
+    if (streak == null) return false;
+    if (DateTime.now().difference(streak.at) > _failTtl) {
+      _failStreak.remove(host);
+      return false;
+    }
+    return streak.count >= _failLimit;
+  }
+
+  void _noteFailure(String host) {
+    final prev = _failStreak[host];
+    // 窗口外重新从 1 计数（上一轮失败的余温不该累计）。
+    final count =
+        (prev == null || DateTime.now().difference(prev.at) > _failTtl)
+        ? 1
+        : prev.count + 1;
+    _failStreak[host] = _FailStreak(count, DateTime.now());
+  }
 
   /// 代理地址（`http://127.0.0.1:<port>`）；启动失败返回 null，调用方
   /// 回退为不走代理。幂等。
@@ -162,11 +187,8 @@ class CdnProxy {
       var ip = await _pick(target.host);
       // 该 host 连续连不通：已确认是死节点/线路问题，快速失败让播放器
       // 立刻报错（用户点重试或换源），不再逐次等满连接超时。
-      if ((_failStreak[target.host] ?? 0) >= _failLimit) {
-        AppLogger.d(
-          'cdnproxy',
-          'fast-fail ${target.host} (${_failStreak[target.host]} failures)',
-        );
+      if (_isFastFailing(target.host)) {
+        AppLogger.d('cdnproxy', 'fast-fail ${target.host}');
         client.write('HTTP/1.1 502 Bad Gateway\r\nConnection: close\r\n\r\n');
         await client.flush();
         await iterator.cancel();
@@ -184,7 +206,7 @@ class CdnProxy {
       } on Object {
         // 缓存节点已失效：丢弃缓存重选一次，仍失败才让调用方感知。
         if (ip == null) {
-          _failStreak[target.host] = (_failStreak[target.host] ?? 0) + 1;
+          _noteFailure(target.host);
           rethrow;
         }
         _cache.remove(target.host);
@@ -197,7 +219,7 @@ class CdnProxy {
           );
           _failStreak.remove(target.host);
         } on Object {
-          _failStreak[target.host] = (_failStreak[target.host] ?? 0) + 1;
+          _noteFailure(target.host);
           rethrow;
         }
       }
@@ -501,6 +523,14 @@ class _Choice {
   const _Choice(this.ip, this.at);
 
   final String ip;
+  final DateTime at;
+}
+
+/// 某 host 的连续连接失败记录（带最后失败时间，用于过期判定）。
+class _FailStreak {
+  const _FailStreak(this.count, this.at);
+
+  final int count;
   final DateTime at;
 }
 
