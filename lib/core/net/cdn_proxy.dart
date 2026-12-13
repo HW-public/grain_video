@@ -48,6 +48,30 @@ class CdnProxy {
   static const _dohTimeout = Duration(milliseconds: 2500);
   static const _cacheTtl = Duration(minutes: 10);
 
+  /// 系统 DNS 解析超时。`InternetAddress.lookup` 本身没有超时，链路黑洞时
+  /// 会无限挂住，而这正是每个新域名首连必经的第一段。
+  static const _systemDnsTimeout = Duration(seconds: 2);
+
+  /// 解析链总预算。三路来源并行后正常约 2.5s，TLS 实证再加 3s；给 6s
+  /// 留余量，超时就用已拿到的来源继续，不能把首连拖到十秒以上。
+  static const _resolveBudget = Duration(seconds: 6);
+
+  /// TLS 实证的总预算：每个候选内部还有 3s 建连 + 4s 握手，不加总预算
+  /// 时一批候选最坏要等 7s。
+  static const _tlsBudget = Duration(seconds: 3);
+
+  /// TLS 实证的并发上限：解析结果偶尔带几十个污染地址，不设上限会同时
+  /// 开几十个握手。
+  static const _verifyConcurrency = 8;
+
+  /// 客户端读写（首包、flush）的最长等待：半开对端否则会让每条连接
+  /// 永久占着 socket。
+  static const _ioTimeout = Duration(seconds: 5);
+
+  /// 吞吐探测总时限。`channel.timeout` 只约束事件间隔，慢速涓流（每
+  /// 3.9s 一个字节）可以一直续命，必须另有从开始计时的硬时限。
+  static const _measureBudget = Duration(seconds: 5);
+
   /// 拒绝的端口：特权端口（<1024，除 80/443）与常见危险服务。
   /// 其余端口一律放行——影视源的播放列表/分片常用非标准端口
   /// （如 142.248.97.115:21302、8xxx 等），硬白名单会让起播直接失败。
@@ -192,12 +216,23 @@ class CdnProxy {
   }
 
   Future<String?> ensureStarted() {
-    return _starting ??= _start().then((url) {
-      // 启动失败（端口占用等临时问题）时清掉缓存，下次打开重试，
-      // 否则代理/优选会在整个进程生命周期里被静默禁用。
-      if (url == null) _starting = null;
-      return url;
-    });
+    return _starting ??= _start()
+        .timeout(const Duration(seconds: 3))
+        .then(
+          (url) {
+            // 启动失败（端口占用等临时问题）时清掉缓存，下次打开重试，
+            // 否则代理/优选会在整个进程生命周期里被静默禁用。
+            if (url == null) _starting = null;
+            return url;
+          },
+          // 绑端口挂住时不能把 `_starting` 永久钉死：清缓存供下次重试，
+          // 本次按「代理不可用」降级（调用方回退直连）。
+          onError: (Object e) {
+            _starting = null;
+            AppLogger.w('cdnproxy', 'start timeout', e);
+            return null;
+          },
+        );
   }
 
   Future<String?> _start() async {
@@ -224,7 +259,18 @@ class CdnProxy {
     final head = <int>[];
     var end = -1;
     try {
-      while (await iterator.moveNext()) {
+      while (true) {
+        // 半开连接下 moveNext 可以永不返回；首包等不到就整条销毁，
+        // 否则每个半开连接都会永久泄漏一个 socket 与一个 handle 协程。
+        final bool hasNext;
+        try {
+          hasNext = await iterator.moveNext().timeout(_ioTimeout);
+        } on TimeoutException {
+          AppLogger.d('cdnproxy', 'client head read timed out');
+          client.destroy();
+          return;
+        }
+        if (!hasNext) break;
         head.addAll(iterator.current);
         end = _headerEnd(head);
         if (end >= 0) break;
@@ -246,7 +292,7 @@ class CdnProxy {
       final parts = requestLine.split(' ');
       if (parts.length < 2) {
         client.write('HTTP/1.1 400 Bad Request\r\nConnection: close\r\n\r\n');
-        await client.flush();
+        await _flush(client);
         await iterator.cancel();
         client.destroy();
         return;
@@ -275,7 +321,7 @@ class CdnProxy {
           'HTTP/1.1 405 Method Not Allowed\r\n'
           'Connection: close\r\n\r\n',
         );
-        await client.flush();
+        await _flush(client);
         await iterator.cancel();
         client.destroy();
         return;
@@ -287,7 +333,7 @@ class CdnProxy {
       // 与常见危险服务端口。
       if (target == null || !_isAllowedPort(target.port)) {
         client.write('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');
-        await client.flush();
+        await _flush(client);
         await iterator.cancel();
         client.destroy();
         return;
@@ -297,7 +343,7 @@ class CdnProxy {
       if (_isFastFailing(target.host)) {
         AppLogger.d('cdnproxy', 'fast-fail ${target.host}');
         client.write('HTTP/1.1 502 Bad Gateway\r\nConnection: close\r\n\r\n');
-        await client.flush();
+        await _flush(client);
         await iterator.cancel();
         client.destroy();
         return;
@@ -308,7 +354,7 @@ class CdnProxy {
       } on Object catch (e) {
         AppLogger.d('cdnproxy', 'CONNECT ${target.host} failed: $e');
         client.write('HTTP/1.1 502 Bad Gateway\r\nConnection: close\r\n\r\n');
-        await client.flush();
+        await _flush(client);
         await iterator.cancel();
         client.destroy();
         return;
@@ -318,7 +364,11 @@ class CdnProxy {
         'CONNECT ${target.host} -> ${_cache[_cacheKey(target.host, target.port)]?.ip ?? '-'}',
       );
       client.write('HTTP/1.1 200 Connection Established\r\n\r\n');
-      await client.flush();
+      if (!await _flush(client)) {
+        upstream.destroy();
+        client.destroy();
+        return;
+      }
       // CONNECT 与 TLS ClientHello 常在同一包：握手后剩余的字节要转给上游。
       final rest = head.sublist(end);
       if (rest.isNotEmpty) upstream.add(rest);
@@ -333,6 +383,20 @@ class CdnProxy {
         // 已关闭。
       }
       client.destroy();
+    }
+  }
+
+  /// 把已写入的字节刷到客户端；对端半开时 flush 也可能永久挂住，
+  /// 超时返回 false 让调用方销毁连接（返回 true 后 socket 仍可用）。
+  Future<bool> _flush(Socket client) async {
+    try {
+      await client.flush().timeout(_ioTimeout);
+      return true;
+    } on TimeoutException {
+      AppLogger.d('cdnproxy', 'client flush timed out');
+      return false;
+    } on Object {
+      return true; // 写失败：后续读写自会失败，交由外层清理。
     }
   }
 
@@ -359,7 +423,7 @@ class CdnProxy {
     } on Object catch (e) {
       AppLogger.d('cdnproxy', 'http ${uri.host} failed: $e');
       client.write('HTTP/1.1 502 Bad Gateway\r\nConnection: close\r\n\r\n');
-      await client.flush();
+      await _flush(client);
       await iterator.cancel();
       client.destroy();
       return true;
@@ -688,15 +752,31 @@ class CdnProxy {
       channel.add(latin1.encode(buffer.toString()));
       var total = 0;
       var statusLine = '';
-      await for (final chunk in channel.timeout(const Duration(seconds: 4))) {
-        if (statusLine.length < 32) {
-          statusLine += latin1.decode(chunk, allowInvalid: true);
+      var timedOut = false;
+      // channel.timeout 约束的是「相邻事件间隔」，慢速涓流每 3.9s 挤一个字节
+      // 可以无限续命；这里再从开始计时加一道硬预算。
+      final cutoff = Timer(_measureBudget, () {
+        timedOut = true;
+        channel.destroy();
+      });
+      try {
+        await for (final chunk in channel.timeout(const Duration(seconds: 4))) {
+          if (statusLine.length < 32) {
+            statusLine += latin1.decode(chunk, allowInvalid: true);
+          }
+          total += chunk.length;
+          if (total > 80 * 1024) break;
         }
-        total += chunk.length;
-        if (total > 80 * 1024) break;
+      } on Object {
+        if (!timedOut) rethrow;
+      } finally {
+        cutoff.cancel();
       }
       watch.stop();
       channel.destroy();
+      if (timedOut) {
+        AppLogger.d('cdnproxy', 'measure $ip timed out ($total bytes)');
+      }
       if (total <= 0) return -1;
       // 非 200/206（如 403/404 的错误页）不能当吞吐有效样本，否则会把
       // 一个“秒回一个小错误页”的节点固定选中 10 分钟。
@@ -717,6 +797,10 @@ class CdnProxy {
   /// 打 4 次 DNS/DoH，代价过高且会被对端限流。
   final Map<String, _CandidateSet> _resolved = {};
   static const _resolveTtl = Duration(minutes: 3);
+
+  /// 空结果（全部来源失败/超时）只缓存一小会儿：死源下次仍要可重试，
+  /// 但 30s 内不必每次首连都重走全链。
+  static const _negativeTtl = Duration(seconds: 30);
   final Map<String, Future<Set<String>>> _resolving = {};
 
   /// 收集候选 IP，并剔除疑似被 DNS 污染的结果。
@@ -733,8 +817,11 @@ class CdnProxy {
   Future<Set<String>> _candidates(String host, int port) {
     final key = _cacheKey(host, port);
     final cached = _resolved[key];
-    if (cached != null && DateTime.now().difference(cached.at) < _resolveTtl) {
-      return Future.value(cached.ips);
+    if (cached != null) {
+      final ttl = cached.ips.isEmpty ? _negativeTtl : _resolveTtl;
+      if (DateTime.now().difference(cached.at) < ttl) {
+        return Future.value(cached.ips);
+      }
     }
     return _resolving[key] ??= () async {
       try {
@@ -748,45 +835,50 @@ class CdnProxy {
   }
 
   Future<Set<String>> _resolveCandidates(String host, int port) async {
+    final watch = Stopwatch()..start();
     // 每个来源一个集合（集合内部去重），来源之间独立。
     final groups = <Set<String>>[];
+    // 来源先回来先记：总预算超时后仍可用已拿到的 groups 继续判定。
+    // 预算到点后关闸：迟到的来源不再写入，避免与下方的判定并发读写。
+    var open = true;
+    void addIfAny(List<String> list) {
+      if (open && list.isNotEmpty) groups.add(list.toSet());
+    }
 
+    // 系统 DNS、UDP、DoH 三路并行：串行时 1.2s + 2.5s 会叠加，并行只取
+    // 最慢的一路。系统 lookup 自身无超时，这里显式补 2s。
+    final sources = <Future<void>>[
+      _lookupSystem(host).then(addIfAny),
+      for (final server in _dnsServers) _queryOne(server, host).then(addIfAny),
+      for (final endpoint in _dohEndpoints)
+        _queryDoh(endpoint, host).then(addIfAny),
+    ];
+    // 总预算：任一路异常挂住时不能把首连拖死；超时就用已拿到的来源。
+    // 未完成的来源仍在后台自清理（各自都有超时），此处不再等待。
     try {
-      final system = <String>{};
-      for (final address in await InternetAddress.lookup(host)) {
-        if (address.type == InternetAddressType.IPv4) {
-          system.add(address.address);
-        }
-      }
-      if (system.isNotEmpty) groups.add(system);
-    } on Object catch (e) {
-      AppLogger.d('cdnproxy', 'system lookup $host failed: $e');
-    }
-
-    // 明文 UDP 查询：114 / 百度各算一个来源。
-    final udp = await Future.wait(
-      _dnsServers.map((server) => _queryOne(server, host)),
-    );
-    for (final list in udp) {
-      if (list.isNotEmpty) groups.add(list.toSet());
-    }
-
-    // DoH：加密解析，作为独立来源参与交叉验证。
-    final doh = await Future.wait(_dohEndpoints.map((e) => _queryDoh(e, host)));
-    for (final list in doh) {
-      if (list.isNotEmpty) groups.add(list.toSet());
+      await Future.wait(sources).timeout(_resolveBudget);
+    } on TimeoutException {
+      AppLogger.d('cdnproxy', '$host: resolve budget exceeded, partial');
+    } finally {
+      open = false;
     }
 
     if (groups.isEmpty) return {};
+    final snapshot = groups.toList();
 
     // 判据 1：多源一致。
-    final agreed = confirmByAgreement(groups, _minAgreement);
+    final agreed = confirmByAgreement(snapshot, _minAgreement);
     // 判据 2：TLS 实证。对「未被多源确认」的候选做一次真实握手（SNI=域名），
     // 能成功握手的就是真节点。假地址（Facebook/Dropbox 等）不会为本域名
     // 出示证书，握手必定失败；TCP 黑路由也会在这一步超时。
-    final all = <String>{for (final g in groups) ...g};
+    final all = <String>{for (final g in snapshot) ...g};
     final unconfirmed = all.difference(agreed);
-    final verified = await _verifyTls(host, port, unconfirmed);
+    // TLS 与来源收集共享同一个总预算，避免 6s + 3s 叠加。
+    final remaining = _resolveBudget - watch.elapsed;
+    final budget = remaining < _tlsBudget ? remaining : _tlsBudget;
+    final verified = budget <= Duration.zero
+        ? <String>{}
+        : await _verifyTls(host, port, unconfirmed, budget: budget);
 
     final trusted = {...agreed, ...verified};
     if (trusted.isEmpty) {
@@ -805,6 +897,24 @@ class CdnProxy {
     return trusted;
   }
 
+  /// 系统 DNS 解析（带超时；失败返回空列表，不抛）。
+  Future<List<String>> _lookupSystem(String host) async {
+    try {
+      final result = <String>[];
+      for (final address in await InternetAddress.lookup(
+        host,
+      ).timeout(_systemDnsTimeout)) {
+        if (address.type == InternetAddressType.IPv4) {
+          result.add(address.address);
+        }
+      }
+      return result;
+    } on Object catch (e) {
+      AppLogger.d('cdnproxy', 'system lookup $host failed: $e');
+      return const [];
+    }
+  }
+
   /// 已确认被污染的网段（DNS 投毒返回的常见落地）。
   ///
   /// `31.13.x` / `157.240.x` / `69.63.180.x` / `173.252.x` 等是 Facebook
@@ -815,37 +925,58 @@ class CdnProxy {
   /// 并发验证候选 IP 能否用 [host] 完成 TLS 握手（SNI 正确、证书有效）。
   ///
   /// 只测 https 端口；http 源（端口 80）无法做 TLS 验证，只能靠多源一致。
+  /// [budget] 为整批的总时限（默认 [_tlsBudget]），到时丢弃未完成的结果；
+  /// 单个候选仍保留自己的建连/握手超时。
   Future<Set<String>> _verifyTls(
     String host,
     int port,
-    Set<String> candidates,
-  ) async {
+    Set<String> candidates, {
+    Duration budget = _tlsBudget,
+  }) async {
     if (port != 443 || candidates.isEmpty) return {};
     final probes = candidates.where((ip) => !_isPoisonedSubnet(ip)).toList();
     if (probes.isEmpty) return {};
-    final results = await Future.wait(
-      probes.map((ip) async {
-        Socket? raw;
-        try {
-          raw = await Socket.connect(
-            ip,
-            port,
-            timeout: const Duration(seconds: 3),
-          );
-          final secure = await SecureSocket.secure(
-            raw,
-            host: host, // SNI + 证书校验按原域名
-          ).timeout(const Duration(seconds: 4));
-          secure.destroy();
-          return ip;
-        } on Object {
-          return null;
-        } finally {
-          raw?.destroy();
-        }
-      }),
-    );
-    return results.whereType<String>().toSet();
+    Future<String?> probe(String ip) async {
+      Socket? raw;
+      try {
+        raw = await Socket.connect(
+          ip,
+          port,
+          timeout: const Duration(seconds: 3),
+        );
+        final secure = await SecureSocket.secure(
+          raw,
+          host: host, // SNI + 证书校验按原域名
+        ).timeout(const Duration(seconds: 4));
+        secure.destroy();
+        return ip;
+      } on Object {
+        return null;
+      } finally {
+        raw?.destroy();
+      }
+    }
+
+    // 分批限并发（避免几十个污染地址同时握手），整批共享 [budget]：
+    // 每批只等「剩余预算」，用掉的时间从下一批扣。
+    final watch = Stopwatch()..start();
+    final results = <String>[];
+    for (var i = 0; i < probes.length; i += _verifyConcurrency) {
+      final left = budget - watch.elapsed;
+      if (left <= Duration.zero) break;
+      final end = i + _verifyConcurrency;
+      final batch = probes.sublist(
+        i,
+        end > probes.length ? probes.length : end,
+      );
+      try {
+        final done = await Future.wait(batch.map(probe)).timeout(left);
+        results.addAll(done.whereType<String>());
+      } on TimeoutException {
+        break;
+      }
+    }
+    return results.toSet();
   }
 
   /// DoH JSON 查询（RFC 8484 的 JSON 变体）：返回 A 记录。

@@ -137,6 +137,7 @@ class IOFileService extends FileService {
           }();
           return ConnectionTask.fromSocket<Socket>(pending, () {});
         });
+      var handedOff = false;
       try {
         final request = await client
             .getUrl(uri)
@@ -149,11 +150,14 @@ class IOFileService extends FileService {
           await response.drain<void>();
           continue;
         }
-        return _IOGetResponse(response, uri);
+        // 每个候选节点一个独立 HttpClient：响应体消费完（或失败/取消）
+        // 后由 _IOGetResponse 一并强制关闭，避免连接与 client 泄漏。
+        handedOff = true;
+        return _IOGetResponse(response, uri, owner: client);
       } on Object {
         // 该节点不可用，试下一个。
       } finally {
-        // 响应流仍在使用时不能强关，交给 GC；仅在失败路径关闭。
+        if (!handedOff) client.close(force: true);
       }
     }
     return null;
@@ -183,14 +187,76 @@ class IOFileService extends FileService {
 }
 
 class _IOGetResponse implements FileServiceResponse {
-  _IOGetResponse(this._response, this._uri);
+  _IOGetResponse(this._response, this._uri, {this.owner})
+    : _deadline = DateTime.now().add(_bodyBudget);
+
+  /// 响应体总时限（从收到响应头起算）。超时只覆盖响应头：服务端发完头
+  /// 停发 body 时，图片解码流永不结束，占位永久不消失。
+  static const _bodyBudget = Duration(seconds: 20);
 
   final HttpClientResponse _response;
   final Uri _uri;
+
+  /// 专门为该响应创建的 HttpClient（[_getByIp] 路径）；body 结束时强关。
+  final HttpClient? owner;
+  final DateTime _deadline;
   final DateTime _receivedTime = DateTime.now();
 
   @override
-  Stream<List<int>> get content => _response;
+  Stream<List<int>> get content => _withDeadline(_response);
+
+  /// 给响应体加整体截止：`Stream.timeout` 约束的是事件间隔，慢速涓流
+  /// 可以无限续命，必须按「开始消费起的总耗时」判断。正常结束、错误、
+  /// 取消三条路径都会取消底层订阅并关闭 [owner]。
+  Stream<List<int>> _withDeadline(Stream<List<int>> source) {
+    final controller = StreamController<List<int>>();
+    StreamSubscription<List<int>>? sub;
+    Timer? timer;
+    var finished = false;
+
+    void stop({Object? error, StackTrace? stackTrace}) {
+      if (finished) return;
+      finished = true;
+      timer?.cancel();
+      if (error != null) controller.addError(error, stackTrace);
+      final pending = sub;
+      sub = null;
+      unawaited(pending?.cancel());
+      unawaited(controller.close());
+      owner?.close(force: true);
+    }
+
+    controller.onListen = () {
+      sub = source.listen(
+        (chunk) {
+          if (!finished) controller.add(chunk);
+        },
+        onError: (Object e, StackTrace st) => stop(error: e, stackTrace: st),
+        onDone: stop,
+        cancelOnError: true,
+      );
+      final remaining = _deadline.difference(DateTime.now());
+      timer = Timer(remaining.isNegative ? Duration.zero : remaining, () {
+        stop(
+          error: TimeoutException(
+            'image body exceeded ${_bodyBudget.inSeconds}s',
+            _bodyBudget,
+          ),
+        );
+      });
+    };
+    controller.onPause = () => sub?.pause();
+    controller.onResume = () => sub?.resume();
+    controller.onCancel = () {
+      finished = true;
+      timer?.cancel();
+      final pending = sub;
+      sub = null;
+      owner?.close(force: true);
+      return pending?.cancel();
+    };
+    return controller.stream;
+  }
 
   @override
   // dart:io 对 chunked 响应（无 Content-Length）返回 -1；直接透传会让
