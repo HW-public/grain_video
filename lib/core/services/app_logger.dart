@@ -8,6 +8,12 @@ import 'package:path_provider/path_provider.dart';
 /// 应用日志级别。
 enum LogLevel { debug, info, warning, error }
 
+/// 是否把日志镜像到控制台。
+///
+/// debug 构建恒开；release 默认关闭（避免刷屏），排查线上问题时用
+/// `--dart-define=GRAIN_LOG_CONSOLE=true` 构建即可在 logcat 看到全量日志。
+const bool _consoleMirror = bool.fromEnvironment('GRAIN_LOG_CONSOLE');
+
 /// 单条日志。
 class LogEntry {
   const LogEntry({
@@ -118,7 +124,7 @@ abstract final class AppLogger {
   }) {
     if (_ring.length >= _cap) _ring.removeFirst();
     _ring.add(entry);
-    if (mirror && kDebugMode) {
+    if (mirror && (kDebugMode || _consoleMirror)) {
       debugPrint('[${entry.levelLetter}] [${entry.tag}] ${entry.message}');
     }
     if (persist && entry.level == LogLevel.error) {
