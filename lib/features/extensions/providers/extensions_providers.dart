@@ -18,9 +18,13 @@ String siteOfEntry(PluginEntry entry) {
 
 /// 扩展管理动作入口：页面只调本控制器，不直接碰文件/网络。
 class ExtensionsController {
-  ExtensionsController(this._ref);
+  ExtensionsController(this._ref, {PluginUpdater Function()? updater})
+    : _updater = updater ?? PluginUpdater.new;
 
   final Ref _ref;
+
+  /// 可注入：测试用假 updater 验证并发去重，生产走真实实现。
+  final PluginUpdater Function() _updater;
 
   PluginManager get _manager => _ref.read(pluginManagerProvider.notifier);
 
@@ -32,8 +36,7 @@ class ExtensionsController {
 
   /// 拉取清单并筛出可更新的条目。
   Future<List<PluginRelease>> checkUpdates() async {
-    final updater = PluginUpdater();
-    final releases = await updater.fetchManifest();
+    final releases = await _updater().fetchManifest();
     return PluginUpdater.pendingUpdates(
       releases,
       _ref.read(pluginManagerProvider),
@@ -41,8 +44,25 @@ class ExtensionsController {
   }
 
   /// 安装/更新到清单指定版本（验签 + 安全替换）。
-  Future<PluginEntry> install(PluginRelease release) =>
-      PluginUpdater().installOrUpdate(_manager, release);
+  ///
+  /// 同一包名的安装在途时复用同一个 Future：仓库卡与列表更新药丸可能被
+  /// 同时点到，重复走一遍会并发写同名 `.tmp`/`.bak` 并互相覆盖。
+  final Map<String, Future<PluginEntry>> _inFlight = {};
+
+  Future<PluginEntry> install(PluginRelease release) {
+    final running = _inFlight[release.package];
+    if (running != null) return running;
+    // 注意回调必须用块体：箭头体 `() => map.remove(k)` 会把被移除的 Future
+    // 当返回值，而 whenComplete 会 await 回调的返回值 —— 等于自己等自己，
+    // 安装永远不结束（真机表现为按钮永久转圈）。
+    final future = _updater().installOrUpdate(_manager, release).whenComplete(
+      () {
+        _inFlight.remove(release.package);
+      },
+    );
+    _inFlight[release.package] = future;
+    return future;
+  }
 
   List<LogEntry> logsOf(PluginEntry entry) => _manager.logsOf(entry);
 }

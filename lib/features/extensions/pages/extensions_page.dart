@@ -95,34 +95,36 @@ class _ExtensionsPageState extends ConsumerState<ExtensionsPage> {
                         site: siteOfEntry(entry),
                         logs: controller.logsOf(entry),
                       ),
-                      onUpdate: () => _run(
-                        context,
-                        () async {
-                          final release = pending[entry.info.package];
-                          if (release == null) return;
-                          // 跨 await 的状态与文案提前捕获：更新期间用户可能
-                          // 退出页面，之后再 ref.read / 用 context 会抛
-                          // 「Using ref when a widget is unmounted」。
-                          final updates = ref.read(
-                            pendingUpdatesProvider.notifier,
-                          );
-                          final installedPrefix = FlutterI18n.translate(
-                            context,
-                            'extensions.installed',
-                          );
-                          await controller.install(release);
-                          await updates.refresh();
-                          if (!context.mounted) return;
-                          _toast(
-                            context,
-                            '$installedPrefix: ${release.version}',
-                          );
-                        },
-                        errorPrefix: FlutterI18n.translate(
+                      onUpdate: () async {
+                        final release = pending[entry.info.package];
+                        if (release == null) return;
+                        // 跨 await 的状态与文案提前捕获：更新期间用户可能
+                        // 退出页面，之后再 ref.read / 用 context 会抛
+                        // 「Using ref when a widget is unmounted」。
+                        final updates = ref.read(
+                          pendingUpdatesProvider.notifier,
+                        );
+                        final installedPrefix = FlutterI18n.translate(
                           context,
-                          'extensions.updateFailed',
-                        ),
-                      ),
+                          'extensions.installed',
+                        );
+                        await _run(
+                          context,
+                          () async {
+                            await controller.install(release);
+                            await updates.refresh();
+                            if (!context.mounted) return;
+                            _toast(
+                              context,
+                              '$installedPrefix: ${release.version}',
+                            );
+                          },
+                          errorPrefix: FlutterI18n.translate(
+                            context,
+                            'extensions.updateFailed',
+                          ),
+                        );
+                      },
                     ),
                     onDelete: () => _run(context, () async {
                       await controller.remove(entry);

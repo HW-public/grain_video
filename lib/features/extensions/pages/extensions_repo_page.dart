@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_i18n/flutter_i18n.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -51,9 +53,11 @@ class _ExtensionsRepoPageState extends ConsumerState<ExtensionsRepoPage> {
     String message;
     try {
       await controller.install(release);
-      ref.invalidate(repoManifestProvider);
-      ref.invalidate(pendingUpdatesProvider);
-      ref.invalidate(pluginManagerProvider);
+      // 不 invalidate 任何 provider：清单与已安装状态都不变（安装本身已在
+      // 管理器内 _sync 更新），而 invalidate(pluginManagerProvider) 会先
+      // 回到空表再异步装载，已安装徽标会闪回「安装」一下。
+      // 待更新表重算一次（新装的版本已是清单版本，该条目应消失）。
+      await ref.read(pendingUpdatesProvider.notifier).refresh();
       message =
           '$installedPrefix: '
           '${PluginUpdater.displayVersion(release.version)}';
@@ -287,6 +291,14 @@ class _RepoCard extends StatefulWidget {
 class _RepoCardState extends State<_RepoCard> {
   var _installing = false;
 
+  /// 安装已成功、正等父列表把 `installed` 传下来的过渡态。
+  ///
+  /// 直接把 `_installing` 置 false 会先渲染一帧「安装」按钮，下一帧才
+  /// 变成「已安装」——用户看到的就是一下闪烁。这里保持转圈直到父级
+  /// props 更新，期间不回退。
+  var _installedPending = false;
+  Timer? _pendingGuard;
+
   static const _iconColors = [
     Color(0xFF9CE4B4),
     Color(0xFF6CE5B0),
@@ -304,12 +316,49 @@ class _RepoCardState extends State<_RepoCard> {
   }
 
   Future<void> _tap() async {
+    // 同一帧内的双击会各触发一次 _tap（重建还没发生），必须显式挡住，
+    // 否则会并发下载同一份 wasm 并互相覆盖安装。
+    if (_installing) return;
     setState(() => _installing = true);
+    var ok = false;
     try {
       await widget.onInstall();
+      ok = true;
     } finally {
-      if (mounted) setState(() => _installing = false);
+      if (mounted) {
+        setState(() {
+          _installing = false;
+          // 成功时保持转圈，等父级把 installed=true 传下来。
+          _installedPending = ok && !widget.installed;
+        });
+        if (_installedPending) {
+          // 父级若因任何原因没更新 props（例如该包从清单里消失），
+          // 兜底放开，避免永久转圈。
+          _pendingGuard?.cancel();
+          _pendingGuard = Timer(const Duration(seconds: 2), () {
+            if (mounted && _installedPending) {
+              setState(() => _installedPending = false);
+            }
+          });
+        }
+      }
     }
+  }
+
+  @override
+  void didUpdateWidget(_RepoCard oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    // 父级已确认安装完成（或该包已不在清单里），撤销过渡态。
+    if (_installedPending && widget.installed) {
+      _pendingGuard?.cancel();
+      _installedPending = false;
+    }
+  }
+
+  @override
+  void dispose() {
+    _pendingGuard?.cancel();
+    super.dispose();
   }
 
   @override
@@ -371,7 +420,8 @@ class _RepoCardState extends State<_RepoCard> {
   /// 状态药丸：安装中(转圈) > 更新(主色描边) > 已安装(灰底) > 安装(主色底)。
   Widget _buildButton() {
     final cs = Theme.of(context).colorScheme;
-    if (_installing) {
+    // 成功后的过渡帧也保持转圈：避免「安装 → 已安装」之间闪一帧按钮。
+    if (_installing || _installedPending) {
       return const SizedBox(
         width: 80,
         height: 36,

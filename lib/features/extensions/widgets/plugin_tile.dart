@@ -13,7 +13,7 @@ import 'plugin_icon.dart';
 /// - 第二行 站点 · 版本 11.5；有更新时整行变主题色并显示「vA → vB 可更新」
 /// 右侧出「更新」描边药丸；无「设置 ›」入口（配置项随扩展详情页一并取消，
 /// 操作=左滑删除/点按看日志）。
-class PluginTile extends StatelessWidget {
+class PluginTile extends StatefulWidget {
   const PluginTile({
     super.key,
     required this.entry,
@@ -27,7 +27,26 @@ class PluginTile extends StatelessWidget {
   /// 清单中可更新的 release；null = 已最新。
   final PluginRelease? release;
   final VoidCallback onTap;
-  final VoidCallback onUpdate;
+  final Future<void> Function() onUpdate;
+
+  @override
+  State<PluginTile> createState() => _PluginTileState();
+}
+
+class _PluginTileState extends State<PluginTile> {
+  /// 更新请求在途：按钮变转圈并挡住重复点击。
+  var _updating = false;
+
+  Future<void> _tapUpdate() async {
+    // 双击在同一帧内会各触发一次（重建尚未发生），必须显式挡。
+    if (_updating) return;
+    setState(() => _updating = true);
+    try {
+      await widget.onUpdate();
+    } finally {
+      if (mounted) setState(() => _updating = false);
+    }
+  }
 
   /// 按内容源给个稳定矢量 icon（无真实图标字段，用站点名哈希避免频繁变动）。
   static const _icons = [
@@ -77,26 +96,27 @@ class PluginTile extends StatelessWidget {
       'en': 'extensions.langEn',
       'ja': 'extensions.langJa',
     };
-    final typeKey = typeKeys[entry.info.type.toLowerCase()];
+    final typeKey = typeKeys[widget.entry.info.type.toLowerCase()];
     if (typeKey != null) out.add(FlutterI18n.translate(context, typeKey));
-    final langKey = langKeys[entry.info.lang.toLowerCase()];
+    final langKey = langKeys[widget.entry.info.lang.toLowerCase()];
     if (langKey != null) out.add(FlutterI18n.translate(context, langKey));
     return out;
   }
 
   /// 站点行：优先 webSite 主机名（去 www.），回退 package。
-  String get _siteLabel => siteOfEntry(entry);
+  String get _siteLabel => siteOfEntry(widget.entry);
 
   @override
   Widget build(BuildContext context) {
-    final pending = release;
+    final entry = widget.entry;
+    final pending = widget.release;
     final cs = Theme.of(context).colorScheme;
     return Material(
       color: cs.surface,
       borderRadius: BorderRadius.circular(AppTokens.radiusCard),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
-        onTap: onTap,
+        onTap: widget.onTap,
         child: Container(
           height: 64,
           padding: const EdgeInsets.symmetric(horizontal: AppTokens.space4),
@@ -160,33 +180,49 @@ class PluginTile extends StatelessWidget {
                         ),
                         if (pending != null) ...[
                           const SizedBox(width: AppTokens.space2),
-                          OutlinedButton(
-                            style: OutlinedButton.styleFrom(
-                              foregroundColor: cs.primary,
-                              side: BorderSide(color: cs.primary, width: 1),
-                              minimumSize: const Size(0, 24),
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 10,
-                              ),
-                              shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(
-                                  AppTokens.radiusChip,
+                          if (_updating)
+                            SizedBox(
+                              width: 24,
+                              height: 24,
+                              child: Center(
+                                child: SizedBox(
+                                  width: 15,
+                                  height: 15,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                    color: cs.primary,
+                                  ),
                                 ),
                               ),
-                              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                            ),
-                            onPressed: onUpdate,
-                            child: Text(
-                              FlutterI18n.translate(
-                                context,
-                                'extensions.update',
+                            )
+                          else
+                            OutlinedButton(
+                              style: OutlinedButton.styleFrom(
+                                foregroundColor: cs.primary,
+                                side: BorderSide(color: cs.primary, width: 1),
+                                minimumSize: const Size(0, 24),
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 10,
+                                ),
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(
+                                    AppTokens.radiusChip,
+                                  ),
+                                ),
+                                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                               ),
-                              style: const TextStyle(
-                                fontSize: 11.5,
-                                fontWeight: FontWeight.w600,
+                              onPressed: _tapUpdate,
+                              child: Text(
+                                FlutterI18n.translate(
+                                  context,
+                                  'extensions.update',
+                                ),
+                                style: const TextStyle(
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w600,
+                                ),
                               ),
                             ),
-                          ),
                         ],
                       ],
                     ),
