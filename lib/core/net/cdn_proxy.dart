@@ -355,7 +355,10 @@ class CdnProxy {
         _noteFailure(host);
         rethrow;
       }
+      // 缓存节点失效：清掉缓存与劣化标记后重选，让它能挑回任何候选
+      // （此时连不上是硬失败，比带宽劣化更严重）。
       _cache.remove(_cacheKey(host, port));
+      _avoid.remove(_cacheKey(host, port));
       ip = await _pick(host, port);
       try {
         final socket = await Socket.connect(
@@ -364,6 +367,7 @@ class CdnProxy {
           timeout: const Duration(seconds: 5),
         );
         _failStreak.remove(host);
+        _avoid.remove(_cacheKey(host, port));
         return socket;
       } on Object {
         _noteFailure(host);
