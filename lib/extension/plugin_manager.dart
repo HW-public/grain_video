@@ -75,9 +75,23 @@ class PluginManager extends Notifier<List<PluginEntry>> {
 
   int get lastLoadFailures => loadFailureCount.value;
 
+  /// 在途装载：并发调用复用同一次。
+  ///
+  /// [build] 的启动微任务与 `main.dart` 启动页预取会同时触发 `load()`。
+  /// 两次交叉执行时，一个的 [disposeAll] 会拆掉另一个正在实例化的插件，
+  /// wasmtime 的 epoch 线程随之失去 Dart isolate，原生层直接 abort
+  /// （真机 2026-12-13：`Cannot invoke native callback outside an isolate`）。
+  Future<void>? _loading;
+
   /// 装载目录中的全部 .wasm 插件（替换当前已装载的）。
   /// 单个插件失败（非法文件/trap/超时）不影响其余插件。
-  Future<void> load({Directory? dir}) async {
+  Future<void> load({Directory? dir}) {
+    return _loading ??= _load(dir).whenComplete(() {
+      _loading = null;
+    });
+  }
+
+  Future<void> _load(Directory? dir) async {
     final d = dir ?? await _defaultDir();
     if (!await d.exists()) {
       loadFailureCount.value = 0;
@@ -109,6 +123,13 @@ class PluginManager extends Notifier<List<PluginEntry>> {
       for (final e in loaded)
         if (e != null) e,
     ]);
+    // 成功装载也要留痕：首页「只加载到一个扩展」这类问题，先要能分清是
+    // 「没装够」还是「装了但调用失败」。
+    AppLogger.i(
+      'plugin',
+      'loaded ${files.length - failures}/${files.length}: '
+          '${state.map((e) => e.info.package).join(', ')}',
+    );
   }
 
   Future<Directory> _defaultDir() async {
