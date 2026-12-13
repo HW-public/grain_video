@@ -870,7 +870,10 @@ class PlayerController extends Notifier<PlayerViewState> {
 
     // 用真实播放列表做吞吐探测选快节点（与下面的列表预取并行，最多等 3s）。
     // seek 触发的重开不重复探测（节点已选好，省掉 3s 等待）。
-    final preferFuture = refreshCdn && stream.url.startsWith('https://')
+    // http 源同样探测：国内 maccms 源大量是 http，节点快慢差与 https 一样大。
+    final useCdn =
+        stream.url.startsWith('https://') || stream.url.startsWith('http://');
+    final preferFuture = refreshCdn && useCdn
         ? CdnProxy.instance.prefer(Uri.parse(stream.url), stream.headers)
         : Future<void>.value();
 
@@ -1056,14 +1059,19 @@ class PlayerController extends Notifier<PlayerViewState> {
 
     if (localPlaylist) {
       // 本地播放列表（127.0.0.1）不能走全局 http-proxy，否则会回环到
-      // 代理自身；分片仍是 https 绝对地址，继续用 lavf 层的 http_proxy。
+      // 代理自身；分片仍走 lavf 层的 http_proxy。
       proxyUrl = '';
-      if (originalUrl.startsWith('https://')) {
+      if (originalUrl.startsWith('https://') ||
+          originalUrl.startsWith('http://')) {
         final cdn = await CdnProxy.instance.ensureStarted() ?? '';
         if (cdn.isNotEmpty) lavf = '$_lavfDemuxerOptions,http_proxy=$cdn';
       }
     } else {
-      if (proxyUrl.isEmpty && originalUrl.startsWith('https://')) {
+      // http 源同样走本地优选：国内 maccms 源大量是 http，且同样存在
+      // 多节点快慢差。明文 HTTP 的 absolute-form 请求由代理转发（非 CONNECT）。
+      if (proxyUrl.isEmpty &&
+          (originalUrl.startsWith('https://') ||
+              originalUrl.startsWith('http://'))) {
         proxyUrl = await CdnProxy.instance.ensureStarted() ?? '';
       }
       if (proxyUrl.isNotEmpty) {
@@ -1157,6 +1165,17 @@ class PlayerController extends Notifier<PlayerViewState> {
       if (buffering != state.buffering) {
         // 真机排查用：欠载进入/恢复的频率就是「断断续续」的直接证据。
         AppLogger.d('player', buffering ? 'cache underrun' : 'cache recovered');
+        // 反馈闭环：已起播后的欠载是节点劣化的实证（吞吐探测只看建连那一
+        // 刻）。短窗口内多次欠载由 CdnProxy 排除当前节点并重选，下一次
+        // 分片请求就会走新节点，不用等 30s 起播看门狗。
+        if (buffering && state.started && !_userPaused) {
+          final active = _activeStream;
+          // 用户自配代理时流量不走 CdnProxy，换节点无意义。
+          final customProxy = ref.read(proxyProvider).url ?? '';
+          if (active != null && customProxy.isEmpty) {
+            unawaited(CdnProxy.instance.reportStall(Uri.parse(active.url)));
+          }
+        }
         state = state.copyWith(buffering: buffering);
       }
     });

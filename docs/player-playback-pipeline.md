@@ -76,24 +76,46 @@ http_persistent=1,http_multiple=1[,http_proxy=http://127.0.0.1:<port>]
 
 - 候选 IP：系统 DNS + `114.114.114.114` + `180.76.76.76`（这三家对本类源
   通常返回 gccdn 快节点；部分公共 DNS 会返回跨网/海外慢节点）；
-- 快速探测：并行 TCP 连接各候选 443，保留可连通的；
-- **吞吐探测（`prefer`）**：用真实播放列表 URL，对每个候选建 TLS（SNI=域名）
-  拉 64KB 数据，按 bytes/s 选最快。只比 RTT 会选中“延迟低但带宽差”的节点；
-- 结果按 host 缓存 10 分钟，会话内不再被 DNS 轮换影响；连接失败时丢弃缓存
-  重选一次。
+- 快速探测：并行 TCP 连接各候选的**目标端口**（http 源常跑非标准端口，
+  固定 443 探测会全部失败而退化成按域名直连）；
+- **吞吐探测（`prefer`）**：用真实播放列表 URL，对每个候选建连（https 走
+  TLS/SNI，http 明文直发）拉 64KB 数据，按 bytes/s 选最快。只比 RTT 会选中
+  “延迟低但带宽差”的节点；
+- https 与 http 源都启用优选。国内 maccms 源大量是 http，且常出现
+  “https 死了、http 还活着”（实测 `v.fengbao14.com`），只优选 https 等于把
+  最需要选路的那批源排除在外；
+- 结果按 `host:port` 缓存 10 分钟，会话内不再被 DNS 轮换影响；连接失败时
+  丢弃缓存重选一次。
 
 ### 3.2 转发
 
 - mpv 的 `http-proxy` 指向本代理；HTTPS 走 `CONNECT`，代理解析并连接选出的
   IP 后原样转发字节。TLS 由 mpv 端到端完成，SNI/证书不受影响；
-- 只允许 `CONNECT` 到 80/443；
+- 明文 http 目标的请求是 absolute-form（`GET http://h/p HTTP/1.1`），代理
+  按优选 IP 建连后把请求行改写成 origin-form 再转发；
+- 端口白名单只排除特权端口与常见危险服务端口（影视源常用非标准端口）；
 - 本地播放列表场景下 `http-proxy` 置空避免回环，分片仍通过
   `demuxer-lavf-o` 里的 `http_proxy` 走代理；
 - 代理同时支持把**回环地址的 absolute-form GET/HEAD** 转发给本地播放列表
   服务（只转发 127.0.0.1/localhost，不是开放代理）。原因：ffmpeg 的
   demuxer `http_proxy` 对 m3u8 本身同样生效，不转发会得到 405。
 
-### 3.3 用户自配代理
+### 3.3 播放反馈闭环（卡顿换节点）
+
+吞吐探测只反映建连那一刻。会话中途节点被限速/调度到差线路时探测不出来，
+表现为反复欠载。播放器把 mpv 的 `buffering` 事件转成 `reportStall`：
+
+- 已起播后的每次欠载计数；同一 `host:port` 在 60s 内累计 3 次 → 排除当前
+  节点并重新探测选路，下一次分片请求即走新节点；
+- 换节点后有 2 分钟冷却，避免抖动时反复重探；
+- 用户自配代理时不反馈（流量不走本地代理，换节点无意义）。
+
+### 3.4 死节点快速失败
+
+同一 host 连续 2 次连接失败后在 30s 内直接回 502，避免每个分片都等满连接
+超时；30s 后自动恢复重试，源恢复即能播。
+
+### 3.5 用户自配代理
 
 设置里配置了代理时优先使用用户代理，不启用本地优选与播放列表过滤。
 
@@ -194,6 +216,8 @@ debug 构建打开 `MPVLogLevel.debug`，并订阅 `player.stream.log` 过滤
 | --- | --- |
 | `[hlsfilter] filtered ... (8141s)` | 播放列表已过滤并记录真实总时长 |
 | `[cdnproxy] prefer host -> ip (xxxKB/s of n/m)` | 吞吐探测选中的节点 |
+| `[cdnproxy] stall xN on host:port, reselect (drop ip)` | 卡顿反馈触发换节点 |
+| `[cdnproxy] fast-fail host` | 死节点快速失败 |
 | `[cdnproxy] local forward ...` | 本地播放列表请求经代理转发 |
 | `[player] seek Xs (from Ys, total Zs)` | seek 目标与实际起跳位置 |
 | `[player] reopen @ Xs` | 过滤列表下以目标位置重开流 |
@@ -212,7 +236,7 @@ release 构建不输出以上调试日志。
 - 广告过滤依赖“广告段在另一个目录”这一结构；占比 <90% 时不处理；
 - 旧版 ffmpeg 的 HLS 时间轴问题无法从播放器侧根治，只能靠夹紧展示、
   重开流规避；
-- 本地代理只服务 https 流（明文 HTTP absolute-form 不转发到外网）；
+- 本地代理支持 https（CONNECT）与 http（absolute-form）两类源；
 - 双连接预取（`http_multiple`）保留，实测不影响 seek 稳定性，且能提升弱网
   下的预取速度。
 
