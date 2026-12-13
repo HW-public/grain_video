@@ -70,6 +70,11 @@ class CdnProxy {
   static const _stallLimit = 3;
   static const _stallCooldown = Duration(minutes: 2);
 
+  /// 被判定劣化、暂时不要再用的节点（`host:port` → ip）。
+  /// 只从缓存里删掉不够：下次连接走 [_pick] 的 RTT 探测可能又挑回同一个
+  /// 节点（它往往延迟低、只是带宽差）。选路成功或实际连通后清除。
+  final Map<String, String> _avoid = {};
+
   /// 连续连接失败的 host（host → 失败记录）。死节点上 mpv 会持续重试，
   /// 每次都要等满 5s 超时；连续失败达到阈值后直接回 502 快速失败，
   /// 让播放器尽快走错误/换源路径，而不是让用户对着转圈干等几十秒。
@@ -106,7 +111,10 @@ class CdnProxy {
   /// 同一 host 在 [_stallWindow] 内累计到 [_stallLimit] 次，就清掉它的优选
   /// 缓存并排除当前节点，下次连接重新探测选路。有 [_stallCooldown] 冷却，
   /// 避免第一次抖动就反复重探（每次探测本身要拉 64KB，也有代价）。
-  Future<void> reportStall(Uri url) async {
+  Future<void> reportStall(
+    Uri url, [
+    Map<String, String> headers = const {},
+  ]) async {
     if (url.scheme != 'https' && url.scheme != 'http') return;
     final port = url.port == 0 ? (url.scheme == 'https' ? 443 : 80) : url.port;
     final key = _cacheKey(url.host, port);
@@ -129,17 +137,10 @@ class CdnProxy {
     final bad = _cache[key]?.ip;
     _stalls[key] = _StallSignal(0, now, now);
     _cache.remove(key);
+    if (bad != null) _avoid[key] = bad;
     AppLogger.i('cdnproxy', 'stall x$count on $key, reselect (drop $bad)');
-    unawaited(_reselect(url, port, bad));
-  }
-
-  Future<void> _reselect(Uri url, int port, String? drop) async {
-    // 冷却窗口内不再测速，直接让下一次连接按候选重新挑。
-    try {
-      await prefer(url, const {}, exclude: drop);
-    } on Object catch (e) {
-      AppLogger.d('cdnproxy', 'reselect ${url.host} failed: $e');
-    }
+    // 探测要带原请求的 UA/Referer：防盗链源缺头会直接 403，测不出吞吐。
+    unawaited(prefer(url, headers, exclude: bad));
   }
 
   Future<String?> ensureStarted() {
@@ -347,6 +348,7 @@ class CdnProxy {
         timeout: const Duration(seconds: 5),
       );
       _failStreak.remove(host);
+      _avoid.remove(_cacheKey(host, port));
       return socket;
     } on Object {
       if (ip == null) {
@@ -454,17 +456,22 @@ class CdnProxy {
     try {
       final all = await _candidates(host);
       if (all.isEmpty) return;
-      final kept = all.where((ip) => ip != exclude).toList();
       final port = url.port == 0
           ? (url.scheme == 'https' ? 443 : 80)
           : url.port;
+      final key = _cacheKey(host, port);
+      final avoid = _avoid[key];
+      // 同时排除本次传入的坏节点与上次播放反馈标记的劣化节点。
+      final kept = all.where((ip) => ip != exclude && ip != avoid).toList();
       if (kept.isEmpty) {
         // 全部被排除：劣化判断可能过于激进，退回用全部候选。
-        AppLogger.d('cdnproxy', 'prefer $host: exclude=$exclude covers all');
+        AppLogger.d('cdnproxy', 'prefer $host: exclude covers all');
+        _avoid.remove(key);
       } else if (kept.length == 1) {
         // 只有一个可选节点：直接用它，不再测速（测出来也没得挑），
         // 同时保证真能从坏节点换走。
-        _cache[_cacheKey(host, port)] = _Choice(kept.first, DateTime.now());
+        _cache[key] = _Choice(kept.first, DateTime.now());
+        _avoid.remove(key);
         AppLogger.i('cdnproxy', 'prefer $host:$port -> ${kept.first} (only)');
         return;
       }
@@ -490,7 +497,8 @@ class CdnProxy {
         ..sort((a, b) => b.speed.compareTo(a.speed));
       if (valid.isEmpty) return;
       final best = valid.first;
-      _cache[_cacheKey(host, port)] = _Choice(best.ip, DateTime.now());
+      _cache[key] = _Choice(best.ip, DateTime.now());
+      _avoid.remove(key);
       AppLogger.i(
         'cdnproxy',
         'prefer $host:$port -> ${best.ip} (${best.speed ~/ 1024}KB/s of '
@@ -609,9 +617,13 @@ class CdnProxy {
       return cached.ip;
     }
 
-    final candidates = await _candidates(host);
-
-    if (candidates.isEmpty) return null;
+    final all = await _candidates(host);
+    if (all.isEmpty) return null;
+    // 播放反馈标记的劣化节点不参与 RTT 探测：它往往延迟低但带宽差，
+    // 不排除的话换节点后会立刻又选中它。
+    final avoid = _avoid[key];
+    final kept = all.where((ip) => ip != avoid).toList();
+    final candidates = kept.isEmpty ? all : kept;
     final best = candidates.length == 1
         ? candidates.first
         : await _fastest(candidates, port) ?? candidates.first;

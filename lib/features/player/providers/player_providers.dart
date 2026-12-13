@@ -1173,7 +1173,12 @@ class PlayerController extends Notifier<PlayerViewState> {
           // 用户自配代理时流量不走 CdnProxy，换节点无意义。
           final customProxy = ref.read(proxyProvider).url ?? '';
           if (active != null && customProxy.isEmpty) {
-            unawaited(CdnProxy.instance.reportStall(Uri.parse(active.url)));
+            unawaited(
+              CdnProxy.instance.reportStall(
+                Uri.parse(active.url),
+                active.headers,
+              ),
+            );
           }
         }
         state = state.copyWith(buffering: buffering);
