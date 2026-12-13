@@ -62,6 +62,14 @@ class CdnProxy {
   Future<String?>? _starting;
   final Map<String, _Choice> _cache = {};
 
+  /// 播放反馈：缓存欠载（卡顿）累计。一次性吞吐探测只能反映建连那一刻，
+  /// 会话中途节点被限速/调度到差线路时探测不出来，用户就一直卡。播放器
+  /// 把 mpv 的欠载事件报进来，短窗口内多次即判定节点劣化并换节点。
+  final Map<String, _StallSignal> _stalls = {};
+  static const _stallWindow = Duration(seconds: 60);
+  static const _stallLimit = 3;
+  static const _stallCooldown = Duration(minutes: 2);
+
   /// 连续连接失败的 host（host → 失败记录）。死节点上 mpv 会持续重试，
   /// 每次都要等满 5s 超时；连续失败达到阈值后直接回 502 快速失败，
   /// 让播放器尽快走错误/换源路径，而不是让用户对着转圈干等几十秒。
@@ -93,8 +101,47 @@ class CdnProxy {
     _failStreak[host] = _FailStreak(count, DateTime.now());
   }
 
-  /// 代理地址（`http://127.0.0.1:<port>`）；启动失败返回 null，调用方
-  /// 回退为不走代理。幂等。
+  /// 播放器反馈一次缓存欠载（卡顿）。
+  ///
+  /// 同一 host 在 [_stallWindow] 内累计到 [_stallLimit] 次，就清掉它的优选
+  /// 缓存并排除当前节点，下次连接重新探测选路。有 [_stallCooldown] 冷却，
+  /// 避免第一次抖动就反复重探（每次探测本身要拉 64KB，也有代价）。
+  Future<void> reportStall(Uri url) async {
+    if (url.scheme != 'https' && url.scheme != 'http') return;
+    final port = url.port == 0 ? (url.scheme == 'https' ? 443 : 80) : url.port;
+    final key = _cacheKey(url.host, port);
+    final now = DateTime.now();
+    final prev = _stalls[key];
+    // 冷却期内忽略：最近刚换过节点，再抖几下不足以证明新节点也差。
+    if (prev != null &&
+        prev.lastRetry != null &&
+        now.difference(prev.lastRetry!) < _stallCooldown) {
+      return;
+    }
+    final count = (prev == null || now.difference(prev.at) > _stallWindow)
+        ? 1
+        : prev.count + 1;
+    if (count < _stallLimit) {
+      _stalls[key] = _StallSignal(count, now, prev?.lastRetry);
+      return;
+    }
+    // 达到阈值：排除当前节点并重选。
+    final bad = _cache[key]?.ip;
+    _stalls[key] = _StallSignal(0, now, now);
+    _cache.remove(key);
+    AppLogger.i('cdnproxy', 'stall x$count on $key, reselect (drop $bad)');
+    unawaited(_reselect(url, port, bad));
+  }
+
+  Future<void> _reselect(Uri url, int port, String? drop) async {
+    // 冷却窗口内不再测速，直接让下一次连接按候选重新挑。
+    try {
+      await prefer(url, const {}, exclude: drop);
+    } on Object catch (e) {
+      AppLogger.d('cdnproxy', 'reselect ${url.host} failed: $e');
+    }
+  }
+
   Future<String?> ensureStarted() {
     return _starting ??= _start().then((url) {
       // 启动失败（端口占用等临时问题）时清掉缓存，下次打开重试，
@@ -158,9 +205,21 @@ class CdnProxy {
       if (parts[0] != 'CONNECT') {
         // ffmpeg 的 demuxer http_proxy 对 m3u8 本身也生效，本地播放列表
         // （127.0.0.1 的 absolute-form GET）必须转发，否则 405。
-        // 只转发回环地址，避免变成开放代理。
         if ((parts[0] == 'GET' || parts[0] == 'HEAD') &&
             await _forwardLoopback(client, iterator, head, end, parts[1])) {
+          return;
+        }
+        // 明文 http 源的请求同样走代理（absolute-form）：上游按优选节点
+        // 连接后改写为 origin-form 转发。只允许 http: scheme。
+        if ((parts[0] == 'GET' || parts[0] == 'HEAD' || parts[0] == 'POST') &&
+            await _forwardHttp(
+              client,
+              iterator,
+              head,
+              end,
+              parts[1],
+              parts[0],
+            )) {
           return;
         }
         client.write(
@@ -184,7 +243,6 @@ class CdnProxy {
         client.destroy();
         return;
       }
-      var ip = await _pick(target.host);
       // 该 host 连续连不通：已确认是死节点/线路问题，快速失败让播放器
       // 立刻报错（用户点重试或换源），不再逐次等满连接超时。
       if (_isFastFailing(target.host)) {
@@ -195,35 +253,21 @@ class CdnProxy {
         client.destroy();
         return;
       }
-      Socket upstream;
+      final Socket upstream;
       try {
-        upstream = await Socket.connect(
-          ip ?? target.host,
-          target.port,
-          timeout: const Duration(seconds: 5),
-        );
-        _failStreak.remove(target.host);
-      } on Object {
-        // 缓存节点已失效：丢弃缓存重选一次，仍失败才让调用方感知。
-        if (ip == null) {
-          _noteFailure(target.host);
-          rethrow;
-        }
-        _cache.remove(target.host);
-        ip = await _pick(target.host);
-        try {
-          upstream = await Socket.connect(
-            ip ?? target.host,
-            target.port,
-            timeout: const Duration(seconds: 5),
-          );
-          _failStreak.remove(target.host);
-        } on Object {
-          _noteFailure(target.host);
-          rethrow;
-        }
+        upstream = await _connectUpstream(target.host, target.port);
+      } on Object catch (e) {
+        AppLogger.d('cdnproxy', 'CONNECT ${target.host} failed: $e');
+        client.write('HTTP/1.1 502 Bad Gateway\r\nConnection: close\r\n\r\n');
+        await client.flush();
+        await iterator.cancel();
+        client.destroy();
+        return;
       }
-      AppLogger.d('cdnproxy', 'CONNECT ${target.host} -> ${ip ?? '-'}');
+      AppLogger.d(
+        'cdnproxy',
+        'CONNECT ${target.host} -> ${_cache[_cacheKey(target.host, target.port)]?.ip ?? '-'}',
+      );
       client.write('HTTP/1.1 200 Connection Established\r\n\r\n');
       await client.flush();
       // CONNECT 与 TLS ClientHello 常在同一包：握手后剩余的字节要转给上游。
@@ -240,6 +284,89 @@ class CdnProxy {
         // 已关闭。
       }
       client.destroy();
+    }
+  }
+
+  /// 把 absolute-form 的明文 HTTP 请求转发出去（http 源优选的关键一环）。
+  ///
+  /// ffmpeg 走 http_proxy 时，http 目标的请求行是 `GET http://h/p HTTP/1.1`，
+  /// 与 https 目标的 CONNECT 完全不同：要自己按优选 IP 建连，并把请求行
+  /// 改写成 origin-form（`GET /p HTTP/1.1`）再发给上游。
+  Future<bool> _forwardHttp(
+    Socket client,
+    StreamIterator<List<int>> iterator,
+    List<int> head,
+    int end,
+    String target,
+    String method,
+  ) async {
+    final uri = Uri.tryParse(target);
+    if (uri == null || !uri.hasAuthority || uri.scheme != 'http') return false;
+    final port = uri.hasPort ? uri.port : 80;
+    if (!_isAllowedPort(port)) return false;
+    final Socket upstream;
+    try {
+      upstream = await _connectUpstream(uri.host, port);
+    } on Object catch (e) {
+      AppLogger.d('cdnproxy', 'http ${uri.host} failed: $e');
+      client.write('HTTP/1.1 502 Bad Gateway\r\nConnection: close\r\n\r\n');
+      await client.flush();
+      await iterator.cancel();
+      client.destroy();
+      return true;
+    }
+    final lines = latin1.decode(head.sublist(0, end)).split('\r\n');
+    final path = uri.path.isEmpty ? '/' : uri.path;
+    final query = uri.hasQuery ? '?${uri.query}' : '';
+    final rewritten = <String>[
+      '$method $path$query HTTP/1.1',
+      ...lines.skip(1),
+    ].join('\r\n');
+    upstream.add(latin1.encode(rewritten));
+    final rest = head.sublist(end);
+    if (rest.isNotEmpty) upstream.add(rest);
+    AppLogger.d(
+      'cdnproxy',
+      'http forward ${uri.host}:$port -> ${_cache[_cacheKey(uri.host, port)]?.ip ?? '-'}',
+    );
+    unawaited(_upstreamToClient(upstream, client));
+    await _clientToUpstream(iterator, upstream);
+    return true;
+  }
+
+  /// 按优选 IP 建连；缓存节点失效时丢弃缓存重选一次，仍失败才抛出。
+  ///
+  /// 失败会记入 [_failStreak]，连续失败后由调用方走快速失败，避免每个
+  /// 分片都等满连接超时。
+  Future<Socket> _connectUpstream(String host, int port) async {
+    var ip = await _pick(host, port);
+    try {
+      final socket = await Socket.connect(
+        ip ?? host,
+        port,
+        timeout: const Duration(seconds: 5),
+      );
+      _failStreak.remove(host);
+      return socket;
+    } on Object {
+      if (ip == null) {
+        _noteFailure(host);
+        rethrow;
+      }
+      _cache.remove(_cacheKey(host, port));
+      ip = await _pick(host, port);
+      try {
+        final socket = await Socket.connect(
+          ip ?? host,
+          port,
+          timeout: const Duration(seconds: 5),
+        );
+        _failStreak.remove(host);
+        return socket;
+      } on Object {
+        _noteFailure(host);
+        rethrow;
+      }
     }
   }
 
@@ -307,15 +434,41 @@ class CdnProxy {
   /// 用真实分片/播放列表做**吞吐**探测，选出最快的 IP。
   ///
   /// 只看 TCP 握手 RTT 会选中「延迟低但带宽差」的节点（实测 209.142.71.11
-  /// RTT 很低但只有 0.35MB/s）。这里对每个候选建 TLS（SNI=域名）拉
-  /// 64KB 播放列表，按 bytes/s 选最优，结果写入缓存供后续 CONNECT 使用。
-  Future<void> prefer(Uri url, Map<String, String> headers) async {
-    if (url.scheme != 'https') return;
+  /// RTT 很低但只有 0.35MB/s）。这里对每个候选拉 64KB 播放列表，按
+  /// bytes/s 选最优，结果写入缓存供后续连接使用。
+  ///
+  /// http 源同样适用：国内 maccms 源大量是 http，且常出现「https 死了、
+  /// http 还活着」的情况（实测 v.fengbao14.com），只给 https 优选等于把
+  /// 最需要选路的那批源排除在外。
+  ///
+  /// [exclude] 用于反馈闭环换节点：播放卡顿确认的坏节点跳过，不参与本次
+  /// 优选；没有别的可选节点时才退回用它（宁可慢也别断）。
+  Future<void> prefer(
+    Uri url,
+    Map<String, String> headers, {
+    String? exclude,
+  }) async {
+    if (url.scheme != 'https' && url.scheme != 'http') return;
     final host = url.host;
     if (_isIPv4(host)) return;
     try {
-      final candidates = await _candidates(host);
-      if (candidates.length <= 1) return;
+      final all = await _candidates(host);
+      if (all.isEmpty) return;
+      final kept = all.where((ip) => ip != exclude).toList();
+      final port = url.port == 0
+          ? (url.scheme == 'https' ? 443 : 80)
+          : url.port;
+      if (kept.isEmpty) {
+        // 全部被排除：劣化判断可能过于激进，退回用全部候选。
+        AppLogger.d('cdnproxy', 'prefer $host: exclude=$exclude covers all');
+      } else if (kept.length == 1) {
+        // 只有一个可选节点：直接用它，不再测速（测出来也没得挑），
+        // 同时保证真能从坏节点换走。
+        _cache[_cacheKey(host, port)] = _Choice(kept.first, DateTime.now());
+        AppLogger.i('cdnproxy', 'prefer $host:$port -> ${kept.first} (only)');
+        return;
+      }
+      final candidates = kept.isEmpty ? all : kept;
       // 主播放列表只有几百字节，直接测它会被握手耗时淹没（实测选出的
       // “最快”节点只有 1KB/s）。先解析出第一个变体，用媒体列表测吞吐。
       var probeUrl = url;
@@ -337,10 +490,10 @@ class CdnProxy {
         ..sort((a, b) => b.speed.compareTo(a.speed));
       if (valid.isEmpty) return;
       final best = valid.first;
-      _cache[host] = _Choice(best.ip, DateTime.now());
+      _cache[_cacheKey(host, port)] = _Choice(best.ip, DateTime.now());
       AppLogger.i(
         'cdnproxy',
-        'prefer $host -> ${best.ip} (${best.speed ~/ 1024}KB/s of '
+        'prefer $host:$port -> ${best.ip} (${best.speed ~/ 1024}KB/s of '
             '${valid.length}/${candidates.length})',
       );
     } on Object catch (e) {
@@ -375,16 +528,20 @@ class CdnProxy {
   Future<int> _measure(String ip, Uri url, Map<String, String> headers) async {
     Socket? raw;
     try {
-      raw = await Socket.connect(
-        ip,
-        url.port == 0 ? 443 : url.port,
-        timeout: const Duration(seconds: 2),
-      );
-      final secure = await SecureSocket.secure(
-        raw,
-        host: url.host,
-        onBadCertificate: (_) => false,
-      ).timeout(const Duration(seconds: 2));
+      final isTls = url.scheme == 'https';
+      final port = url.port == 0 ? (isTls ? 443 : 80) : url.port;
+      raw = await Socket.connect(ip, port, timeout: const Duration(seconds: 2));
+      // http 源不建 TLS：明文直接发请求即可（这类源本来就没有证书）。
+      final Socket channel;
+      if (isTls) {
+        channel = await SecureSocket.secure(
+          raw,
+          host: url.host,
+          onBadCertificate: (_) => false,
+        ).timeout(const Duration(seconds: 2));
+      } else {
+        channel = raw;
+      }
       final path = url.hasQuery ? '${url.path}?${url.query}' : url.path;
       final buffer = StringBuffer()
         ..write('GET $path HTTP/1.1\r\n')
@@ -394,10 +551,10 @@ class CdnProxy {
       headers.forEach((k, v) => buffer.write('$k: $v\r\n'));
       buffer.write('\r\n');
       final watch = Stopwatch()..start();
-      secure.add(latin1.encode(buffer.toString()));
+      channel.add(latin1.encode(buffer.toString()));
       var total = 0;
       var statusLine = '';
-      await for (final chunk in secure.timeout(const Duration(seconds: 4))) {
+      await for (final chunk in channel.timeout(const Duration(seconds: 4))) {
         if (statusLine.length < 32) {
           statusLine += latin1.decode(chunk, allowInvalid: true);
         }
@@ -405,7 +562,7 @@ class CdnProxy {
         if (total > 80 * 1024) break;
       }
       watch.stop();
-      secure.destroy();
+      channel.destroy();
       if (total <= 0) return -1;
       // 非 200/206（如 403/404 的错误页）不能当吞吐有效样本，否则会把
       // 一个“秒回一个小错误页”的节点固定选中 10 分钟。
@@ -440,9 +597,13 @@ class CdnProxy {
   }
 
   /// 解析 host 并返回最优 IP；无法解析时返回 null（调用方直接用域名）。
-  Future<String?> _pick(String host) async {
+  ///
+  /// [port] 只用于 TCP 探测：http 源常跑在非标准端口，按 443 探测会全部
+  /// 失败而退化成「用域名直连」，优选形同虚设。
+  Future<String?> _pick(String host, int port) async {
     if (_isIPv4(host)) return host;
-    final cached = _cache[host];
+    final key = _cacheKey(host, port);
+    final cached = _cache[key];
     final now = DateTime.now();
     if (cached != null && now.difference(cached.at) < _cacheTtl) {
       return cached.ip;
@@ -453,9 +614,12 @@ class CdnProxy {
     if (candidates.isEmpty) return null;
     final best = candidates.length == 1
         ? candidates.first
-        : await _fastest(candidates) ?? candidates.first;
-    _cache[host] = _Choice(best, now);
-    AppLogger.i('cdnproxy', '$host -> $best (${candidates.length} candidates)');
+        : await _fastest(candidates, port) ?? candidates.first;
+    _cache[key] = _Choice(best, now);
+    AppLogger.i(
+      'cdnproxy',
+      '$host:$port -> $best (${candidates.length} candidates)',
+    );
     return best;
   }
 
@@ -497,13 +661,13 @@ class CdnProxy {
   }
 
   /// 并行 TCP 探测（握手 RTT），返回最快的 IP；全部失败返回 null。
-  Future<String?> _fastest(Iterable<String> ips) async {
+  Future<String?> _fastest(Iterable<String> ips, int port) async {
     final results = await Future.wait(
       ips.map((ip) async {
         final watch = Stopwatch()..start();
         Socket? socket;
         try {
-          socket = await Socket.connect(ip, 443, timeout: _probeTimeout);
+          socket = await Socket.connect(ip, port, timeout: _probeTimeout);
           watch.stop();
           return (ip, watch.elapsedMicroseconds);
         } on Object {
@@ -534,6 +698,15 @@ class _FailStreak {
   final DateTime at;
 }
 
+/// 某 host 的播放卡顿累计（窗口计数 + 上次换节点时间）。
+class _StallSignal {
+  const _StallSignal(this.count, this.at, this.lastRetry);
+
+  final int count;
+  final DateTime at;
+  final DateTime? lastRetry;
+}
+
 int _headerEnd(List<int> bytes) {
   for (var i = 3; i < bytes.length; i++) {
     if (bytes[i - 3] == 13 &&
@@ -550,6 +723,10 @@ bool _isLoopbackHost(String host) {
   final value = host.toLowerCase();
   return value == '127.0.0.1' || value == 'localhost' || value == '::1';
 }
+
+/// 优选缓存键：同一 host 的 http/https 可能落在不同节点与不同端口，
+/// 只按 host 缓存会让后写入的结果覆盖先前的（探测用的端口也会错）。
+String _cacheKey(String host, int port) => '$host:$port';
 
 bool _isIPv4(String s) {
   final parts = s.split('.');

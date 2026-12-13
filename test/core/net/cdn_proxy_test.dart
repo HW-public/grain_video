@@ -43,6 +43,21 @@ void main() {
     });
   });
 
+  group('reportStall', () {
+    test('忽略不支持的 scheme 与 IPv4 直连地址', () async {
+      // 不应抛错，也不应触发任何探测。
+      await CdnProxy.instance.reportStall(Uri.parse('rtmp://a/x.m3u8'));
+      await CdnProxy.instance.reportStall(Uri.parse('http://1.2.3.4/x.m3u8'));
+    });
+
+    test('连续欠载不会抛错（阈值内与触发换节点后都安全）', () async {
+      final url = Uri.parse('http://stall-test.invalid/x.m3u8');
+      for (var i = 0; i < 5; i++) {
+        await CdnProxy.instance.reportStall(url);
+      }
+    });
+  });
+
   group('parseDnsAResponse', () {
     test('skips CNAME and returns A records', () {
       final b = BytesBuilder();
