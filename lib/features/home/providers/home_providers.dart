@@ -30,12 +30,21 @@ final followsProvider = FutureProvider<List<Follow>>((ref) async {
 ///
 /// 每个已装扩展各持一个实例——加载互不阻塞、失败互不牵连，慢源不会再
 /// 拖住首屏；每源只拉第一页（懒加载，不做无限翻页）。
+///
+/// autoDispose **不适用**：启动页预取（`main.dart`）用 `container.read(...future)`
+/// 没有任何监听者，取到后实例会被下一轮调度释放、结果直接丢弃，首页还得重拉。
+/// 不释放的代价可控——每源仅第一页（≤12 条），且源被卸载时 `select` 会切到
+/// null 并清空列表。只 select 该包名对应的条目：其它插件的装/卸/改不再让
+/// 全部源一起重算（K-11 的真实收益在 select，不在 autoDispose）。
 final pluginLatestProvider = FutureProvider.family<List<BangumiItem>, String>((
   ref,
   package,
 ) async {
-  final entries = ref.watch(pluginManagerProvider);
-  final entry = entries.where((e) => e.info.package == package).firstOrNull;
+  final entry = ref.watch(
+    pluginManagerProvider.select(
+      (entries) => entries.where((e) => e.info.package == package).firstOrNull,
+    ),
+  );
   if (entry == null) return const [];
   final items = await ref
       .read(pluginManagerProvider.notifier)

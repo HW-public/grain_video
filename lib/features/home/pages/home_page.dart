@@ -1,8 +1,8 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_i18n/flutter_i18n.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
 
+import '../../../core/nav/push_guard.dart';
 import '../../../core/routes.dart';
 import '../../../core/services/app_logger.dart';
 import '../../../core/theme/tokens.dart';
@@ -42,26 +42,31 @@ class HomePage extends ConsumerWidget {
     // 追更新鲜化：每会话一次后台静默刷新追番总集数（「有更新」徽标数据源）。
     scheduleFollowsRefresh(ref);
 
+    // Sliver 懒构建（K-08）：整页一个滚动视图，各源分区的瀑布流只在本区
+    // 进入视口时才构建/布局，不再「N 源 × 12 卡」同帧全量布局。
     return Scaffold(
       // 页面底交给主题 scaffoldBackgroundColor（亮=pageBg / 暗=darkBg）。
       body: RefreshIndicator(
         color: Theme.of(context).colorScheme.primary,
         onRefresh: () => _refresh(ref),
-        child: ListView(
+        child: CustomScrollView(
           physics: const AlwaysScrollableScrollPhysics(),
-          padding: const EdgeInsets.only(
-            top: AppTokens.space2,
-            bottom: AppTokens.space6,
-          ),
-          children: [
-            // 用户拍板（2026-11-24）：追更提醒并入继续观看轮播（徽标形态），不再单列。
-            const ContinueWatchingSection(),
+          slivers: [
+            const SliverPadding(
+              padding: EdgeInsets.only(top: AppTokens.space2),
+              sliver: SliverToBoxAdapter(child: ContinueWatchingSection()),
+            ),
             if (plugins.isEmpty)
-              const _NoPlugins()
+              const SliverToBoxAdapter(child: _NoPlugins())
             else
               // 用户 2026-12-13：每个已安装扩展各出一个「最近更新」分区，
               // 各自独立懒加载（慢源不拖首屏，装几个源就出几个分区）。
-              const LatestSections(),
+              for (final entry in plugins)
+                SourceLatestSection(
+                  package: entry.info.package,
+                  name: entry.info.name,
+                ),
+            const SliverToBoxAdapter(child: SizedBox(height: AppTokens.space6)),
           ],
         ),
       ),
@@ -90,7 +95,7 @@ class _NoPlugins extends StatelessWidget {
           ),
           const SizedBox(height: AppTokens.space4),
           FilledButton.tonal(
-            onPressed: () => context.push(AppRoutes.extensions),
+            onPressed: () => pushOnce(context, AppRoutes.extensions),
             child: Text(FlutterI18n.translate(context, 'home.goExtensions')),
           ),
         ],

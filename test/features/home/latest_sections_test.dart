@@ -5,6 +5,7 @@ import 'package:flutter_localizations/flutter_localizations.dart'
     show GlobalWidgetsLocalizations;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart';
+import 'package:flutter_staggered_grid_view/flutter_staggered_grid_view.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:grain_video/extension/models.dart';
 import 'package:grain_video/features/home/providers/home_providers.dart';
@@ -27,9 +28,8 @@ Widget _app(List<Widget> sections, List<Override> overrides) {
         GlobalCupertinoLocalizations.delegate,
       ],
       supportedLocales: const [Locale('zh')],
-      home: Scaffold(
-        body: SingleChildScrollView(child: Column(children: sections)),
-      ),
+      // 分区是 sliver（K-08），必须放进真正的 CustomScrollView 才成立。
+      home: Scaffold(body: CustomScrollView(slivers: sections)),
     ),
   );
 }
@@ -37,8 +37,17 @@ Widget _app(List<Widget> sections, List<Override> overrides) {
 BangumiItem _item(String title) =>
     BangumiItem.fromJson({'cover': '', 'title': title, 'url': 'u/$title'})!;
 
+/// 视口拉高到能容纳两个分区的整卡：sliver 只构建视口内的分区，
+/// 断言第二个分区必须让它真的在屏内（否则测的是懒加载而非分区逻辑）。
+void _tallViewport(WidgetTester tester) {
+  tester.view.physicalSize = const Size(800, 4000);
+  tester.view.devicePixelRatio = 1.0;
+  addTearDown(tester.view.reset);
+}
+
 void main() {
   testWidgets('每个源各出一个分区，标题带扩展名', (tester) async {
+    _tallViewport(tester);
     await tester.pumpWidget(
       _app(
         const [
@@ -65,6 +74,7 @@ void main() {
   });
 
   testWidgets('单源失败只影响自己的分区，不牵连同屏其它源', (tester) async {
+    _tallViewport(tester);
     await tester.pumpWidget(
       _app(
         const [
@@ -90,6 +100,7 @@ void main() {
   });
 
   testWidgets('空源整区隐藏，不留空标题', (tester) async {
+    _tallViewport(tester);
     await tester.pumpWidget(
       _app(
         const [
@@ -108,5 +119,41 @@ void main() {
 
     expect(find.text('OK · 最近更新'), findsOneWidget);
     expect(find.text('EMPTY · 最近更新'), findsNothing);
+  });
+
+  testWidgets('分区放进 CustomScrollView 后滚动不抛异常', (tester) async {
+    await tester.pumpWidget(
+      _app(
+        const [SourceLatestSection(package: 'a.ts', name: 'A 源')],
+        [
+          pluginLatestProvider(
+            'a.ts',
+          ).overrideWith((ref) async => [_item('A1'), _item('A2')]),
+        ],
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.drag(find.byType(CustomScrollView), const Offset(0, -400));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('分区用 SliverMasonryGrid（K-08：不再 shrinkWrap 嵌套滚动）', (tester) async {
+    await tester.pumpWidget(
+      _app(
+        const [SourceLatestSection(package: 'a.ts', name: 'A 源')],
+        [
+          pluginLatestProvider(
+            'a.ts',
+          ).overrideWith((ref) async => [_item('A1'), _item('A2')]),
+        ],
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // 改版前是 Column(header + MasonryGridView(shrinkWrap:true))，
+    // 现在必须是 sliver 网格（懒构建、无嵌套滚动）。
+    expect(find.byType(SliverMasonryGrid), findsOneWidget);
+    expect(find.byType(MasonryGridView), findsNothing);
   });
 }

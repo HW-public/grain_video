@@ -3,6 +3,7 @@ import 'package:flutter_i18n/flutter_i18n.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../core/nav/push_guard.dart';
 import '../../../core/routes.dart';
 import '../../../core/theme/tokens.dart';
 import '../../../core/widgets/app_dialog.dart';
@@ -63,98 +64,105 @@ class WatchHistoryPage extends ConsumerWidget {
               onAction: () => context.go(AppRoutes.home),
             );
           }
-          return ListView(
+          // 懒构建（K-22）：历史条目会持续累积，全量 ListView(children:)
+          // 首帧就把全部行（含封面）建出来。分组标题与条目一起编成槽位，
+          // 只有进入视口的行才真正构建。
+          final slots = _groupedSlots(items);
+          return ListView.builder(
             padding: const EdgeInsets.symmetric(
               horizontal: AppTokens.space4,
               vertical: AppTokens.space2,
             ),
-            children: [
-              Padding(
-                padding: const EdgeInsets.only(
-                  left: AppTokens.space1,
-                  bottom: AppTokens.space2,
-                ),
-                child: Text(
-                  FlutterI18n.translate(
-                    context,
-                    'me.totalHistory',
-                    translationParams: {'count': '${items.length}'},
+            itemCount: slots.length + 2,
+            itemBuilder: (context, index) {
+              if (index == 0) {
+                return Padding(
+                  padding: const EdgeInsets.only(
+                    left: AppTokens.space1,
+                    bottom: AppTokens.space2,
                   ),
-                  style: TextStyle(
-                    fontSize: 12,
-                    color: cs.onSurface.withValues(alpha: 0.65),
+                  child: Text(
+                    FlutterI18n.translate(
+                      context,
+                      'me.totalHistory',
+                      translationParams: {'count': '${items.length}'},
+                    ),
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: cs.onSurface.withValues(alpha: 0.65),
+                    ),
                   ),
-                ),
-              ),
-              ..._buildGrouped(context, ref, items),
-              const SizedBox(height: AppTokens.space6),
-              Padding(
-                padding: const EdgeInsets.only(left: AppTokens.space1),
-                child: Text(
-                  FlutterI18n.translate(context, 'me.onlyLocalHistory'),
-                  style: TextStyle(
-                    fontSize: 12,
-                    color: cs.onSurface.withValues(alpha: 0.65),
+                );
+              }
+              if (index == slots.length + 1) {
+                return Padding(
+                  padding: const EdgeInsets.only(
+                    top: AppTokens.space6,
+                    left: AppTokens.space1,
                   ),
+                  child: Text(
+                    FlutterI18n.translate(context, 'me.onlyLocalHistory'),
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: cs.onSurface.withValues(alpha: 0.65),
+                    ),
+                  ),
+                );
+              }
+              final slot = slots[index - 1];
+              if (slot.isHeader) {
+                return Padding(
+                  padding: const EdgeInsets.fromLTRB(
+                    AppTokens.space1,
+                    AppTokens.space3,
+                    0,
+                    AppTokens.space1,
+                  ),
+                  child: Text(
+                    slot.label.startsWith('me.')
+                        ? FlutterI18n.translate(context, slot.label)
+                        : slot.label,
+                    style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w700,
+                      color: cs.onSurface,
+                    ),
+                  ),
+                );
+              }
+              final item = items[slot.index];
+              // 左滑露出删除按钮 → 点击 → 二次确认后移除。
+              return SwipeDeleteTile(
+                confirmTitleKey: 'me.deleteHistoryTitle',
+                confirmHintKey: 'me.deleteHistoryHint',
+                onDelete: () async =>
+                    ref.read(watchHistoryListProvider.notifier).remove(item.id),
+                child: _HistoryItem(
+                  item: item,
+                  isLatest: slot.index == 0,
+                  onTap: () => _play(context, item),
                 ),
-              ),
-            ],
+              );
+            },
           );
         },
       ),
     );
   }
 
-  /// 按 今天/昨天/日期 分组；组标签变化时插入标题行。
-  List<Widget> _buildGrouped(
-    BuildContext context,
-    WidgetRef ref,
-    List<WatchHistory> items,
-  ) {
-    final widgets = <Widget>[];
+  /// 分组槽位：组标签变化处插入标题行（今天/昨天/日期），其余为条目索引。
+  List<_HistorySlot> _groupedSlots(List<WatchHistory> items) {
+    final slots = <_HistorySlot>[];
     String? lastLabel;
     for (var i = 0; i < items.length; i++) {
-      final item = items[i];
-      final labelKey = formatMeGroupLabel(item.updatedAt);
+      final labelKey = formatMeGroupLabel(items[i].updatedAt);
       if (labelKey != lastLabel) {
         lastLabel = labelKey;
-        widgets.add(
-          Padding(
-            padding: const EdgeInsets.fromLTRB(
-              AppTokens.space1,
-              AppTokens.space3,
-              0,
-              AppTokens.space1,
-            ),
-            child: Text(
-              labelKey.startsWith('me.')
-                  ? FlutterI18n.translate(context, labelKey)
-                  : labelKey,
-              style: TextStyle(
-                fontSize: 13,
-                fontWeight: FontWeight.w700,
-                color: Theme.of(context).colorScheme.onSurface,
-              ),
-            ),
-          ),
-        );
+        slots.add(_HistorySlot.header(labelKey));
       }
-      // 左滑露出删除按钮 → 点击 → 二次确认后移除。
-      widgets.add(
-        SwipeDeleteTile(
-          confirmTitleKey: 'me.deleteHistoryTitle',
-          confirmHintKey: 'me.deleteHistoryHint',
-          onDelete: () async =>
-              ref.read(watchHistoryListProvider.notifier).remove(item.id),
-          child: _HistoryItem(
-            item: item,
-            isLatest: i == 0,
-            onTap: () => _play(context, item),
-          ),
-        ),
-      );
+      slots.add(_HistorySlot.item(i));
     }
-    return widgets;
+    return slots;
   }
 
   Future<void> _confirmClear(
@@ -188,8 +196,24 @@ class WatchHistoryPage extends ConsumerWidget {
         '&bangumi=${Uri.encodeComponent(item.bangumiUrl)}'
         '&cover=${Uri.encodeComponent(item.cover)}'
         '&htag=${Uri.encodeComponent(heroTag)}';
-    context.push(location);
+    pushOnce(context, location);
   }
+}
+
+/// 历史列表的懒构建槽位：组标题行或条目索引（K-22）。
+class _HistorySlot {
+  const _HistorySlot._({required this.label, required this.index});
+
+  factory _HistorySlot.header(String label) =>
+      _HistorySlot._(label: label, index: -1);
+
+  factory _HistorySlot.item(int index) =>
+      _HistorySlot._(label: '', index: index);
+
+  final String label;
+  final int index;
+
+  bool get isHeader => index < 0;
 }
 
 class _HistoryItem extends StatelessWidget {

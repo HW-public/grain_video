@@ -28,9 +28,12 @@ abstract final class CoverRatio {
       onResolved(cached);
       return;
     }
-    final provider = CachedNetworkImageProvider(
-      url,
-      cacheManager: AppImageCache.instance,
+    // 只为测比例：按 64px 解码（K-08）——整图解码一张 1080p 竖版海报要
+    // 解出数 MB 位图，仅取宽高比纯属浪费。小图采样对比例精度无影响，
+    // 且不占 AppImageCache 的「整图」key（resized_w64_ 前缀）。
+    final provider = ResizeImage(
+      CachedNetworkImageProvider(url, cacheManager: AppImageCache.instance),
+      width: 64,
     );
     final stream = provider.resolve(ImageConfiguration.empty);
     late final ImageStreamListener listener;

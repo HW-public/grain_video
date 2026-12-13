@@ -2,43 +2,26 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_i18n/flutter_i18n.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_staggered_grid_view/flutter_staggered_grid_view.dart';
-import 'package:go_router/go_router.dart';
 
+import '../../../core/nav/push_guard.dart';
 import '../../../core/routes.dart';
 import '../../../core/services/app_logger.dart';
 import '../../../core/theme/tokens.dart';
 import '../../../core/widgets/bangumi_card.dart';
 import '../../../core/widgets/skeleton.dart';
-import '../../../extension/plugin_manager.dart';
 import '../providers/home_providers.dart';
 import 'section_header.dart';
 
-/// 首页「最近更新」：每个已安装扩展一个独立分区（用户 2026-12-13）。
+/// 单个扩展的「扩展名 · 最近更新」分区（首页 sliver，K-08）。
 ///
 /// 每个源各自走 [pluginLatestProvider]，加载互不阻塞、失败互不牵连——
 /// 慢源不再拖住首屏，装了几个扩展首页就出现几个分区。每源只拉第一页
 /// （懒加载，不做无限翻页）；封面按图片真实宽高比自适配（竖海报高、
 /// 横海报矮，见 [BangumiCard]），不为统一比例裁切横屏海报。
-class LatestSections extends ConsumerWidget {
-  const LatestSections({super.key});
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final entries = ref.watch(pluginManagerProvider);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        for (final entry in entries)
-          SourceLatestSection(
-            package: entry.info.package,
-            name: entry.info.name,
-          ),
-      ],
-    );
-  }
-}
-
-/// 单个扩展的「扩展名 · 最近更新」分区。
+///
+/// 本组件是 **sliver**（须放在 [CustomScrollView] 的 slivers 里）：
+/// 分区内的瀑布流只在本区进入视口时才构建/布局，不再是「N 源 × 12 卡」
+/// 同帧全量布局。
 class SourceLatestSection extends ConsumerWidget {
   const SourceLatestSection({
     super.key,
@@ -70,47 +53,51 @@ class SourceLatestSection extends ConsumerWidget {
       data: (items) {
         final gridItems = items.take(_maxItems).toList();
         // 空源整区隐藏（不占位、不留空标题）。
-        if (gridItems.isEmpty) return const SizedBox.shrink();
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            SectionHeader(
-              title: title,
-              trailing: GestureDetector(
-                // 去该源主页（「最新+搜索」一体），不是全局搜索页。
-                onTap: () => context.push(
-                  '${AppRoutes.source}?src=${Uri.encodeComponent(package)}',
-                ),
-                child: Text(
-                  FlutterI18n.translate(context, 'home.more'),
-                  style: TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w600,
-                    color: Theme.of(context).colorScheme.primary,
+        if (gridItems.isEmpty) {
+          return const SliverToBoxAdapter(child: SizedBox.shrink());
+        }
+        return SliverMainAxisGroup(
+          slivers: [
+            SliverToBoxAdapter(
+              child: SectionHeader(
+                title: title,
+                trailing: GestureDetector(
+                  // 去该源主页（「最新+搜索」一体），不是全局搜索页。
+                  onTap: () => pushOnce(
+                    context,
+                    '${AppRoutes.source}?src=${Uri.encodeComponent(package)}',
+                  ),
+                  child: Text(
+                    FlutterI18n.translate(context, 'home.more'),
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                      color: Theme.of(context).colorScheme.primary,
+                    ),
                   ),
                 ),
               ),
             ),
-            Padding(
+            SliverPadding(
               padding: const EdgeInsets.fromLTRB(
                 AppTokens.space4,
                 0,
                 AppTokens.space4,
                 9,
               ),
-              child: LayoutBuilder(
+              // 用 sliver 布局约束拿分区可用宽（卡宽由海报比例决定高度，
+              // 必须与瀑布流实际列宽一致）。
+              sliver: SliverLayoutBuilder(
                 builder: (context, constraints) {
                   const gap = 10.0;
-                  final cardWidth = (constraints.maxWidth - gap) / 2;
+                  final cardWidth = (constraints.crossAxisExtent - gap) / 2;
                   // 用户拍板 2026-12-01：网格随海报比例变化 → 瀑布流，
                   // 两列独立堆叠（竖海报高、横海报矮，不留行内空档）。
-                  return MasonryGridView.count(
-                    shrinkWrap: true,
-                    physics: const NeverScrollableScrollPhysics(),
+                  return SliverMasonryGrid.count(
                     crossAxisCount: 2,
                     mainAxisSpacing: gap,
                     crossAxisSpacing: gap,
-                    itemCount: gridItems.length,
+                    childCount: gridItems.length,
                     itemBuilder: (context, i) {
                       final item = gridItems[i];
                       // 诊断：封面为空时只剩占位图，需能分清是插件没给
@@ -130,7 +117,8 @@ class SourceLatestSection extends ConsumerWidget {
                         update: item.update,
                         width: cardWidth,
                         heroTag: heroTag,
-                        onTap: () => context.push(
+                        onTap: () => pushOnce(
+                          context,
                           '${AppRoutes.player}'
                           '?bangumi=${Uri.encodeComponent(item.url)}'
                           '&src=${Uri.encodeComponent(package)}'
@@ -147,21 +135,21 @@ class SourceLatestSection extends ConsumerWidget {
           ],
         );
       },
-      loading: () => Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          SectionHeader(title: title),
+      loading: () => SliverMainAxisGroup(
+        slivers: [
+          SliverToBoxAdapter(child: SectionHeader(title: title)),
           // 每源只占一行骨架：多源并发加载时首屏不被骨架淹没。
-          const SkeletonBangumiGrid(rows: 1),
+          const SliverToBoxAdapter(child: SkeletonBangumiGrid(rows: 1)),
         ],
       ),
-      error: (error, _) => Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          SectionHeader(title: title),
-          SectionError(
-            error: error,
-            onRetry: () => ref.invalidate(pluginLatestProvider(package)),
+      error: (error, _) => SliverMainAxisGroup(
+        slivers: [
+          SliverToBoxAdapter(child: SectionHeader(title: title)),
+          SliverToBoxAdapter(
+            child: SectionError(
+              error: error,
+              onRetry: () => ref.invalidate(pluginLatestProvider(package)),
+            ),
           ),
         ],
       ),

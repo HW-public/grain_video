@@ -1,10 +1,8 @@
-import 'dart:async';
-
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_staggered_grid_view/flutter_staggered_grid_view.dart';
-import 'package:go_router/go_router.dart';
 
+import '../../../core/nav/push_guard.dart';
 import '../../../core/routes.dart';
 import '../../../core/services/app_logger.dart';
 import '../../../core/theme/tokens.dart';
@@ -127,7 +125,8 @@ Widget _posterGrid({
                   update: item.update,
                   width: cardWidth,
                   heroTag: heroTag,
-                  onTap: () => context.push(
+                  onTap: () => pushOnce(
+                    context,
                     '${AppRoutes.player}'
                     '?bangumi=${Uri.encodeComponent(item.url)}'
                     '&src=${Uri.encodeComponent(sourcePackage)}'
@@ -220,6 +219,11 @@ class _LatestGridState extends ConsumerState<_LatestGrid> {
   final ScrollController _controller = ScrollController();
   bool _showBackToTop = false;
 
+  /// 本次触底请求在途（纯展示用；真正的并发闸在 notifier 内，K-09）。
+  /// 不用 `value.isLoading`：loadMore 从不置 AsyncLoading，且重建由本页
+  /// 自己触发才拿得到「转圈中」这一拍。
+  bool _loadMorePending = false;
+
   @override
   void initState() {
     super.initState();
@@ -233,6 +237,14 @@ class _LatestGridState extends ConsumerState<_LatestGrid> {
   void dispose() {
     _controller.dispose();
     super.dispose();
+  }
+
+  void _loadMore(SourceLatest notifier) {
+    if (_loadMorePending) return;
+    setState(() => _loadMorePending = true);
+    notifier.loadMore().whenComplete(() {
+      if (mounted) setState(() => _loadMorePending = false);
+    });
   }
 
   @override
@@ -252,7 +264,7 @@ class _LatestGridState extends ConsumerState<_LatestGrid> {
         }
         final notifier = ref.read(sourceLatestProvider(widget.entry).notifier);
         final hasMore = notifier.hasMore;
-        final loadingMore = value.isLoading && items.isNotEmpty;
+        final loadingMore = _loadMorePending;
 
         final grid = RefreshIndicator(
           // 下拉刷新：重拉该源第一页（分页状态归位由 build 重建保证）。
@@ -272,7 +284,7 @@ class _LatestGridState extends ConsumerState<_LatestGrid> {
               if (n.metrics.pixels >= n.metrics.maxScrollExtent - 200 &&
                   hasMore &&
                   !loadingMore) {
-                unawaited(notifier.loadMore());
+                _loadMore(notifier);
               }
               return false;
             },

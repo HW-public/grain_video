@@ -176,9 +176,15 @@ class SourceLatest extends AsyncNotifier<List<BangumiItem>> {
   bool _hasMore = false;
   bool get hasMore => _hasMore;
 
+  /// 翻页在途闸（K-09）：滚动通知每帧都会满足触底条件，必须在这里挡住
+  /// 并发的 `callLatest`；页面侧只读 [loadingMore] 展示底部转圈。
+  bool _loadingMore = false;
+  bool get loadingMore => _loadingMore;
+
   @override
   Future<List<BangumiItem>> build() async {
     _page = 1;
+    _loadingMore = false;
     final items = await ref
         .read(pluginManagerProvider.notifier)
         .callLatest(_entry, 1, timeout: PluginManager.backgroundTimeout);
@@ -187,13 +193,17 @@ class SourceLatest extends AsyncNotifier<List<BangumiItem>> {
   }
 
   Future<void> loadMore() async {
-    if (!_hasMore) return;
+    // 闸 + 末页判断放在同一个同步入口：滚动每帧调用时只有第一次进入。
+    if (_loadingMore || !_hasMore) return;
+    _loadingMore = true;
+    final nextPage = _page + 1;
     final current = state.value ?? const <BangumiItem>[];
     try {
       final next = await ref
           .read(pluginManagerProvider.notifier)
-          .callLatest(_entry, _page + 1);
-      _page += 1;
+          .callLatest(_entry, nextPage);
+      // 只有闸内的这次请求能推进页码（并发已被闸挡住，这里防御重建竞态）。
+      _page = nextPage;
       _hasMore = next.length >= 20;
       // 去重防御：重复 url 不追加。
       final seen = current.map((e) => e.url).toSet();
@@ -210,6 +220,8 @@ class SourceLatest extends AsyncNotifier<List<BangumiItem>> {
       } else {
         state = AsyncData(current);
       }
+    } finally {
+      _loadingMore = false;
     }
   }
 }

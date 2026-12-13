@@ -5,6 +5,7 @@ import 'package:flutter_i18n/flutter_i18n.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../core/nav/push_guard.dart';
 import '../../../core/routes.dart';
 import '../../../core/theme/tokens.dart';
 import '../../../core/widgets/adaptive_cover.dart';
@@ -194,7 +195,8 @@ class _HeroCard extends StatelessWidget {
     return Material(
       color: Colors.transparent,
       child: InkWell(
-        onTap: () => context.push(
+        onTap: () => pushOnce(
+          context,
           '${AppRoutes.player}'
           '?bangumi=${Uri.encodeComponent(item.bangumiUrl)}'
           '&src=${Uri.encodeComponent(item.sourcePackage)}'
