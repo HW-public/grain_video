@@ -63,6 +63,17 @@ class DownloadManager extends Notifier<List<Download>> {
   var _activeCount = 0;
   DateTime _lastWrite = DateTime.fromMillisecondsSinceEpoch(0);
 
+  /// K-03：正文流的块间空闲超时。dio 的 receiveTimeout 只覆盖响应头，
+  /// 对端发完头后断流/慢滴时该段 awaited 会永不返回，并发位不归还。
+  static const _segmentIdleTimeout = Duration(seconds: 20);
+
+  /// 单段网络失败重试次数（总尝试 = 1 + 2，指数退避 1s/2s）。
+  static const _segmentRetries = 2;
+
+  /// 直连文件下载的空闲看门狗与重试次数（同 K-03）。
+  static const _fileIdleTimeout = Duration(seconds: 30);
+  static const _fileRetries = 2;
+
   static const _activeStates = {'queued', 'downloading'};
 
   DownloadsRepository get _repo => ref.read(downloadsRepositoryProvider);
@@ -284,6 +295,12 @@ class DownloadManager extends Notifier<List<Download>> {
         final latest = await _byId(row.id);
         if (latest == null || !_activeStates.contains(latest.status)) return;
       }
+    } on Object catch (e) {
+      // K-07：闸内 DB 读取异常若逸出，unawaited(_start) 会静默丢弃，
+      // 任务永久停在 queued 且不占槽位。这里显式落 failed 给用户出口。
+      AppLogger.e('download', '#${row.id} queue gate failed', e);
+      await _fail(row.id, 'queue wait failed: $e', epoch: _epoch[row.id] ?? 0);
+      return;
     } finally {
       _starting.remove(row.id);
     }
@@ -459,36 +476,97 @@ class DownloadManager extends Notifier<List<Download>> {
     CancelToken token,
   ) async {
     // Range 断点续传：按已有文件长度请求续段；服务器不支持（200≠206）
-    // 则删文件整下重试一次。
+    // 则删文件整下一次。K-03：dio 的 receiveTimeout 管不住「发完头停发
+    // body」的半死连接（onReceiveProgress 不再回调、future 永不完成）。
+    // 这里加空闲看门狗：30s 没有新字节就取消**本次尝试**的 token（不能
+    // 掐任务 token，那会被上层当成用户硬暂停），按失败重试。
     var start = file.existsSync() ? file.lengthSync() : 0;
-    for (var attempt = 0; attempt < 2; attempt++) {
+    var retries = 0;
+    var rangeFallbackUsed = false;
+    while (true) {
       final reqHeaders = Map<String, String>.of(headers);
       if (start > 0) reqHeaders['range'] = 'bytes=$start-';
-      final response = await _dio.download(
-        row.streamUrl,
-        file.path,
-        fileAccessMode: start > 0
-            ? FileAccessMode.append
-            : FileAccessMode.write,
-        options: Options(
-          headers: reqHeaders,
-          receiveTimeout: const Duration(minutes: 2),
-        ),
-        cancelToken: token,
-        onReceiveProgress: (received, total) => unawaited(
-          _throttledProgress(
-            row.id,
-            receivedBytes: start + received,
-            totalBytes: total > 0 ? start + total : null,
-          ),
-        ),
+      final attemptToken = CancelToken();
+      var finished = false;
+      var lastActivity = DateTime.now();
+      // 任务被硬暂停：连带取消本次尝试，让 dio 走 cancel 分支（→ paused）。
+      unawaited(
+        token.whenCancel.then((_) {
+          if (!finished && !attemptToken.isCancelled) {
+            attemptToken.cancel('task cancelled');
+          }
+        }),
       );
-      if (start > 0 && response.statusCode != 206) {
-        file.deleteSync();
-        start = 0;
+      final idleWatch = Timer.periodic(const Duration(seconds: 5), (_) {
+        if (finished || attemptToken.isCancelled) return;
+        if (DateTime.now().difference(lastActivity) >= _fileIdleTimeout) {
+          AppLogger.w('download', '#${row.id} file download idle timeout');
+          attemptToken.cancel('idle timeout');
+        }
+      });
+      try {
+        final response = await _dio.download(
+          row.streamUrl,
+          file.path,
+          fileAccessMode: start > 0
+              ? FileAccessMode.append
+              : FileAccessMode.write,
+          options: Options(
+            headers: reqHeaders,
+            receiveTimeout: const Duration(minutes: 2),
+          ),
+          cancelToken: attemptToken,
+          onReceiveProgress: (received, total) {
+            lastActivity = DateTime.now();
+            unawaited(
+              _throttledProgress(
+                row.id,
+                receivedBytes: start + received,
+                totalBytes: total > 0 ? start + total : null,
+              ),
+            );
+          },
+        );
+        if (start > 0 && response.statusCode != 206) {
+          // 服务器不支持 Range（回 200）：dio 已把整个 body 追加到半截
+          // 文件后面——必须整下，否则拼出损坏文件。只允许一次无 Range
+          // 重启；重启后仍出现说明文件被写脏，按失败退出。
+          try {
+            await file.delete();
+          } on Object {
+            // 文件已不存在可忽略。
+          }
+          start = 0;
+          if (rangeFallbackUsed || retries >= _fileRetries) {
+            throw const SourceException('服务器不支持断点续传，请重试');
+          }
+          rangeFallbackUsed = true;
+          continue;
+        }
+        break;
+      } on DioException catch (e) {
+        // 用户硬暂停优先：交给上层按 paused 处理，不重试。
+        if (token.isCancelled) rethrow;
+        if (retries >= _fileRetries) {
+          // 空闲看门狗取消的是本次尝试 token：转成 receiveTimeout 落到
+          // failed，而不是被上层误当成用户暂停写成 paused。
+          throw _timeoutAsFailure(e, token, _fileIdleTimeout);
+        }
+        final backoff = Duration(seconds: 1 << retries);
+        retries++;
+        AppLogger.w(
+          'download',
+          '#${row.id} file download retry $retries/$_fileRetries '
+              'in ${backoff.inSeconds}s: ${e.message}',
+        );
+        await Future<void>.delayed(backoff);
+        // 续段：从当前已落盘长度继续。
+        start = file.existsSync() ? file.lengthSync() : 0;
         continue;
+      } finally {
+        finished = true;
+        idleWatch.cancel();
       }
-      break;
     }
     final length = file.lengthSync();
     if (length == 0) {
@@ -501,7 +579,7 @@ class DownloadManager extends Notifier<List<Download>> {
     raf.closeSync();
     final head = String.fromCharCodes(headBytes).trimLeft().toLowerCase();
     if (head.startsWith('<') || head.startsWith('#extm3u')) {
-      file.deleteSync();
+      await file.delete();
       throw const SourceException('下载内容不是媒体文件（可能是错误页或播放清单）');
     }
     await _repo.updateProgress(id: row.id, receivedBytes: length);
@@ -611,7 +689,7 @@ class DownloadManager extends Notifier<List<Download>> {
         received += initBytes.length;
       }
       for (var i = skip; i < segments.length; i++) {
-        var bytes = await _fetchSegment(
+        var bytes = await _fetchSegmentWithRetry(
           segments[i].url,
           headers,
           token,
@@ -673,9 +751,76 @@ class DownloadManager extends Notifier<List<Download>> {
     return (softStopped: softStopped, done: done, total: segments.length);
   }
 
+  /// 超时/断流导致的取消与用户硬暂停的取消共用 DioExceptionType.cancel，
+  /// 上层按 cancel 会写成 paused。重试用尽后必须把「非用户」的 cancel
+  /// 转成 receiveTimeout，让任务正确落到 failed。
+  Object _timeoutAsFailure(Object e, CancelToken taskToken, Duration timeout) {
+    if (e is DioException &&
+        e.type == DioExceptionType.cancel &&
+        !taskToken.isCancelled) {
+      return DioException.receiveTimeout(
+        timeout: timeout,
+        requestOptions: e.requestOptions,
+        error: e,
+      );
+    }
+    return e;
+  }
+
+  /// 单段下载 + 重试（K-03）：CDN 半死连接下单个分段失败不应让整条
+  /// HLS 任务立刻失败——按 1s/2s 指数退避重试 2 次，仍失败才上抛，
+  /// 由 [_start] 统一落 failed 并归还并发位。用户暂停（取消任务 token）
+  /// 一律不重试，直接上抛走 paused 分支。
+  ///
+  /// 每次尝试用独立的 [CancelToken]，并把它挂到任务 token 上：块间空闲
+  /// 超时需要取消本次请求（否则响应体/连接泄漏），但又不能取消任务 token
+  /// ——那会被上层当成用户硬暂停。重试判定只看任务 token。
+  Future<Uint8List> _fetchSegmentWithRetry(
+    String url,
+    Map<String, String> headers,
+    CancelToken token,
+    int rowId,
+  ) async {
+    var attempts = 0;
+    while (true) {
+      final attemptToken = CancelToken();
+      unawaited(
+        token.whenCancel.then((_) {
+          if (!attemptToken.isCancelled) {
+            attemptToken.cancel('task cancelled');
+          }
+        }),
+      );
+      try {
+        return await _fetchSegment(url, headers, attemptToken, rowId);
+      } on Object catch (e) {
+        // 先取消本次尝试：块间空闲超时只是抛了 TimeoutException，底层
+        // 响应流仍开着——不取消 token 会留下半死连接。
+        if (!attemptToken.isCancelled) attemptToken.cancel('segment aborted');
+        if (token.isCancelled) rethrow;
+        if (attempts >= _segmentRetries) {
+          throw _timeoutAsFailure(e, token, _segmentIdleTimeout);
+        }
+        final backoff = Duration(seconds: 1 << attempts);
+        attempts++;
+        AppLogger.w(
+          'download',
+          '#$rowId segment retry $attempts/$_segmentRetries '
+              'in ${backoff.inSeconds}s: $e',
+        );
+        await Future<void>.delayed(backoff);
+        if (token.isCancelled) rethrow;
+      }
+    }
+  }
+
   /// 流式取单个分段：整段收齐才返回（内存缓冲），期间按 content-length
   /// 回报进度供暂停判断。取消/中断时缓冲丢弃——分段要么完整落盘，
   /// 要么整段作废重下，不会把半段写进拼接文件。
+  ///
+  /// K-03：`body.stream` 用 [Stream.timeout] 做**块间空闲**超时——对端发
+  /// 完响应头后不再发数据时 `await for` 永不返回。超时抛
+  /// TimeoutException，由 [_fetchSegmentWithRetry] 取消本次请求并重试。
   Future<Uint8List> _fetchSegment(
     String url,
     Map<String, String> headers,
@@ -702,7 +847,7 @@ class DownloadManager extends Notifier<List<Download>> {
     var received = 0;
     _segmentFraction[rowId] = 0;
     try {
-      await for (final chunk in body.stream) {
+      await for (final chunk in body.stream.timeout(_segmentIdleTimeout)) {
         builder.add(chunk);
         received += chunk.length;
         if (total > 0) {
@@ -769,13 +914,7 @@ class DownloadManager extends Notifier<List<Download>> {
     _desired[id] = _Desired.stop;
     _tokens[id]?.cancel();
     final row = state.where((d) => d.id == id).firstOrNull;
-    if (row != null && row.localPath.isNotEmpty) {
-      try {
-        File(row.localPath).deleteSync();
-      } on Object {
-        // 文件已不存在可忽略。
-      }
-    }
+    // 先落 DB/UI，再删文件（顺序不可倒置：删文件失败也不影响记录移除）。
     await _repo.remove(id);
     state = state.where((d) => d.id != id).toList();
     DownloadGateway.version.value++;
@@ -785,6 +924,16 @@ class DownloadManager extends Notifier<List<Download>> {
       _desired.remove(id);
       _epoch.remove(id);
       _segmentFraction.remove(id);
+    }
+    // K-19：整部视频可达 GB 级，deleteSync 会阻塞主 isolate。记录已移除，
+    // 文件异步删；失败只留痕（用户看不到孤儿文件，但记录确实已删）。
+    if (row != null && row.localPath.isNotEmpty) {
+      try {
+        await File(row.localPath).delete();
+      } on Object catch (e) {
+        // 文件已不存在可忽略；其余失败留痕。
+        AppLogger.w('download', '#$id delete file failed: ${row.localPath}', e);
+      }
     }
   }
 

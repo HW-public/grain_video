@@ -552,11 +552,7 @@ class PlayerController extends Notifier<PlayerViewState> {
     _activeMediaUrl = null;
     _activeLocalPlaylist = false;
     // 旧媒体可能还在出声：先暂停，避免旧声音压在新页面加载过程中。
-    try {
-      unawaited(ref.read(playerProvider).pause());
-    } on Object {
-      // 测试环境/未初始化：跳过。
-    }
+    _playerCall('pause on load', () => ref.read(playerProvider).pause());
     // 下载管理：本地已下载文件直放，不走路插件解析（无选集/不预载）。
     if (File(args.ep).existsSync()) {
       // media_kit/mpv 对本地文件要求 file:// URI（裸绝对路径在 Android
@@ -757,11 +753,7 @@ class PlayerController extends Notifier<PlayerViewState> {
     // 先停旧集：下面解析新流要等待，取流失败时不能出现
     // 「整页错误 + 旧集声音还在放」；同时清掉旧集进度，避免新集
     // 尚未起播就被判定 started。
-    try {
-      unawaited(ref.read(playerProvider).pause());
-    } on Object {
-      // 测试环境/未初始化：跳过。
-    }
+    _playerCall('pause on switch', () => ref.read(playerProvider).pause());
     _position = Duration.zero;
     _duration = Duration.zero;
     _mediaReady = false;
@@ -961,16 +953,27 @@ class PlayerController extends Notifier<PlayerViewState> {
       resolve: stream.resolve,
     );
     if (epoch != _requestEpoch) return;
-    await player.open(
-      Media(mediaUrl, httpHeaders: stream.headers),
-      // 退页/切后台后到达的 open 不能起播（否则首页/后台开始出声）。
-      // 退页（detach）另由下面的 exitSeq 兜底卸载媒体。
-      play: _attached && !_backgrounded,
-    );
+    try {
+      // K-13：media_kit 的调用串行于静态全局锁，open 无超时挂住会连带
+      // 阻塞 stop/dispose。超时视为起播失败（原生调用无法取消，只能
+      // 放弃等待）。
+      await player
+          .open(
+            Media(mediaUrl, httpHeaders: stream.headers),
+            // 退页/切后台后到达的 open 不能起播（否则首页/后台开始出声）。
+            // 退页（detach）另由下面的 exitSeq 兜底卸载媒体。
+            play: _attached && !_backgrounded,
+          )
+          .timeout(const Duration(seconds: 15));
+    } on TimeoutException catch (e) {
+      AppLogger.w('player', 'open timeout after 15s', e);
+      _stopStaleMediaAfterTimeout(player, epoch);
+      throw const SourceException('起播超时，请重试');
+    }
     // 后台到达：媒体已装载但保持暂停，回前台由用户继续。
     if (_backgrounded) {
       try {
-        await player.pause();
+        await player.pause().timeout(const Duration(seconds: 5));
       } on Object {
         // 平台未初始化（测试）时忽略。
       }
@@ -980,7 +983,7 @@ class PlayerController extends Notifier<PlayerViewState> {
     // epoch，被更新请求取代时媒体已归新请求，都不能在这里 stop（会误杀）。
     if (!_attached && exitSeq != _exitSeq) {
       try {
-        await player.stop();
+        await player.stop().timeout(const Duration(seconds: 5));
       } on Object {
         // 平台未初始化（测试）时忽略。
       }
@@ -995,7 +998,7 @@ class PlayerController extends Notifier<PlayerViewState> {
     // 会话级 state 已复位（rate=1.0），但单例 mpv 仍带着上一会话的倍速，
     // 这里按当前 state 重新下发（R2-04 + OPT-04）。
     try {
-      await player.setRate(state.rate);
+      await player.setRate(state.rate).timeout(const Duration(seconds: 5));
     } on Object {
       // 平台未初始化（测试）时忽略。
     }
@@ -1056,27 +1059,73 @@ class PlayerController extends Notifier<PlayerViewState> {
     );
   }
 
-  /// 探活：4s 内拿到非 4xx/5xx 响应即视为可用。
+  /// 探活：整段（含读响应体）6s 内完成才算可用。
   ///
   /// 用 GET + `Range: bytes=0-0` 而不是 HEAD：不少 CDN 对 HEAD 直接回 405，
   /// 会把活着的源误判成死的。只读 1 字节，代价可忽略；416（范围不可满足）
   /// 说明服务活着，也算可用。
+  ///
+  /// K-04：`drain()` 原来无超时——对端发完头不结束响应体时永久挂，而此时
+  /// 30s 起播看门狗还没武装。这里改用总预算 Stopwatch：getUrl/close/drain
+  /// 各自只拿剩余预算（至少 1s），超时一律判死。finally 里 close(force:true)
+  /// 会掐掉半开连接。
   Future<bool> _playlistAlive(String url, Map<String, String> headers) async {
+    const budget = Duration(seconds: 6);
+    final sw = Stopwatch()..start();
+    Duration left() {
+      final remain = budget - sw.elapsed;
+      return remain > Duration.zero ? remain : Duration.zero;
+    }
+
     final client = HttpClient()..connectionTimeout = const Duration(seconds: 4);
     try {
-      final req = await client
-          .getUrl(Uri.parse(url))
-          .timeout(const Duration(seconds: 4));
+      final req = await client.getUrl(Uri.parse(url)).timeout(left());
       req.headers.set(HttpHeaders.rangeHeader, 'bytes=0-0');
       headers.forEach(req.headers.set);
-      final res = await req.close().timeout(const Duration(seconds: 4));
-      await res.drain<void>();
+      final res = await req.close().timeout(left());
+      await res.drain<void>().timeout(left());
       return res.statusCode < 400 || res.statusCode == 416;
     } on Object {
       return false;
     } finally {
       client.close(force: true);
     }
+  }
+
+  /// K-13：fire-and-forget 的 player 调用同样要带超时并吞掉异常——这些
+  /// 调用本就不等结果，但一个永久挂住的 future 会把回调/错误泄成未捕获
+  /// 异步异常，也让排障看不到「卡在哪一步」。超时不会取消原生调用（
+  /// media_kit 无取消能力），只是不再无限期跟随它。
+  void _playerCall(
+    String label,
+    Future<void> Function() call, {
+    Duration timeout = const Duration(seconds: 5),
+  }) {
+    Future<void> invoked;
+    try {
+      invoked = call();
+    } on Object catch (e) {
+      // 播放器实例构造失败（测试环境未初始化 media_kit）等同步异常。
+      AppLogger.w('player', '$label failed', e);
+      return;
+    }
+    unawaited(
+      invoked.timeout(timeout).catchError((Object e) {
+        AppLogger.w('player', '$label failed', e);
+      }),
+    );
+  }
+
+  /// K-13：open 超时后的兜底卸载。原生 open 无法取消，只能在它最终释放
+  /// 全局锁后立刻 stop。仅当代际未变时才停：被新请求取代时，新 open 已
+  /// 排在同一把锁的队列里，会自行覆盖旧媒体，这里插手反而会误杀新流。
+  void _stopStaleMediaAfterTimeout(Player player, int epoch) {
+    if (epoch != _requestEpoch) return;
+    unawaited(
+      player.stop().timeout(const Duration(seconds: 5)).catchError((Object e) {
+        AppLogger.w('player', 'stop after open timeout failed', e);
+      }),
+    );
   }
 
   /// 它可能在后台就已触发（被 `_userPaused` 早退）而失效；回前台重建一次，
@@ -1222,7 +1271,10 @@ class PlayerController extends Notifier<PlayerViewState> {
         _startStallWatch();
         if (!_seekApplied) {
           _seekApplied = true;
-          unawaited(player.seek(_clampPosition(_resumePosition)));
+          _playerCall(
+            'resume seek',
+            () => player.seek(_clampPosition(_resumePosition)),
+          );
         }
       }
     });
@@ -1435,10 +1487,13 @@ class PlayerController extends Notifier<PlayerViewState> {
       await _reopenAt(target);
       try {
         if (!ref.read(playerProvider).state.playing) {
-          await ref.read(playerProvider).play();
+          await ref
+              .read(playerProvider)
+              .play()
+              .timeout(const Duration(seconds: 5));
         }
       } on Object {
-        // 平台未初始化（测试）时忽略。
+        // 平台未初始化（测试）/超时：忽略，_reopenAt 自己已有错误出口。
       }
       return;
     }
@@ -1453,14 +1508,20 @@ class PlayerController extends Notifier<PlayerViewState> {
       await _reopenAt(Duration.zero);
     } else {
       try {
-        await ref.read(playerProvider).seek(Duration.zero);
+        await ref
+            .read(playerProvider)
+            .seek(Duration.zero)
+            .timeout(const Duration(seconds: 5));
       } on Object {
         // 平台未初始化（测试）时忽略。
       }
     }
     try {
       if (!ref.read(playerProvider).state.playing) {
-        await ref.read(playerProvider).play();
+        await ref
+            .read(playerProvider)
+            .play()
+            .timeout(const Duration(seconds: 5));
       }
     } on Object {
       // 忽略。
@@ -1486,7 +1547,9 @@ class PlayerController extends Notifier<PlayerViewState> {
       _lastProgressAt = DateTime.now();
       _startStallWatch();
     }
-    wasPlaying ? player.pause() : player.play();
+    _playerCall(wasPlaying ? 'pause on toggle' : 'play on toggle', () {
+      return wasPlaying ? player.pause() : player.play();
+    });
   }
 
   /// 切后台/退页：暂停单例 Player，保留媒体与看门狗（回前台继续用）。
@@ -1496,11 +1559,7 @@ class PlayerController extends Notifier<PlayerViewState> {
   void pauseOnExit() {
     _userPaused = true;
     _backgrounded = true;
-    try {
-      unawaited(ref.read(playerProvider).pause());
-    } on Object {
-      // 无播放器实例（未起播/测试环境）：无需暂停。
-    }
+    _playerCall('pause on exit', () => ref.read(playerProvider).pause());
   }
 
   /// 退页收尾：作废所有在途请求 + 停掉页面级定时器与流订阅，并**卸载
@@ -1513,13 +1572,9 @@ class PlayerController extends Notifier<PlayerViewState> {
   /// `ref.onDispose` 在退页时不会执行）。
   void detachPage() {
     _startExitWork();
-    try {
-      // stop 只卸载当前媒体、释放 demuxer 缓存（约 96MB），
-      // 下次 load() 会重新 open，无需恢复逻辑。
-      unawaited(ref.read(playerProvider).stop());
-    } on Object {
-      // 无播放器实例（测试环境）：跳过。
-    }
+    // stop 只卸载当前媒体、释放 demuxer 缓存（约 96MB），
+    // 下次 load() 会重新 open，无需恢复逻辑。
+    _playerCall('stop on detach', () => ref.read(playerProvider).stop());
   }
 
   void _startExitWork() {
@@ -1548,11 +1603,10 @@ class PlayerController extends Notifier<PlayerViewState> {
   void restoreInitialVolume() {
     final volume = _initialVolume;
     if (volume == null) return;
-    try {
-      unawaited(ref.read(playerProvider).setVolume(volume.clamp(0.0, 100.0)));
-    } on Object {
-      // 无播放器实例（未起播/测试环境）：跳过。
-    }
+    _playerCall(
+      'restore volume',
+      () => ref.read(playerProvider).setVolume(volume.clamp(0.0, 100.0)),
+    );
   }
 
   /// 对外展示的总时长：过滤播放列表时用 EXTINF 之和，避免 mpv 在
@@ -1604,7 +1658,18 @@ class PlayerController extends Notifier<PlayerViewState> {
       return;
     }
     _position = target;
-    await ref.read(playerProvider).seek(target);
+    // K-13：seek 挂住会占全局锁；超时只记日志，不弹错误页（画面仍在，
+    // 用户可以再拖一次）。_seekVisual 到期会自然交还真实位置。
+    try {
+      await ref
+          .read(playerProvider)
+          .seek(target)
+          .timeout(const Duration(seconds: 5));
+    } on TimeoutException catch (e) {
+      AppLogger.w('player', 'seek timeout after 5s', e);
+    } on Object {
+      // 平台未初始化（测试）时忽略。
+    }
   }
 
   /// 本地过滤播放列表下，旧版 ffmpeg 的 HLS seek 会丢 seek/推错时间轴，
@@ -1635,30 +1700,49 @@ class PlayerController extends Notifier<PlayerViewState> {
       );
       if (epoch != _requestEpoch) return;
       // 先截下当前帧盖住黑屏，起播后再撤掉。
+      // K-02：screenshot 持 media_kit 全局锁且无取消能力——mpv 无可用帧/
+      // demuxer 卡住时会永久挂住，连带阻塞 open/stop/dispose。1s 超时后
+      // 降级为不盖冻结帧，**继续执行下面的 open**（绝不 return）。
       Uint8List? frame;
       try {
-        frame = await player.screenshot(format: 'image/jpeg');
+        frame = await player
+            .screenshot(format: 'image/jpeg')
+            .timeout(const Duration(seconds: 1));
       } on Object catch (e) {
         AppLogger.d('player', 'seek screenshot failed: $e');
+        frame = null;
       }
       if (epoch != _requestEpoch) return;
       seekFrame.value = frame;
-      await player.open(
-        Media(_activeMediaUrl!, httpHeaders: _activeHeaders),
-        play: wasPlaying,
-      );
+      try {
+        await player
+            .open(
+              Media(_activeMediaUrl!, httpHeaders: _activeHeaders),
+              play: wasPlaying,
+            )
+            .timeout(const Duration(seconds: 15));
+      } on TimeoutException catch (e) {
+        AppLogger.w('player', 'reopen open timeout after 15s', e);
+        _stopStaleMediaAfterTimeout(player, epoch);
+        if (epoch != _requestEpoch) return;
+        // 放弃等待：给可重试错误出口，不留永久定格/转圈。
+        _mediaReady = true;
+        seekFrame.value = null;
+        state = state.copyWith(error: const SourceException('起播超时，请重试'));
+        return;
+      }
       if (epoch != _requestEpoch) return;
       // 重开在途时退页：卸载刚打开的媒体（与 [_open] 同一道防线）。
       if (!_attached && exitSeq != _exitSeq) {
         try {
-          await player.stop();
+          await player.stop().timeout(const Duration(seconds: 5));
         } on Object {
           // 平台未初始化（测试）时忽略。
         }
         return;
       }
       if (!wasPlaying) {
-        await player.seek(target);
+        await player.seek(target).timeout(const Duration(seconds: 5));
         _seekApplied = true;
         // R2-08：暂停态 seek 不会有 position tick，**不能**凭此伪造
         // `started=true`（否则冻结帧被撤 → 黑屏、无加载环、无错误）。
@@ -1740,7 +1824,16 @@ class PlayerController extends Notifier<PlayerViewState> {
 
   Future<void> setRate(double rate) async {
     state = state.copyWith(rate: rate);
-    await ref.read(playerProvider).setRate(rate);
+    // K-13：setRate 也排队于全局锁，挂住会连带阻塞后续 open/dispose。
+    try {
+      await ref
+          .read(playerProvider)
+          .setRate(rate)
+          .timeout(const Duration(seconds: 5));
+    } on Object catch (e) {
+      // 超时/平台未初始化：UI 倍速已更新，播放器下轮 open 会重新下发。
+      AppLogger.w('player', 'setRate failed', e);
+    }
   }
 
   /// 当前倍速（跨媒体保留：倍速是会话偏好，不随 load() 复位）。
