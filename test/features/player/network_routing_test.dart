@@ -1,5 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:grain_video/core/net/stream_routing.dart';
+import 'package:grain_video/features/player/providers/network_routing.dart';
 import 'package:grain_video/extension/models.dart';
 
 StreamInfo _stream({

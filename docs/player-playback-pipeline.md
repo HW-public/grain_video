@@ -132,7 +132,7 @@ http_persistent=1,http_multiple=1[,http_proxy=http://127.0.0.1:<port>]
 
 扩展可以在 `watch` 返回值里声明网络策略，宿主据此决定是否做上述优选。
 契约见 [plugin-network-contract.md](plugin-network-contract.md)；宿主侧决策
-集中在 `lib/core/net/stream_routing.dart`（纯函数，单测覆盖）：
+集中在 `lib/features/player/providers/network_routing.dart`（纯函数，单测覆盖）：
 
 | 声明 | 选路 | 代理注入 |
 | --- | --- | --- |
@@ -293,7 +293,7 @@ release 构建不输出以上调试日志。
 | 文件 | 职责 |
 | --- | --- |
 | `lib/core/net/cdn_proxy.dart` | 本地 CONNECT 代理、多 DNS 候选、吞吐探测、回环转发、扩展声明 IP |
-| `lib/core/net/stream_routing.dart` | 按扩展 `network` 声明决定选路动作（纯函数） |
+| `lib/features/player/providers/network_routing.dart` | 按扩展 `network` 声明决定选路动作（纯函数） |
 | `lib/core/net/hls_playlist_server.dart` | 播放列表预取/过滤/本地服务、总时长解析 |
 | `lib/features/player/providers/player_providers.dart` | mpv 调优、代理接入、seek/重开/冻结帧、时间轴夹紧 |
 | `lib/features/player/widgets/player_controls.dart` | 竖屏进度条（松手提交） |
@@ -301,7 +301,7 @@ release 构建不输出以上调试日志。
 | `lib/features/player/widgets/player_video_area.dart` | 冻结帧覆盖层 |
 
 测试：`test/core/net/cdn_proxy_test.dart`（DNS 报文、authority 解析、污染判据、
-卡顿反馈）、`test/core/net/stream_routing_test.dart`（网络声明 → 选路动作）、
+卡顿反馈）、`test/features/player/network_routing_test.dart`（网络声明 → 选路动作）、
 `test/core/net/hls_playlist_test.dart`（广告过滤、安全兜底、总时长）、
 `test/extension/stream_info_test.dart`（`network` 字段解析）、
 `test/features/player/player_seekbar_test.dart`（缓冲层与已播层渲染）。

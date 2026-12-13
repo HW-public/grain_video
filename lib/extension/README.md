@@ -36,7 +36,7 @@ SSRF 收窄（`allowedHosts`）对 v1 插件已由 metadata 的 `permissions.net
 
 watch 返回值可选的 `network` 字段（CDN 解析策略声明，`resolve` + `hosts`）见
 [docs/plugin-network-contract.md](../../docs/plugin-network-contract.md)。
-宿主侧分流实现在 `lib/core/net/stream_routing.dart`。
+宿主侧分流实现在 `lib/features/player/providers/network_routing.dart`。
 
 ## UI 层用法
 

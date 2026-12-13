@@ -11,12 +11,12 @@ import 'package:media_kit_video/media_kit_video.dart';
 import '../../../core/exceptions/app_exception.dart';
 import '../../../core/net/cdn_proxy.dart';
 import '../../../core/net/hls_playlist_server.dart';
-import '../../../core/net/stream_routing.dart';
 import '../../../core/services/app_logger.dart';
 import '../../../core/settings/app_settings.dart';
 import '../../../data/db/repositories.dart';
 import '../../../extension/models.dart';
 import '../../../extension/plugin_manager.dart';
+import 'network_routing.dart';
 
 /// 播放页入参（queryParams：ep/src/title/bangumi/cover/htag）。
 class PlayerArgs {
