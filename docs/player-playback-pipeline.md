@@ -74,18 +74,25 @@ http_persistent=1,http_multiple=1[,http_proxy=http://127.0.0.1:<port>]
 
 ### 3.1 候选与选路
 
-- 候选 IP：系统 DNS + `114.114.114.114` + `180.76.76.76`（这三家对本类源
-  通常返回 gccdn 快节点；部分公共 DNS 会返回跨网/海外慢节点）；
+- 候选 IP 来自多个**独立**解析源：系统 DNS、`114.114.114.114`、
+  `180.76.76.76`，以及两个加密 DoH 端点（`doh.pub`、`1.12.12.12`）；
+- **DNS 污染防护（交叉验证）**：这类影视源域名在国内常被解析成假地址
+  （实测 `svip.feifei-play.com` 的系统 DNS/阿里 DoH 返回 `31.13.95.x`、
+  `157.240.1.9` 等 Facebook 网段，全部连不通；真实 CDN 是 `216.180.x`）。
+  某 IP 必须被至少 **2 个不同来源**同时返回才采信，单源独有的地址丢弃；
+  可用来源不足 2 个时不猜，直接按域名直连；
 - 快速探测：并行 TCP 连接各候选的**目标端口**（http 源常跑非标准端口，
   固定 443 探测会全部失败而退化成按域名直连）；
 - **吞吐探测（`prefer`）**：用真实播放列表 URL，对每个候选建连（https 走
   TLS/SNI，http 明文直发）拉 64KB 数据，按 bytes/s 选最快。只比 RTT 会选中
-  “延迟低但带宽差”的节点；
+  “延迟低但带宽差”的节点；TLS 被 RST 的“半死”节点在此阶段被淘汰；
+- 全部候选都取流失败时**清掉缓存按域名直连**，不把流量打到实测失败的 IP；
 - https 与 http 源都启用优选。国内 maccms 源大量是 http，且常出现
   “https 死了、http 还活着”（实测 `v.fengbao14.com`），只优选 https 等于把
   最需要选路的那批源排除在外；
 - 结果按 `host:port` 缓存 10 分钟，会话内不再被 DNS 轮换影响；连接失败时
-  丢弃缓存重选一次。
+  丢弃缓存重选一次。解析结果本身另按 host 缓存 3 分钟并做在途去重（mpv
+  每个分片都会新建连接，不能每个分片都重新解析）。
 
 ### 3.2 转发
 
@@ -216,6 +223,9 @@ debug 构建打开 `MPVLogLevel.debug`，并订阅 `player.stream.log` 过滤
 | --- | --- |
 | `[hlsfilter] filtered ... (8141s)` | 播放列表已过滤并记录真实总时长 |
 | `[cdnproxy] prefer host -> ip (xxxKB/s of n/m)` | 吞吐探测选中的节点 |
+| `[cdnproxy] host: dropped N unconfirmed ip(s)` | 交叉验证丢弃单源地址（疑似污染） |
+| `[cdnproxy] no IP agreed ... suspect dns poisoning` | 全部候选无多源一致，按域名直连 |
+| `[cdnproxy] all N candidate(s) failed, fall back to direct` | 所有节点取流失败，清缓存直连 |
 | `[cdnproxy] stall xN on host:port, reselect (drop ip)` | 卡顿反馈触发换节点 |
 | `[cdnproxy] fast-fail host` | 死节点快速失败 |
 | `[cdnproxy] local forward ...` | 本地播放列表请求经代理转发 |

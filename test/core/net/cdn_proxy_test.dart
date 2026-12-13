@@ -58,6 +58,43 @@ void main() {
     });
   });
 
+  group('confirmByAgreement', () {
+    test('只保留多源一致的真实地址，孤立假地址被丢弃', () {
+      // 实测场景：系统 DNS/阿里返回 Facebook 网段（污染），DoH 与 114
+      // 返回 216.180.x（真实）。只有一个来源给出的地址不可信。
+      final trusted = confirmByAgreement([
+        {'31.13.95.38'}, // 系统 DNS（污染）
+        {'31.13.95.169'}, // 阿里 DoH（同样污染）
+        {'216.180.234.222', '216.180.232.206'}, // 114 UDP
+        {'216.180.234.222', '216.180.238.11'}, // doh.pub
+      ], 2);
+      expect(trusted, {'216.180.234.222'});
+    });
+
+    test('同一来源内部重复不增加票数', () {
+      final trusted = confirmByAgreement([
+        {'1.1.1.1'},
+        {'1.1.1.1'},
+      ], 2);
+      expect(trusted, {'1.1.1.1'});
+    });
+
+    test('低于阈值全部丢弃（疑似污染时宁可直接直连）', () {
+      expect(
+        confirmByAgreement([
+          {'9.9.9.9'},
+          {'8.8.8.8'},
+        ], 2),
+        isEmpty,
+      );
+    });
+
+    test('所有来源一致时全部保留', () {
+      final all = {'1.2.3.4', '5.6.7.8'};
+      expect(confirmByAgreement([all, all, all], 2), {'1.2.3.4', '5.6.7.8'});
+    });
+  });
+
   group('parseDnsAResponse', () {
     test('skips CNAME and returns A records', () {
       final b = BytesBuilder();

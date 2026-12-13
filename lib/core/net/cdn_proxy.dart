@@ -26,8 +26,26 @@ class CdnProxy {
   /// 而部分公共 DNS 会返回跨网/海外节点。系统 DNS 也一起作为候选。
   static const _dnsServers = ['114.114.114.114', '180.76.76.76'];
 
+  /// DoH 解析端点（走 443，不受污染 DNS 影响）。
+  ///
+  /// 这类影视源域名在国内被污染成 Facebook 网段（实测
+  /// `svip.feifei-play.com` 的系统 DNS/阿里 DNS 返回 31.13.95.x、
+  /// 157.240.1.9，全部连不通，真实 CDN 是 216.180.x）。明文 UDP DNS 一律
+  /// 不可信，必须另取一路加密解析做交叉验证。doh.pub 与 1.12.12.12 实测
+  /// 返回真实答案，阿里 DoH 同样被污染，不采用。
+  static const _dohEndpoints = [
+    'https://doh.pub/dns-query',
+    'https://1.12.12.12/dns-query',
+  ];
+
+  /// 解析源可信度：至少这么多个**独立**来源同时给出同一 IP 才采信。
+  /// 污染 DNS 给出的是同一组假地址（多家上游共用污染结果），DoH 给出真实
+  /// 地址，二者几乎不会重合。
+  static const _minAgreement = 2;
+
   static const _probeTimeout = Duration(milliseconds: 700);
   static const _dnsTimeout = Duration(milliseconds: 1200);
+  static const _dohTimeout = Duration(milliseconds: 2500);
   static const _cacheTtl = Duration(minutes: 10);
 
   /// 拒绝的端口：特权端口（<1024，除 80/443）与常见危险服务。
@@ -499,7 +517,18 @@ class CdnProxy {
       );
       final valid = results.where((e) => e.speed > 0).toList()
         ..sort((a, b) => b.speed.compareTo(a.speed));
-      if (valid.isEmpty) return;
+      if (valid.isEmpty) {
+        // 所有候选的真实取流都失败（TLS 被断/超时）。此时**绝不能**再留
+        // 一个缓存节点：宁可清掉缓存让后续连接按域名直连，也不要主动把
+        // mpv 打到实测已失败的 IP 上（否则每次连接都白等一次握手超时）。
+        _cache.remove(key);
+        AppLogger.w(
+          'cdnproxy',
+          'prefer $host:$port: all ${candidates.length} candidate(s) failed, '
+              'fall back to direct',
+        );
+        return;
+      }
       final best = valid.first;
       _cache[key] = _Choice(best.ip, DateTime.now());
       _avoid.remove(key);
@@ -589,23 +618,129 @@ class CdnProxy {
     }
   }
 
-  Future<Set<String>> _candidates(String host) async {
-    final candidates = <String>{};
+  /// 解析结果的短期缓存与在途去重。
+  ///
+  /// mpv 每个分片都会新建连接、走一次 [_pick]，不做缓存的话每个分片都要
+  /// 打 4 次 DNS/DoH，代价过高且会被对端限流。
+  final Map<String, _CandidateSet> _resolved = {};
+  static const _resolveTtl = Duration(minutes: 3);
+  final Map<String, Future<Set<String>>> _resolving = {};
+
+  /// 收集候选 IP，并剔除疑似被 DNS 污染的结果。
+  ///
+  /// 每个解析源的结果单独计数：某 IP 必须被至少 [_minAgreement] 个**不同
+  /// 来源**同时解析出来才采信。单个来源独有的地址一律丢弃——国内这类源
+  /// 被污染的典型表现就是某一家（乃至系统 DNS + 阿里）返回一整组假地址。
+  ///
+  /// 只有一个来源可用（其它源超时）时不采信任何结果，返回空让调用方
+  /// 直接按域名连接：宁可让系统网络栈自己处理，也不主动连假 IP。
+  Future<Set<String>> _candidates(String host) {
+    final cached = _resolved[host];
+    if (cached != null && DateTime.now().difference(cached.at) < _resolveTtl) {
+      return Future.value(cached.ips);
+    }
+    return _resolving[host] ??= () async {
+      try {
+        final ips = await _resolveCandidates(host);
+        _resolved[host] = _CandidateSet(ips, DateTime.now());
+        return ips;
+      } finally {
+        _resolving.remove(host);
+      }
+    }();
+  }
+
+  Future<Set<String>> _resolveCandidates(String host) async {
+    // 每个来源一个集合（集合内部去重），来源之间独立。
+    final groups = <Set<String>>[];
+
     try {
+      final system = <String>{};
       for (final address in await InternetAddress.lookup(host)) {
         if (address.type == InternetAddressType.IPv4) {
-          candidates.add(address.address);
+          system.add(address.address);
         }
       }
+      if (system.isNotEmpty) groups.add(system);
     } on Object catch (e) {
       AppLogger.d('cdnproxy', 'system lookup $host failed: $e');
     }
-    try {
-      candidates.addAll(await _dnsLookupAll(host));
-    } on Object catch (e) {
-      AppLogger.d('cdnproxy', 'udp dns $host failed: $e');
+
+    // 明文 UDP 查询：114 / 百度各算一个来源。
+    final udp = await Future.wait(
+      _dnsServers.map((server) => _queryOne(server, host)),
+    );
+    for (final list in udp) {
+      if (list.isNotEmpty) groups.add(list.toSet());
     }
-    return candidates;
+
+    // DoH：加密解析，作为独立来源参与交叉验证。
+    final doh = await Future.wait(_dohEndpoints.map((e) => _queryDoh(e, host)));
+    for (final list in doh) {
+      if (list.isNotEmpty) groups.add(list.toSet());
+    }
+
+    if (groups.length < _minAgreement) {
+      // 拿不到足够多的独立来源：不做猜测，交给调用方按域名直连。
+      if (groups.isNotEmpty) {
+        AppLogger.d('cdnproxy', '$host: only ${groups.length} source(s), skip');
+      }
+      return {};
+    }
+
+    final trusted = confirmByAgreement(groups, _minAgreement);
+    final total = {for (final g in groups) ...g}.length;
+    if (trusted.isEmpty) {
+      AppLogger.w(
+        'cdnproxy',
+        '$host: no IP agreed by $_minAgreement sources '
+            '(${groups.length} sources, $total candidates), '
+            'suspect dns poisoning',
+      );
+    } else if (trusted.length < total) {
+      AppLogger.d(
+        'cdnproxy',
+        '$host: dropped ${total - trusted.length} unconfirmed ip(s)',
+      );
+    }
+    return trusted;
+  }
+
+  /// DoH JSON 查询（RFC 8484 的 JSON 变体）：返回 A 记录。
+  /// 走 443 加密通道，不受本地污染 DNS 影响；失败按空结果处理。
+  Future<List<String>> _queryDoh(String endpoint, String host) async {
+    final client = HttpClient()..connectionTimeout = const Duration(seconds: 3);
+    try {
+      final uri = Uri.parse(
+        endpoint,
+      ).replace(queryParameters: {'name': host, 'type': 'A'});
+      final request = await client.getUrl(uri).timeout(_dohTimeout);
+      request.headers.set(HttpHeaders.acceptHeader, 'application/dns-json');
+      final response = await request.close().timeout(_dohTimeout);
+      if (response.statusCode != 200) {
+        await response.drain<void>();
+        return const [];
+      }
+      final body = await utf8.decodeStream(response).timeout(_dohTimeout);
+      final json = jsonDecode(body);
+      if (json is! Map) return const [];
+      final answers = json['Answer'];
+      if (answers is! List) return const [];
+      final result = <String>[];
+      for (final answer in answers) {
+        if (answer is! Map) continue;
+        // type 1 = A；CNAME 等其它类型跳过。
+        if (answer['type'] != 1) continue;
+        final data = answer['data'];
+        if (data is String && _isIPv4(data)) result.add(data);
+      }
+      return result;
+    } on Object catch (e) {
+      AppLogger.d('cdnproxy', 'doh $endpoint failed: $e');
+      return const [];
+    } finally {
+      client.close(force: true);
+    }
   }
 
   /// 解析 host 并返回最优 IP；无法解析时返回 null（调用方直接用域名）。
@@ -630,20 +765,19 @@ class CdnProxy {
     final candidates = kept.isEmpty ? all : kept;
     final best = candidates.length == 1
         ? candidates.first
-        : await _fastest(candidates, port) ?? candidates.first;
+        : await _fastest(candidates, port);
+    // 探测全部连不上：返回 null 让调用方按域名直连，不把流量打到握手
+    // 都失败的 IP 上。
+    if (best == null) {
+      AppLogger.d('cdnproxy', '$host:$port: no reachable candidate, direct');
+      return null;
+    }
     _cache[key] = _Choice(best, now);
     AppLogger.i(
       'cdnproxy',
       '$host:$port -> $best (${candidates.length} candidates)',
     );
     return best;
-  }
-
-  Future<List<String>> _dnsLookupAll(String host) async {
-    final lists = await Future.wait(
-      _dnsServers.map((server) => _queryOne(server, host)),
-    );
-    return lists.expand((e) => e).toSet().toList();
   }
 
   Future<List<String>> _queryOne(String server, String host) async {
@@ -723,6 +857,14 @@ class _StallSignal {
   final DateTime? lastRetry;
 }
 
+/// 某 host 的交叉验证后候选 IP（带解析时间，用于短期缓存）。
+class _CandidateSet {
+  const _CandidateSet(this.ips, this.at);
+
+  final Set<String> ips;
+  final DateTime at;
+}
+
 int _headerEnd(List<int> bytes) {
   for (var i = 3; i < bytes.length; i++) {
     if (bytes[i - 3] == 13 &&
@@ -743,6 +885,24 @@ bool _isLoopbackHost(String host) {
 /// 优选缓存键：同一 host 的 http/https 可能落在不同节点与不同端口，
 /// 只按 host 缓存会让后写入的结果覆盖先前的（探测用的端口也会错）。
 String _cacheKey(String host, int port) => '$host:$port';
+
+/// 交叉验证：只保留被至少 [minAgreement] 个**不同解析来源**同时返回的 IP。
+///
+/// 输入按来源分组（每组是一次独立解析的结果）。国内这类源被 DNS 污染时，
+/// 被污染的几个来源会给出一整组假地址、真实来源给出真实地址，二者几乎
+/// 不会重合，因此「多源一致」是识别假 IP 的有效信号。
+Set<String> confirmByAgreement(Iterable<Set<String>> groups, int minAgreement) {
+  final votes = <String, int>{};
+  for (final group in groups) {
+    for (final ip in group) {
+      votes[ip] = (votes[ip] ?? 0) + 1;
+    }
+  }
+  return votes.entries
+      .where((e) => e.value >= minAgreement)
+      .map((e) => e.key)
+      .toSet();
+}
 
 bool _isIPv4(String s) {
   final parts = s.split('.');
