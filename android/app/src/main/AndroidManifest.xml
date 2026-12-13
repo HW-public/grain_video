@@ -5,10 +5,15 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
     <!-- App 自升级：允许调起系统安装器 -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <!-- 预测性返回：把系统返回手势交给 Flutter 路由处理，否则系统在交付
+         事件前就用自己的窗口动画结束，PredictiveBackPageTransitionsBuilder
+         永远看不到 popGestureInProgress，手势返回只剩淡入淡出
+         （Android 13+ 需显式开启）。 -->
     <application
         android:label="禾禾影视"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher"
+        android:enableOnBackInvokedCallback="true"
         android:extractNativeLibs="false">
         <activity
             android:name=".MainActivity"
