@@ -75,5 +75,25 @@ void main() {
       expect(StreamInfo.parse('{"url":""}'), isNull);
       expect(StreamInfo.parse('not json'), isNull);
     });
+
+    test('hasNetwork 只在插件显式返回 network 对象时为真', () {
+      expect(
+        StreamInfo.parse('{"url":"https://a/b.m3u8"}')!.hasNetwork,
+        isFalse,
+      );
+      expect(
+        StreamInfo.parse(
+          '{"url":"https://a/b.m3u8","network":{"resolve":"trusted"}}',
+        )!.hasNetwork,
+        isTrue,
+      );
+      // 类型不符等同没声明。
+      expect(
+        StreamInfo.parse(
+          '{"url":"https://a/b.m3u8","network":"x"}',
+        )!.hasNetwork,
+        isFalse,
+      );
+    });
   });
 }

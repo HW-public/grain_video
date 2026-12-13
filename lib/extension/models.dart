@@ -231,6 +231,7 @@ class StreamInfo {
     this.headers = const {},
     this.resolve = StreamResolve.trusted,
     this.hosts = const {},
+    this.hasNetwork = false,
   });
 
   static StreamInfo? parse(String raw) {
@@ -255,6 +256,9 @@ class StreamInfo {
     var resolve = StreamResolve.trusted;
     final hosts = <String, List<String>>{};
     final rawNetwork = json['network'];
+    // 只有插件真的返回了 network 对象才算「声明过」，用于验收日志；
+    // 老插件不返回时保持 false，日志里也就不会出现这一行。
+    final hasNetwork = rawNetwork is Map;
     if (rawNetwork is Map) {
       resolve = StreamResolve.parse(rawNetwork['resolve']);
       final rawHosts = rawNetwork['hosts'];
@@ -275,6 +279,7 @@ class StreamInfo {
       headers: headers,
       resolve: resolve,
       hosts: hosts,
+      hasNetwork: hasNetwork,
     );
   }
 
@@ -289,6 +294,9 @@ class StreamInfo {
 
   /// 扩展声明的可用 IP（域名 → IPv4 列表）。宿主须 TLS 验证后才采用。
   final Map<String, List<String>> hosts;
+
+  /// 插件是否显式返回了 `network` 对象（验收日志用；不影响行为）。
+  final bool hasNetwork;
 
   /// 当前播放域名对应的扩展声明 IP（未声明时为空）。
   List<String> get declaredHosts {

@@ -93,6 +93,29 @@ class CdnProxy {
   /// 节点（它往往延迟低、只是带宽差）。选路成功或实际连通后清除。
   final Map<String, String> _avoid = {};
 
+  /// 扩展声明按系统 DNS 直连的播放地址（`network.resolve = "system"`）。
+  /// 这些 `host:port` 不做多源解析、不优选，[_pick] 直接返回 null 让上游
+  /// 按域名建连；代理仍照常转发（分片转发与本地播放列表需要它）。
+  final Set<String> _systemDns = {};
+
+  /// 声明该播放地址跳过宿主解析与优选，按系统 DNS 连接。
+  ///
+  /// 每次 open 前整组替换（[url] 为 null 即清空）：播放器是单例、同一时刻
+  /// 只播一路，粘性记录反而会在换源到同名域名时把 `trusted` 也误降级。
+  void useSystemDns(Uri? url) {
+    _systemDns.clear();
+    if (url == null) return;
+    if (url.scheme != 'https' && url.scheme != 'http') return;
+    final host = url.host;
+    if (_isIPv4(host)) return;
+    final port = url.port == 0 ? (url.scheme == 'https' ? 443 : 80) : url.port;
+    final key = _cacheKey(host, port);
+    _systemDns.add(key);
+    _cache.remove(key);
+    _avoid.remove(key);
+    AppLogger.i('cdnproxy', '$key: system DNS (extension declared)');
+  }
+
   /// 连续连接失败的 host（host → 失败记录）。死节点上 mpv 会持续重试，
   /// 每次都要等满 5s 超时；连续失败达到阈值后直接回 502 快速失败，
   /// 让播放器尽快走错误/换源路径，而不是让用户对着转圈干等几十秒。
@@ -462,6 +485,68 @@ class CdnProxy {
     }
   }
 
+  /// 采用扩展声明的 IP（`network.hosts`），TLS 验证通过后写入优选缓存。
+  ///
+  /// 扩展比 DNS 更了解自己的源，声明的 IP 优先使用；但**必须经过 TLS 握手
+  /// 验证**（SNI=原域名、校验证书），否则插件写错 IP 会直接黑屏。验证失败
+  /// 的跳过，一个都没过就什么也不写，让调用方回退到 [prefer]。
+  ///
+  /// 返回实际采用的 IP（未采用时为 null）。
+  Future<String?> adoptDeclared(
+    Uri url,
+    List<String> declared, {
+    Map<String, String> headers = const {},
+  }) async {
+    if (url.scheme != 'https' && url.scheme != 'http') return null;
+    final host = url.host;
+    if (_isIPv4(host) || declared.isEmpty) return null;
+    final port = url.port == 0 ? (url.scheme == 'https' ? 443 : 80) : url.port;
+    // https 走 TLS 实证；http 源没有证书可验，只能按连通性筛。
+    final verified = url.scheme == 'https'
+        ? await _verifyTls(host, port, declared.toSet())
+        : await _verifyTcp(port, declared);
+    if (verified.isEmpty) {
+      AppLogger.w(
+        'cdnproxy',
+        '$host: declared hosts all failed verification (${declared.length})',
+      );
+      return null;
+    }
+    // 按扩展给出的顺序取第一个通过验证的。
+    final chosen = declared.firstWhere(verified.contains);
+    _cache[_cacheKey(host, port)] = _Choice(chosen, DateTime.now());
+    _avoid.remove(_cacheKey(host, port));
+    // 声明了具体 IP 就不该再按系统 DNS 直连。
+    _systemDns.remove(_cacheKey(host, port));
+    AppLogger.i(
+      'cdnproxy',
+      '$host:$port -> $chosen (declared, ${verified.length}/${declared.length})',
+    );
+    return chosen;
+  }
+
+  /// 只做 TCP 连通性判断（http 源无证书可验）。
+  Future<Set<String>> _verifyTcp(int port, List<String> candidates) async {
+    final results = await Future.wait(
+      candidates.map((ip) async {
+        Socket? socket;
+        try {
+          socket = await Socket.connect(
+            ip,
+            port,
+            timeout: const Duration(seconds: 3),
+          );
+          return ip;
+        } on Object {
+          return null;
+        } finally {
+          socket?.destroy();
+        }
+      }),
+    );
+    return results.whereType<String>().toSet();
+  }
+
   /// 用真实分片/播放列表做**吞吐**探测，选出最快的 IP。
   ///
   /// 只看 TCP 握手 RTT 会选中「延迟低但带宽差」的节点（实测 209.142.71.11
@@ -486,6 +571,7 @@ class CdnProxy {
       final port = url.port == 0
           ? (url.scheme == 'https' ? 443 : 80)
           : url.port;
+      if (_systemDns.contains(_cacheKey(host, port))) return;
       final all = await _candidates(host, port);
       if (all.isEmpty) return;
       final key = _cacheKey(host, port);
@@ -811,6 +897,8 @@ class CdnProxy {
   Future<String?> _pick(String host, int port) async {
     if (_isIPv4(host)) return host;
     final key = _cacheKey(host, port);
+    // 扩展声明按系统 DNS：不做多源解析，返回 null 让上游按域名建连。
+    if (_systemDns.contains(key)) return null;
     final cached = _cache[key];
     final now = DateTime.now();
     if (cached != null && now.difference(cached.at) < _cacheTtl) {

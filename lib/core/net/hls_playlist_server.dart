@@ -31,7 +31,14 @@ class HlsPlaylistServer {
 
   /// 预取并过滤播放列表；成功返回本地 URL 与真实总时长，失败返回 null
   /// （调用方回退到原始地址）。
-  Future<PreparedHls?> prepare(String url, Map<String, String> headers) async {
+  ///
+  /// [viaProxy] 为 false 时（扩展声明 `resolve = "none"`，该源对中间人敏感）
+  /// 预取也直连，不经过本地 CDN 代理。
+  Future<PreparedHls?> prepare(
+    String url,
+    Map<String, String> headers, {
+    bool viaProxy = true,
+  }) async {
     final cached = _cache[url];
     if (cached != null) {
       // 命中过（含「无广告、无需处理」的负缓存）：正缓存 5 分钟，
@@ -46,14 +53,14 @@ class HlsPlaylistServer {
     try {
       final base = Uri.parse(url);
       var playlistUrl = base;
-      var text = await _fetch(playlistUrl, headers);
+      var text = await _fetch(playlistUrl, headers, viaProxy: viaProxy);
       if (text == null) return null;
 
       // 主播放列表：取第一个变体（本类源都是单档）。
       final variant = _firstVariant(text, playlistUrl);
       if (variant != null) {
         playlistUrl = variant;
-        final media = await _fetch(variant, headers);
+        final media = await _fetch(variant, headers, viaProxy: viaProxy);
         if (media == null) return null;
         text = media;
       }
@@ -81,12 +88,16 @@ class HlsPlaylistServer {
     }
   }
 
-  Future<String?> _fetch(Uri uri, Map<String, String> headers) async {
+  Future<String?> _fetch(
+    Uri uri,
+    Map<String, String> headers, {
+    bool viaProxy = true,
+  }) async {
     // 部分源的系统 DNS 解析极不稳定（真机实测 ppqrrs.com 5 次里只成功
     // 1 次，失败时 6s 都解析不出 IP）：https 优先走本地 CDN 代理
     // （自带 114/百度 DNS 兜底 + 节点优选），失败再回退直连。
     // 代理只支持 CONNECT（https），http 直接连。
-    final proxyUrl = uri.scheme == 'https'
+    final proxyUrl = viaProxy && uri.scheme == 'https'
         ? await CdnProxy.instance.ensureStarted()
         : null;
     if (proxyUrl != null) {

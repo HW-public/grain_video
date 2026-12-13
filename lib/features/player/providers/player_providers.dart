@@ -11,6 +11,7 @@ import 'package:media_kit_video/media_kit_video.dart';
 import '../../../core/exceptions/app_exception.dart';
 import '../../../core/net/cdn_proxy.dart';
 import '../../../core/net/hls_playlist_server.dart';
+import '../../../core/net/stream_routing.dart';
 import '../../../core/services/app_logger.dart';
 import '../../../core/settings/app_settings.dart';
 import '../../../data/db/repositories.dart';
@@ -871,11 +872,54 @@ class PlayerController extends Notifier<PlayerViewState> {
     // 用真实播放列表做吞吐探测选快节点（与下面的列表预取并行，最多等 3s）。
     // seek 触发的重开不重复探测（节点已选好，省掉 3s 等待）。
     // http 源同样探测：国内 maccms 源大量是 http，节点快慢差与 https 一样大。
-    final useCdn =
-        stream.url.startsWith('https://') || stream.url.startsWith('http://');
-    final preferFuture = refreshCdn && useCdn
-        ? CdnProxy.instance.prefer(Uri.parse(stream.url), stream.headers)
-        : Future<void>.value();
+    //
+    // 扩展可用 `network` 声明接管这段：`system`/`none` 明确表示「别优选」，
+    // 只有 `trusted`（默认）才走宿主的多源解析。见
+    // docs/plugin-network-contract.md。
+    if (stream.hasNetwork) {
+      AppLogger.i(
+        'player',
+        'network: resolve=${stream.resolve.name} '
+            'hosts=${stream.declaredHosts.length}',
+      );
+    }
+    // 扩展声明的固定 IP 优先：TLS 验证通过即写进优选缓存，后续连接直接
+    // 命中；全部验不过时什么都不写，行为回到 `resolve` 策略。下面的 3s
+    // 等待超时不会取消验证——验证在后台跑完照样写缓存，后续分片受益。
+    final declared = stream.declaredHosts;
+    // 每次 open 先重置代理侧的解析策略（单例播放器，上一集的声明不延续）。
+    // `hosts` 全部验证失败时按 `resolve` 回落，所以 system 也先打上标记；
+    // adoptDeclared 验证成功会写缓存并解除该标记。
+    final action = networkActionFor(stream, refreshCdn: refreshCdn);
+    final systemDns =
+        action == NetworkAction.systemDns ||
+        (action == NetworkAction.adoptDeclared &&
+            stream.resolve == StreamResolve.system);
+    CdnProxy.instance.useSystemDns(systemDns ? Uri.parse(stream.url) : null);
+    final Future<void> networkFuture = switch (action) {
+      // 声明 IP 全部验不过时按 resolve 回落：trusted 再补一次优选，
+      // 否则 _pick 的多源解析同样会生效，只是少了吞吐选路。
+      NetworkAction.adoptDeclared =>
+        CdnProxy.instance
+            .adoptDeclared(
+              Uri.parse(stream.url),
+              declared,
+              headers: stream.headers,
+            )
+            .then((chosen) {
+              if (chosen == null && stream.resolve == StreamResolve.trusted) {
+                return CdnProxy.instance.prefer(
+                  Uri.parse(stream.url),
+                  stream.headers,
+                );
+              }
+            }),
+      NetworkAction.prefer => CdnProxy.instance.prefer(
+        Uri.parse(stream.url),
+        stream.headers,
+      ),
+      NetworkAction.systemDns || NetworkAction.direct => Future<void>.value(),
+    };
 
     // 广告插播的 m3u8 会让 ffmpeg 时间轴重置 → mpv 跳回开头。用户没有
     // 自配代理时，先把播放列表取回来滤掉广告段，再由本地 HTTP 交给 mpv。
@@ -886,7 +930,11 @@ class PlayerController extends Notifier<PlayerViewState> {
       // 列表预取在起播关键路径上：最多等 6s，慢源先直接播（后台仍会
       // 完成过滤并缓存，下次打开生效）。
       final prepared = await HlsPlaylistServer.instance
-          .prepare(stream.url, stream.headers)
+          .prepare(
+            stream.url,
+            stream.headers,
+            viaProxy: stream.resolve != StreamResolve.none,
+          )
           .timeout(const Duration(seconds: 6), onTimeout: () => null);
       if (epoch != _requestEpoch) return;
       if (prepared != null) {
@@ -904,12 +952,13 @@ class PlayerController extends Notifier<PlayerViewState> {
       _resumePosition = Duration.zero;
       _seekApplied = true;
     }
-    await preferFuture.timeout(const Duration(seconds: 3), onTimeout: () {});
+    await networkFuture.timeout(const Duration(seconds: 3), onTimeout: () {});
     if (epoch != _requestEpoch) return;
     await _applyProxy(
       player,
       originalUrl: stream.url,
       localPlaylist: localPlaylist,
+      resolve: stream.resolve,
     );
     if (epoch != _requestEpoch) return;
     await player.open(
@@ -1003,6 +1052,7 @@ class PlayerController extends Notifier<PlayerViewState> {
       headers: stream.headers,
       resolve: stream.resolve,
       hosts: stream.hosts,
+      hasNetwork: stream.hasNetwork,
     );
   }
 
@@ -1050,19 +1100,31 @@ class PlayerController extends Notifier<PlayerViewState> {
   ///   流不走它，避免明文 absolute-form 请求被拒）；
   /// - lavf 选项同时带 `http_proxy`，让 HLS 分片请求也走同一出口。
   ///
+  /// [resolve] 来自扩展 `network` 声明：`none` 表示该源对中间人敏感，
+  /// 连本地透明转发也不要，完全直连。`system` 仍注入代理——它只关掉了
+  /// 「优选」，分片转发还要靠代理。见 docs/plugin-network-contract.md。
+  ///
   /// mpv 是原生 ffmpeg 网络栈，不走 dart:io 全局代理，只能单独下发属性。
   Future<void> _applyProxy(
     Player player, {
     required String originalUrl,
     required bool localPlaylist,
+    StreamResolve resolve = StreamResolve.trusted,
   }) async {
     final platform = player.platform;
     if (platform == null) return; // Web：不需要。
     final native = platform as dynamic;
-    var proxyUrl = ref.read(proxyProvider).url ?? '';
+    final userProxy = ref.read(proxyProvider).url ?? '';
+    var proxyUrl = userProxy;
     var lavf = _lavfDemuxerOptions;
 
-    if (localPlaylist) {
+    // 用户显式配了代理就尊重用户设置：扩展的 `none` 只关掉宿主自带的
+    // 本地代理，不覆盖用户自己的选择。
+    final direct = resolve == StreamResolve.none && userProxy.isEmpty;
+    if (direct) {
+      // 完全直连：不启代理、不下发任何 http_proxy。
+      proxyUrl = '';
+    } else if (localPlaylist) {
       // 本地播放列表（127.0.0.1）不能走全局 http-proxy，否则会回环到
       // 代理自身；分片仍走 lavf 层的 http_proxy。
       proxyUrl = '';
@@ -1175,9 +1237,12 @@ class PlayerController extends Notifier<PlayerViewState> {
         // 分片请求就会走新节点，不用等 30s 起播看门狗。
         if (buffering && state.started && !_userPaused) {
           final active = _activeStream;
-          // 用户自配代理时流量不走 CdnProxy，换节点无意义。
+          // 用户自配代理时流量不走 CdnProxy，换节点无意义；
+          // 扩展声明 system/none 时也没有宿主优选可换。
           final customProxy = ref.read(proxyProvider).url ?? '';
-          if (active != null && customProxy.isEmpty) {
+          if (active != null &&
+              customProxy.isEmpty &&
+              active.resolve == StreamResolve.trusted) {
             unawaited(
               CdnProxy.instance.reportStall(
                 Uri.parse(active.url),
@@ -1566,6 +1631,7 @@ class PlayerController extends Notifier<PlayerViewState> {
         player,
         originalUrl: _activeStream?.url ?? '',
         localPlaylist: _activeLocalPlaylist,
+        resolve: _activeStream?.resolve ?? StreamResolve.trusted,
       );
       if (epoch != _requestEpoch) return;
       // 先截下当前帧盖住黑屏，起播后再撤掉。

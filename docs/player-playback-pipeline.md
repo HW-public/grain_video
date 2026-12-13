@@ -128,6 +128,36 @@ http_persistent=1,http_multiple=1[,http_proxy=http://127.0.0.1:<port>]
 
 设置里配置了代理时优先使用用户代理，不启用本地优选与播放列表过滤。
 
+### 3.6 扩展声明接管（`network`）
+
+扩展可以在 `watch` 返回值里声明网络策略，宿主据此决定是否做上述优选。
+契约见 [plugin-network-contract.md](plugin-network-contract.md)；宿主侧决策
+集中在 `lib/core/net/stream_routing.dart`（纯函数，单测覆盖）：
+
+| 声明 | 选路 | 代理注入 |
+| --- | --- | --- |
+| 未声明 / `trusted` | 多源解析 + 吞吐优选 | 是 |
+| `hosts` 命中播放域名 | 用声明 IP（TLS 验证通过者） | 是 |
+| `system` | 按系统 DNS，跳过污染解析与优选 | 是（分片转发需要） |
+| `none` | 直连 | 否 |
+
+- `hosts` 的验证在 `CdnProxy.adoptDeclared` 内做：逐个 IP 用原域名做 SNI
+  握手，取扩展给出的顺序里第一个通过的；全部失败不写缓存，行为回到
+  `resolve` 策略；
+- `system` 由 `CdnProxy.useSystemDns()` 标记当前播放地址，`_pick` 对其
+  直接返回 null（上游按域名建连），代理仍照常转发；
+- 每次 open 前重置该标记（单例播放器，上一集的声明不延续）；
+- `none` 连 `ensureStarted()` 都不调用——该源对中间人敏感或本身是 mp4 直链；
+  用户显式配了代理时以用户代理为准（扩展声明不覆盖用户设置）；
+- HLS 广告过滤与 `network` 无关，任何策略下都生效。
+- 卡顿反馈闭环只在 `trusted` 下启用（`system`/`none` 没有宿主优选可换）。
+
+### 3.7 扩展接口
+
+`watch` 返回值可选的 `network` 字段由 `StreamInfo.parse` 解析，
+`hasNetwork` 标记插件是否显式声明过（仅用于验收日志
+`[I] [player] network: resolve=… hosts=N`）。
+
 ## 4. HLS 广告断点过滤
 
 `lib/core/net/hls_playlist_server.dart`。
@@ -226,6 +256,9 @@ debug 构建打开 `MPVLogLevel.debug`，并订阅 `player.stream.log` 过滤
 | `[hlsfilter] filtered ... (8141s)` | 播放列表已过滤并记录真实总时长 |
 | `[cdnproxy] prefer host -> ip (xxxKB/s of n/m)` | 吞吐探测选中的节点 |
 | `[cdnproxy] host: dropped N unconfirmed ip(s)` | 交叉验证丢弃单源地址（疑似污染） |
+| `[cdnproxy] host:port -> ip (declared, n/m)` | 采用扩展声明的 IP（TLS 验证通过 n 个） |
+| `[cdnproxy] host:port: system DNS (extension declared)` | 扩展声明按系统 DNS 直连 |
+| `[player] network: resolve=… hosts=N` | 插件声明了 `network`；未声明的插件不打印 |
 | `[cdnproxy] no IP agreed ... suspect dns poisoning` | 全部候选无多源一致，按域名直连 |
 | `[cdnproxy] all N candidate(s) failed, fall back to direct` | 所有节点取流失败，清缓存直连 |
 | `[cdnproxy] stall xN on host:port, reselect (drop ip)` | 卡顿反馈触发换节点 |
@@ -259,13 +292,16 @@ release 构建不输出以上调试日志。
 
 | 文件 | 职责 |
 | --- | --- |
-| `lib/core/net/cdn_proxy.dart` | 本地 CONNECT 代理、多 DNS 候选、吞吐探测、回环转发 |
+| `lib/core/net/cdn_proxy.dart` | 本地 CONNECT 代理、多 DNS 候选、吞吐探测、回环转发、扩展声明 IP |
+| `lib/core/net/stream_routing.dart` | 按扩展 `network` 声明决定选路动作（纯函数） |
 | `lib/core/net/hls_playlist_server.dart` | 播放列表预取/过滤/本地服务、总时长解析 |
 | `lib/features/player/providers/player_providers.dart` | mpv 调优、代理接入、seek/重开/冻结帧、时间轴夹紧 |
 | `lib/features/player/widgets/player_controls.dart` | 竖屏进度条（松手提交） |
 | `lib/features/player/widgets/player_immersive_controls.dart` | 全屏进度条（轨道手势 + 松手提交） |
 | `lib/features/player/widgets/player_video_area.dart` | 冻结帧覆盖层 |
 
-测试：`test/core/net/cdn_proxy_test.dart`（DNS 报文、authority 解析）、
+测试：`test/core/net/cdn_proxy_test.dart`（DNS 报文、authority 解析、污染判据、
+卡顿反馈）、`test/core/net/stream_routing_test.dart`（网络声明 → 选路动作）、
 `test/core/net/hls_playlist_test.dart`（广告过滤、安全兜底、总时长）、
+`test/extension/stream_info_test.dart`（`network` 字段解析）、
 `test/features/player/player_seekbar_test.dart`（缓冲层与已播层渲染）。
