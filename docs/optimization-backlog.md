@@ -72,8 +72,8 @@ P2 = 体验/质量（有空再做）。成本：小 / 中 / 大。
 - **证据**：`plugin_manager.dart:37-44` `build()` 里 microtask `load()`；`main.dart:86-94`
   又显式 `load()`；`load()` 无单飞，`_sync()`（`:48-53`）直接覆盖状态、不 dispose 被替换的
   实例。
-- **影响**：启动 WASM 编译/实例化翻倍；被覆盖实例泄漏到进程结束；`mergedLatest` 被
-  失效两次、全插件 `callLatest` 拉两轮。
+- **影响**：启动 WASM 编译/实例化翻倍；被覆盖实例泄漏到进程结束；首页各源 `callLatest`
+  被失效两次、拉两轮。
 - **修法**：去掉其一的自动 load，或加 `Future<void>? _loading` 单飞；`_sync` 按 package
   差集 `dispose()`。改后跑 `plugin_manager_test.dart` / `extensions_page_test.dart`。
 
@@ -169,8 +169,8 @@ P2 = 体验/质量（有空再做）。成本：小 / 中 / 大。
    `_requestEpoch` 防串台、`saveProgress` 门控、「退页后 30s 重试」。
 2. **DownloadManager 运行时**：并发闸、同任务双 resume、pause/resume 竞态、进度节流
    语义、`doneSegments` 与落盘顺序。
-3. **跨页数据新鲜度**：写历史/收藏/追番后首页与我的 provider 更新；`mergedLatest`
-   交错顺序与部分/全部失败分支。
+3. **跨页数据新鲜度**：写历史/收藏/追番后首页与我的 provider 更新；`pluginLatest`
+   各源独立加载、单源失败隔离与下拉刷新分支。
 
 ## 建议批次
 
