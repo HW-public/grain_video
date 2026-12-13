@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -35,6 +36,9 @@ abstract final class AppUpdater {
     ),
   );
 
+  /// 单次检查请求的总时限（镜像涓流续命时 connect/receive 超时都不触发）。
+  static const Duration _requestTimeout = Duration(seconds: 20);
+
   /// 发版时随 Release 发布的元数据文件（tag + 是否强制）。
   /// `/releases/latest/download/...` 不消耗 GitHub API 配额，
   /// 可绕开匿名 API 每小时 60 次的限流（真机 403 实测）。
@@ -57,10 +61,12 @@ abstract final class AppUpdater {
     for (final prefix in _mirrorPrefixes) {
       final host = prefix.isEmpty ? 'github.com' : Uri.parse(prefix).host;
       try {
-        final res = await _dio.get<String>(
-          prefix + _latestJsonUrl,
-          options: Options(responseType: ResponseType.plain),
-        );
+        final res = await _dio
+            .get<String>(
+              prefix + _latestJsonUrl,
+              options: Options(responseType: ResponseType.plain),
+            )
+            .timeout(_requestTimeout);
         final map = jsonDecode(res.data ?? '') as Map<String, dynamic>;
         final tag = (map['tag'] as String? ?? '').trim();
         if (tag.isEmpty) continue;
@@ -105,9 +111,11 @@ abstract final class AppUpdater {
     String tag,
   ) async {
     try {
-      final res = await _dio.get<Map<String, dynamic>>(
-        'https://api.github.com/repos/HW-public/grain_video/releases/tags/$tag',
-      );
+      final res = await _dio
+          .get<Map<String, dynamic>>(
+            'https://api.github.com/repos/HW-public/grain_video/releases/tags/$tag',
+          )
+          .timeout(_requestTimeout);
       var body = (res.data?['body'] as String? ?? '').trim();
       if (body.startsWith('[force]')) body = body.substring(7).trimLeft();
       final published = (res.data?['published_at'] as String? ?? '').trim();
@@ -146,7 +154,9 @@ abstract final class AppUpdater {
     for (final prefix in _mirrorPrefixes) {
       final host = prefix.isEmpty ? 'api.github.com' : Uri.parse(prefix).host;
       try {
-        final res = await _dio.get<Map<String, dynamic>>(prefix + _repoApi);
+        final res = await _dio
+            .get<Map<String, dynamic>>(prefix + _repoApi)
+            .timeout(_requestTimeout);
         final release = AppRelease.fromGitHubJson(res.data!);
         if (release != null) {
           AppLogger.i('update', 'latest <- $host tag=${release.tagName}');
@@ -201,7 +211,12 @@ abstract final class AppUpdater {
     '',
   ];
 
+  /// 单源下载总时限。receiveTimeout 只是**块间隔**：镜像以 1B/秒涓流
+  /// 续命时永远不触发。用块间回调里的 Stopwatch 判总预算（K-18）。
+  static const Duration _perSourceDownloadBudget = Duration(minutes: 3);
+
   /// 下载 APK（镜像链同上），[onProgress] 回调 0~1。
+  /// 每源独立计时总预算，超时取消该源（CancelToken）并换下一个。
   static Future<File> downloadApk(
     AppRelease release, {
     void Function(double progress)? onProgress,
@@ -217,23 +232,45 @@ abstract final class AppUpdater {
     Object? lastError;
     for (final prefix in prefixes) {
       final host = prefix.isEmpty ? 'github.com' : Uri.parse(prefix).host;
+      final cancel = CancelToken();
+      final sourceWatch = Stopwatch()..start();
+      Timer? deadlineTimer;
       try {
         AppLogger.i('update', 'apk download via $host');
         // 先归零：换源时进度条不能停在上一源的数值，连接阶段也要有反馈。
         onProgress?.call(0);
+        // 绝对截止：即便 onReceiveProgress 不再回调（对端停发/涓流），
+        // 计时器仍会取消请求，不让该源无限续命。
+        deadlineTimer = Timer(_perSourceDownloadBudget, () {
+          if (!cancel.isCancelled) {
+            AppLogger.w(
+              'update',
+              'apk $host exceeded ${_perSourceDownloadBudget.inMinutes}min, cancel',
+            );
+            cancel.cancel('per-source timeout');
+          }
+        });
         var lastMilestone = -1;
         await _dio.download(
           prefix + release.apkUrl,
           file.path,
+          cancelToken: cancel,
           // 单块间隔超时：镜像卡住时尽快换下一个源（全局 receiveTimeout 30s 太钝）。
           options: Options(receiveTimeout: const Duration(seconds: 15)),
           onReceiveProgress: (received, total) {
+            if (sourceWatch.elapsed > _perSourceDownloadBudget) {
+              if (!cancel.isCancelled) cancel.cancel('per-source timeout');
+              return;
+            }
             if (total <= 0) return;
             final progress = received / total;
             final milestone = ((progress * 100) ~/ 10) * 10;
             if (milestone != lastMilestone) {
               lastMilestone = milestone;
-              AppLogger.i('update', 'apk $host $milestone%');
+              AppLogger.i(
+                'update',
+                'apk $host $milestone% (${sourceWatch.elapsed.inSeconds}s)',
+              );
             }
             onProgress?.call(progress);
           },
@@ -246,6 +283,14 @@ abstract final class AppUpdater {
       } on Object catch (e) {
         lastError = e;
         AppLogger.w('update', 'apk download via $host failed', e);
+        // 取消后残留的半截文件必须清掉，否则下一源拿它当完整产物校验。
+        try {
+          if (await file.exists()) await file.delete();
+        } on Object {
+          // 清理失败不阻塞换源。
+        }
+      } finally {
+        deadlineTimer?.cancel();
       }
     }
     AppLogger.e('update', 'apk download failed', lastError);

@@ -39,6 +39,9 @@ Future<void> main() async {
   ProxyService.install();
   // 日志系统：回读历史错误日志（重启后可查）。
   unawaited(AppLogger.init());
+  // 落盘改为合并批次：切后台/即将退出前必须把待写批次冲出去，
+  // 否则最后几条错误日志可能留在内存里随进程消失。
+  WidgetsBinding.instance.addObserver(_LogFlushObserver());
   // 下载完成通知（Android；初始化失败静默）。
   unawaited(NotificationService.init());
 
@@ -64,12 +67,25 @@ Future<void> main() async {
   if (isDesktop) {
     // 桌面端必须先亮窗再慢慢初始化——waitUntilReadyToShow 会等就绪才显示，
     // 那时早已切到主应用，启动页将不可见。
-    await windowManager.ensureInitialized();
-    unawaited(windowManager.show());
-    unawaited(windowManager.focus());
+    // 平台通道可能无响应（K-05）：超时/失败不阻塞启动，后续调用静默失败。
+    try {
+      await windowManager.ensureInitialized().timeout(
+        const Duration(seconds: 2),
+      );
+      unawaited(windowManager.show());
+      unawaited(windowManager.focus());
+    } on Object catch (e) {
+      AppLogger.w('startup', 'windowManager init failed', e);
+    }
   }
 
-  await AppSettings.load();
+  // 设置读取在 3s 兜底之外（K-05）：shared_preferences 平台通道无响应时
+  // 启动页会永久钉死。超时/失败保持默认设置继续，代理按已读值或默认值。
+  try {
+    await AppSettings.load().timeout(const Duration(seconds: 3));
+  } on Object catch (e) {
+    AppLogger.w('startup', 'AppSettings.load timeout/failed, use defaults', e);
+  }
   splashProgress.value = 0.15;
   ProxyService.update(
     AppSettings.proxyEnabled ? AppSettings.proxyMode : 'direct',
@@ -132,4 +148,18 @@ Future<void> main() async {
       ),
     ),
   );
+}
+
+/// 进程进入后台/退出前冲掉日志待写批次（事件循环内的合并窗口）。
+class _LogFlushObserver extends WidgetsBindingObserver {
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    // inactive 先于 paused/hidden 到达，覆盖「切后台后被杀」的路径。
+    if (state == AppLifecycleState.inactive ||
+        state == AppLifecycleState.paused ||
+        state == AppLifecycleState.hidden ||
+        state == AppLifecycleState.detached) {
+      unawaited(AppLogger.flush());
+    }
+  }
 }

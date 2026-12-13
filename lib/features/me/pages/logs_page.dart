@@ -24,6 +24,33 @@ class _LogsPageState extends State<LogsPage> {
   String? _tag; // null = 全部
   final _scroll = ScrollController();
 
+  /// 过滤结果缓存：只有日志版本或筛选条件变化才重算，
+  /// 父级/主题重建不再全量复制 1000 条（K-23）。
+  List<LogEntry> _visible = const [];
+  List<String> _tags = const [];
+  int _cachedVersion = -1;
+  LogLevel? _cachedLevel;
+  String? _cachedTag;
+
+  void _refreshIfStale(int version) {
+    if (version == _cachedVersion &&
+        _level == _cachedLevel &&
+        _tag == _cachedTag) {
+      return;
+    }
+    _cachedVersion = version;
+    _cachedLevel = _level;
+    _cachedTag = _tag;
+    final all = AppLogger.entries;
+    _tags = {for (final e in all) e.tag}.toList()..sort();
+    _visible = [
+      for (final e in all)
+        if ((_level == null || e.level == _level) &&
+            (_tag == null || e.tag == _tag))
+          e,
+    ];
+  }
+
   /// 级别徽标色（语义色，不随主题：E红/W橙/I绿/D灰，帧 259:2）。
   static const _levelColors = {
     LogLevel.error: Color(0xFFE0624C),
@@ -58,15 +85,10 @@ class _LogsPageState extends State<LogsPage> {
       appBar: AppBar(title: Text(FlutterI18n.translate(context, 'logs.title'))),
       body: ValueListenableBuilder<int>(
         valueListenable: AppLogger.version,
-        builder: (context, _, _) {
-          final all = AppLogger.entries;
-          final tags = {for (final e in all) e.tag}.toList()..sort();
-          final visible = [
-            for (final e in all)
-              if ((_level == null || e.level == _level) &&
-                  (_tag == null || e.tag == _tag))
-                e,
-          ];
+        builder: (context, logVersion, _) {
+          _refreshIfStale(logVersion);
+          final tags = _tags;
+          final visible = _visible;
           // 新日志滚到底（帧：时间升序，最新在底部）。
           WidgetsBinding.instance.addPostFrameCallback((_) {
             if (_scroll.hasClients) {

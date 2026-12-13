@@ -39,10 +39,10 @@ void main() {
     expect(entries.last.message, 'msg 1004');
   });
 
-  test('错误级落盘：写入文件且重启回读', () async {
+  test('错误级落盘：批量 flush 后写入文件且重启回读', () async {
     AppLogger.e('db', 'migration exploded');
-    // 落盘是异步 append，让出一拍。
-    await Future<void>.delayed(const Duration(milliseconds: 50));
+    // 落盘改为 200ms 合并批次：测试显式 flush，避免等待窗口。
+    await AppLogger.flush();
     final file = File('${tmp.path}/logs/error.log');
     expect(await file.exists(), isTrue);
     expect(await file.readAsString(), contains('migration exploded'));

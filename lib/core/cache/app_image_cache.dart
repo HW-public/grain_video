@@ -34,14 +34,26 @@ abstract final class AppImageCache {
   }
 
   /// 当前磁盘占用（字节）；目录不可读时返回 0。
+  /// 并发 stat（上限 32），不逐文件串行 await（K-19：进「我的」时调用）。
   static Future<int> sizeBytes() async {
     try {
       final dir = await cacheDir();
       if (!await dir.exists()) return 0;
-      var total = 0;
+      final files = <File>[];
       await for (final entity in dir.list(recursive: true)) {
-        if (entity is File) {
-          total += await entity.length();
+        if (entity is File) files.add(entity);
+      }
+      var total = 0;
+      for (var i = 0; i < files.length; i += 32) {
+        final chunk = files.sublist(
+          i,
+          i + 32 > files.length ? files.length : i + 32,
+        );
+        final sizes = await Future.wait(
+          chunk.map((f) => f.length().catchError((Object _) => 0)),
+        );
+        for (final s in sizes) {
+          total += s;
         }
       }
       return total;

@@ -162,3 +162,47 @@ UI/Riverpod、存储/日志/启动。目标是**卡死类**问题（永久转圈
 4. **K-05**（启动页兜底没覆盖设置读取）—— 唯一能把启动页永久钉死的路径。
 5. **K-07**（DNS 链总预算）—— 每个新域名首连必经，最不可控的一段。
 6. **K-08 / K-09**（首屏全量构建、翻页无闸）—— 用户可稳定复现的掉帧/请求风暴。
+
+---
+
+## 修复记录（2026-12-13，全部 20 条已落地）
+
+应用侧 26 文件 + 新增 `lib/core/nav/push_guard.dart`；引擎侧 4 文件 + 1 新测试，
+已同步到 `.deps`（无需重编原生库）。门禁：app 173 通过，引擎根 44 通过，
+harness 168 通过 / 9 跳过。
+
+| # | 修法要点 |
+|---|---|
+| K-01 | 引擎 `_pumpAsync` 每次 await 吃剩余预算 + `_disposed` 早退；应用侧 `PluginManager` 按实例在途计数，`installBytes`/`removePlugin`/`reload` 先 `_waitIdle` 再 dispose |
+| K-02 | `screenshot` 1s 超时，失败降级不盖冻结帧并**继续 open** |
+| K-03 | 分片正文 `body.stream.timeout(20s)`（块间空闲）+ 单段重试 2 次（退避 1s/2s）；`_activeCount` 归还路径仍唯一（finally） |
+| K-04 | `_playlistAlive` 整段 6s 预算，`getUrl/close/drain` 各取剩余；超时 `close(force:true)` |
+| K-05 | `AppSettings.load()` 3s、桌面 `windowManager.ensureInitialized()` 2s，超时用默认值继续 |
+| K-06 | 引擎 `memoryPtr <= 0` 时不执行回调，直接回零结果；`readBytes` 在服务 worker 回调时禁止回退同步 `memory.view` |
+| K-07 | DNS 系统/UDP/DoH 三源并行，总预算 6s，TLS 3s 分 8 路；空结果 30s 负缓存（最坏 12.7s → ≤6s） |
+| K-08 | 首页改 `CustomScrollView` + 每源 `SliverMasonryGrid` 懒构建；比例采样改 `ResizeImage(width:64)`。20 源 ×12 卡首帧建卡 240 → 42 |
+| K-09 | `SourceLatest._loadingMore` 在途闸，页码只在闸内提交 |
+| K-10 | 安装成功后先乐观移除待更新项，再 `unawaited(refresh())`，按钮不再等清单 |
+| K-11 | `pluginLatestProvider` 保留 `select` 单条目（无关插件变更 0 次重算）。**不用 `autoDispose`**：启动预取无监听者，取到即被释放、结果丢弃（实测 `[build, dispose, data]`） |
+| K-12 | xpath 改 `registerPending + Isolate.run`（传字节、isolate 内 utf8 解码），形状不变 |
+| K-13 | 统一 `_playerCall` 超时：open 15s，stop/pause/seek/setRate 5s；`dispose` 按上游 #1430 不动 |
+| K-14 | 图片 body 流 20s 总截止（`_withDeadline`），onDone/onError/onCancel 只关闭一次 |
+| K-15 | worker 发起的 host 结果 `postEventResponse` 成功后即移除；pump 死锁判定加 5s 宽限 |
+| K-16 | 熔断加 `reset()` + 60s 冷却半开探测；`dispose` 前先 reset 再移除 |
+| K-17 | 已评估不可达（未启用 fuel），仅加注释约束「启用 fuel 前须并入 Rust」 |
+| K-18 | `plugin_updater` / `app_updater` 每源独立 `CancelToken` + 硬截止（清单 20s、wasm 30s、APK 3min） |
+| K-19 | `deleteSync` → 异步；大 JSON（>64KB）`Isolate.run` 解码；缓存统计 32 并发 stat |
+| K-20 | 首包 `moveNext`/`flush` 各 5s，`_measure` 5s 总时限；失败销毁 client，杜绝半开泄漏 |
+| K-21 | `pushOnce` 按 location + 500ms 窗去重；一级 tab 仍 `context.go` |
+| K-22 | 收藏/历史改 `ListView.builder` |
+| K-23 | 日志改串行链 + 微任务批量 flush，生命周期切后台即 flush；会话内 1MB 上限；`version` 同轮只 +1 |
+
+### 仍未处理（本次范围外，留档）
+
+- `media_kit` 的 `player.dispose()` 仍无超时（上游 #1430 竞态窗口），热重启/退出时
+  理论上仍可能占锁待上游修。
+- `CdnProxy._upstreamToClient/_clientToUpstream` 转发隧道无空闲超时，半死上游可长期
+  占用两端 socket。
+- `_fetchPlaylistText` 各阶段各 4s、`_pick` 的 `_fastest` 各候选 0.7s，均无总预算。
+- 日志批量 flush 在进程被 `kill -9`/ANR 强杀时仍可能丢同轮未落盘的少量条目
+  （已用微任务窗口 + 生命周期 flush 三层缓解）。

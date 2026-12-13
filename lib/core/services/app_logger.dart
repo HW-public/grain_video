@@ -49,14 +49,32 @@ abstract final class AppLogger {
   static const int _cap = 1000;
   static const int _maxFileBytes = 256 * 1024;
 
+  /// 会话内 error.log 字节上限：超出后截断前半（重启时另有 [_maxFileBytes]
+  /// 的截断，两者独立——本上限防止长会话把文件无限写大）。
+  static const int _sessionFileBytes = 1024 * 1024;
+
   static final ListQueue<LogEntry> _ring = ListQueue();
   static File? _errorFile;
 
-  /// 日志版本号：任何写入/清空 +1，查看页据此重建。
-  static final ValueNotifier<int> version = ValueNotifier(0);
+  /// 落盘串行链：一次 flush 一次 append，避免并发 open/append/close。
+  static Future<void> _writeChain = Future<void>.value();
 
-  /// 当前全部日志（旧→新）。
-  static List<LogEntry> get entries => List.unmodifiable(_ring);
+  /// 待落盘的错误条目（同一事件循环内的突发合并为一批写入，K-23）。
+  static final List<LogEntry> _pending = [];
+  static bool _flushScheduled = false;
+
+  /// 当前 error.log 已知字节数（会话内上限判断用）。
+  static int _fileBytes = 0;
+
+  /// 日志版本号：任何写入/清空 +1，查看页据此重建。
+  /// 同一事件循环内的多次写入只通知一次（尾随微任务补发），
+  /// 避免高频日志把页面重建刷爆。
+  static final ValueNotifier<int> version = ValueNotifier(0);
+  static bool _notifyScheduled = false;
+
+  /// 当前全部日志（旧→新）。惰性视图：只读转发内存环，不复制。
+  /// 1000 条量级下 `List.unmodifiable` 每帧重建的分配也值得省。
+  static List<LogEntry> get entries => UnmodifiableListView(_ring);
 
   /// 启动初始化：装载错误日志文件（重启后可查历史错误）。
   /// [dir] 测试注入用；缺省应用支持目录。失败静默（不阻塞启动）。
@@ -66,18 +84,24 @@ abstract final class AppLogger {
       final logDir = Directory('${base.path}${Platform.pathSeparator}logs');
       await logDir.create(recursive: true);
       _errorFile = File('${logDir.path}${Platform.pathSeparator}error.log');
+      // 换目录（测试）时旧 pending 不得写进新文件。
+      _pending.clear();
+      _flushScheduled = false;
       if (await _errorFile!.exists()) {
         // 截断：超上限只留后半（按行对齐）。
         final len = await _errorFile!.length();
+        _fileBytes = len;
         if (len > _maxFileBytes) {
           // 按字符数截半：文件长度是字节数，中文日志下不能当 substring 下标
           // （会 RangeError，被外层静默吞掉，error.log 永不截断）。
           final text = await _errorFile!.readAsString();
           final tail = text.substring(text.length ~/ 2);
           final firstNewline = tail.indexOf('\n');
-          await _errorFile!.writeAsString(
-            firstNewline > 0 ? tail.substring(firstNewline + 1) : tail,
-          );
+          final kept = firstNewline > 0
+              ? tail.substring(firstNewline + 1)
+              : tail;
+          await _errorFile!.writeAsString(kept);
+          _fileBytes = kept.length;
         }
         // 回读历史错误进环（解析失败的行跳过）。仅供「运行日志」查看，
         // 不再镜像到控制台，否则旧插件错误会在热重启日志里伪装成新请求。
@@ -128,20 +152,81 @@ abstract final class AppLogger {
       debugPrint('[${entry.levelLetter}] [${entry.tag}] ${entry.message}');
     }
     if (persist && entry.level == LogLevel.error) {
-      unawaited(_persist(entry));
+      _pending.add(entry);
+      _scheduleFlush();
     }
-    version.value++;
+    _notify();
   }
 
-  static Future<void> _persist(LogEntry entry) async {
-    try {
-      await _errorFile?.writeAsString(
-        '${_serialize(entry)}\n',
-        mode: FileMode.append,
-      );
-    } on Object {
-      // 落盘失败不影响内存环。
+  /// 落盘合并：同一事件循环内的突发错误一次性 append（避免每条 error
+  /// 独立 open/append/close）。微任务而非 Timer：不产生跨帧悬挂的计时器，
+  /// widget 测试与热重启都不留尾。
+  static void _scheduleFlush() {
+    if (_flushScheduled) return;
+    _flushScheduled = true;
+    scheduleMicrotask(() {
+      _flushScheduled = false;
+      unawaited(_flush());
+    });
+  }
+
+  /// 通知节流：同一事件循环内多次写入只 +1；若有写入落在回调执行之后，
+  /// 再补一个微任务保证「最后一次写入后必然通知」。
+  static void _notify() {
+    if (_notifyScheduled) {
+      // 已有尾随通知在途，它会把最新状态一并带出。
+      return;
     }
+    _notifyScheduled = true;
+    scheduleMicrotask(() {
+      _notifyScheduled = false;
+      // 微任务执行期间若有新写入（_append 跑到这里之后），会再次调度。
+      version.value++;
+    });
+  }
+
+  /// 批量 flush：串行链上一次 append 一批，避免每条 error 独立 open/close。
+  static Future<void> _flush() {
+    final batch = List<LogEntry>.of(_pending);
+    _pending.clear();
+    if (batch.isEmpty) return _writeChain;
+    return _writeChain = _writeChain.then((_) async {
+      final file = _errorFile;
+      if (file == null) return;
+      try {
+        final text = StringBuffer();
+        for (final e in batch) {
+          text
+            ..write(_serialize(e))
+            ..write('\n');
+        }
+        await file.writeAsString(text.toString(), mode: FileMode.append);
+        _fileBytes += text.length;
+        if (_fileBytes > _sessionFileBytes) await _trimSessionFile(file);
+      } on Object {
+        // 落盘失败不影响内存环。
+      }
+    });
+  }
+
+  /// 会话内超上限：读全文按字符截半（中文按字节计长），回写并校正计数。
+  static Future<void> _trimSessionFile(File file) async {
+    try {
+      final text = await file.readAsString();
+      final tail = text.substring(text.length ~/ 2);
+      final firstNewline = tail.indexOf('\n');
+      final kept = firstNewline > 0 ? tail.substring(firstNewline + 1) : tail;
+      await file.writeAsString(kept);
+      _fileBytes = kept.length;
+    } on Object {
+      // 截断失败不阻塞后续写入。
+    }
+  }
+
+  /// 把待落盘条目立即写出（进程退出/测试收尾用）。
+  static Future<void> flush() async {
+    _flushScheduled = false;
+    await _flush();
   }
 
   /// 序列化：`ISO时间|E|tag|消息`（消息可含 |，解析按前 3 段切）。
@@ -182,11 +267,18 @@ abstract final class AppLogger {
   /// 清空内存环与错误日志文件。
   static Future<void> clear() async {
     _ring.clear();
+    _fileBytes = 0;
+    // 丢弃待写批次，并等串行链上在途的一次 append 完成后再删文件，
+    // 否则排队的 append 会把旧日志写回来。
+    _pending.clear();
+    _flushScheduled = false;
+    await _writeChain;
     try {
       if (await _errorFile?.exists() ?? false) await _errorFile!.delete();
     } on Object {
       // 删除失败不阻塞清空。
     }
+    _notifyScheduled = false;
     version.value++;
   }
 
