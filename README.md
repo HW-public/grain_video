@@ -33,8 +33,9 @@
   （http / xpath / crypto / log），线性内存隔离 + 燃料（指令数）上限，
   沙箱为 VM 级硬保证
 - 插件分发：[grain_plugins](https://github.com/HW-public/grain_plugins)
-  的 `plugins-latest` Release（`manifest.json` + wasm 附件），经 GitHub 加速
-  镜像链下载，逐源短超时；宿主校验 sha256 + Ed25519 签名后才安装
+  的**版本 Release**（`v*` tag，`manifest.json` + wasm 附件）；宿主拉
+  `releases/latest/download/manifest.json` 自动跟随最新正式版本，经 GitHub
+  加速镜像链下载，逐源短超时；校验 sha256 + Ed25519 签名后才安装
 - Android 端 wasm 原生库构建见 [android/README.md](android/README.md)
 
 ## 技术栈与架构

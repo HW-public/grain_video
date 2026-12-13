@@ -32,13 +32,15 @@ class PluginUpdater {
              ),
            );
 
-  /// 插件 Release 地址（grain_plugins 仓库的 plugins-latest tag）。
-  /// 不再走 raw/ 目录，直接从 Release 附件下载，版本可回溯。
-  static const String releaseBaseUrl =
-      'https://github.com/HW-public/grain_plugins/releases/download/plugins-latest/';
-
-  /// 官方清单地址（Release 附件）。
-  static const String defaultManifestUrl = '${releaseBaseUrl}manifest.json';
+  /// 插件清单地址：GitHub 的 `releases/latest/download` 会 302 到最新一次
+  /// **正式版本**（`v*` tag）的附件，宿主无需知道具体版本号。
+  ///
+  /// grain_plugins 已取消 `plugins-latest` 滚动发布，发插件版本一律打 `v*`
+  /// tag；清单里每条插件的 `url` 也随之固化为该版本地址，因此「清单是哪个
+  /// 版本、wasm 就下哪个版本」天然一致，不会出现清单与产物错配。
+  static const String defaultManifestUrl =
+      'https://github.com/HW-public/grain_plugins/releases/latest/download/'
+      'manifest.json';
 
   /// 镜像链：GitHub 加速前缀 + 官方 Release 直连。
   /// jsDelivr 只代理仓库文件，不代理 Release 附件，故不再使用。

@@ -194,4 +194,53 @@ void main() {
     // 类型不对：按空串处理，不抛。
     expect(parse({'icon': 42})!.icon, '');
   });
+
+  test('默认清单地址跟随最新正式版本', () {
+    // grain_plugins 已取消 plugins-latest 滚动发布，改由 releases/latest
+    // 302 到最新 v* 版本；写死 tag 会让 App 永远停在旧清单。
+    expect(
+      PluginUpdater.defaultManifestUrl,
+      'https://github.com/HW-public/grain_plugins/releases/latest/download/'
+      'manifest.json',
+    );
+    // 镜像链是「前缀 + 完整 URL」：latest 地址必须原样参与拼接。
+    final urls = PluginUpdater.mirrorUrls(PluginUpdater.defaultManifestUrl);
+    expect(urls.last, PluginUpdater.defaultManifestUrl); // 官方直连兜底
+    expect(
+      urls.first,
+      'https://ghfast.top/${PluginUpdater.defaultManifestUrl}',
+    );
+  });
+
+  test('版本化清单的额外顶层字段不影响条目解析', () {
+    // v* 版本发布新增 distVersion/versioned/commit 等字段；
+    // 宿主只读 plugins[]，多余字段必须被忽略。
+    final json = <String, Object?>{
+      'schema': 1,
+      'distVersion': 'v0.0.1',
+      'versioned': true,
+      'commit': 'a' * 40,
+      'commitShort': 'aaaaaaa',
+      'branch': 'HEAD',
+      'subject': 'feat: x',
+      'generatedAt': '2026-12-13T13:38:39Z',
+      'plugins': [
+        {
+          'package': 'p',
+          'name': 'P',
+          'version': '0.1.0',
+          'file': 'p.wasm',
+          'url': 'https://x/v0.0.1/p.wasm',
+          'sha256': 'ab' * 32,
+          'signature': 'cd' * 64,
+        },
+      ],
+    };
+    final releases = [
+      for (final e in json['plugins'] as List) PluginRelease.fromJson(e),
+    ].whereType<PluginRelease>().toList();
+    expect(releases, hasLength(1));
+    expect(releases.single.version, '0.1.0');
+    expect(releases.single.url, 'https://x/v0.0.1/p.wasm');
+  });
 }
