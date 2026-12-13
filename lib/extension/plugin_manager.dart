@@ -243,20 +243,17 @@ class PluginManager extends Notifier<List<PluginEntry>> {
   /// 「慢源不至于白失败」。真正卡死的由 epoch 中断在 budget×1.2 兜底。
   static const Duration backgroundTimeout = Duration(seconds: 15);
 
-  /// 让引擎的 epoch 预算与本次调用预算对齐（+20% 余量）。
+  /// epoch 预算不在这里按次设置。
   ///
-  /// 引擎的 epoch 中断按墙钟 trap 死循环 guest，默认 30s。若 App 侧传了
-  /// 更紧的 10s（后台路径）而脉冲仍按 30s，慢插件会白占 20s。这里在每次
-  /// 调用前把预算压到与 timeout 一致——留 20% 余量，保证正常插件不会因为
-  /// 「墙钟比耗时略紧」被误杀，真正的死循环仍在预算附近被掐。
-  void _applyCallBudget(PluginEntry entry, Duration timeout) {
-    final budget = timeout * 1.2;
-    try {
-      entry.plugin.setGuestCallBudget(budget);
-    } on Object {
-      // 未启用 epoch 中断或实例已释放：静默跳过（不影响本次调用）。
-    }
-  }
+  /// `setGuestCallBudget` 走 frb 的 **同步** FFI，且引擎侧要拿实例锁；
+  /// 当同一实例正在 worker 线程上跑 guest 调用（`callLatest` 与
+  /// `callSearch` 并发，如首页多源 + 源主页）时，主 isolate 调它会一直等锁
+  /// —— 真机 2026-12-13 表现为点按 5s 无响应、系统弹「应用无响应」(ANR)，
+  /// 主线程栈停在 `grain_wasm_instance_id_set_epoch_deadline_ticks`。
+  ///
+  /// 引擎在 `instantiate` 时已把每实例预算设为默认 30s，并在 Rust 侧每次
+  /// `call_guest` 进入时用 store 内保存的值刷新 deadline；单次调用的时间
+  /// 上限由 `pump` 的 [timeout] 参数在 Dart 侧保证。因此无需逐次下发。
 
   /// 调 latest；插件域异常在边界统一转成应用异常体系。
   Future<List<BangumiItem>> callLatest(
@@ -264,7 +261,6 @@ class PluginManager extends Notifier<List<PluginEntry>> {
     int page, {
     Duration timeout = defaultTimeout,
   }) async {
-    _applyCallBudget(entry, timeout);
     return _guard(entry, 'callLatest', () async {
       final raw = await entry.plugin.callLatest(page, timeout: timeout);
       return BangumiItem.parseList(raw);
@@ -276,7 +272,6 @@ class PluginManager extends Notifier<List<PluginEntry>> {
     String keyword, {
     Duration timeout = defaultTimeout,
   }) async {
-    _applyCallBudget(entry, timeout);
     return _guard(entry, 'callSearch', () async {
       final raw = await entry.plugin.callSearch(keyword, timeout: timeout);
       return BangumiItem.parseList(raw);
@@ -289,7 +284,6 @@ class PluginManager extends Notifier<List<PluginEntry>> {
     String url, {
     Duration timeout = defaultTimeout,
   }) async {
-    _applyCallBudget(entry, timeout);
     return _guard(entry, 'callDetail', () async {
       final raw = await entry.plugin.callDetail(url, timeout: timeout);
       return BangumiDetail.parse(raw);
@@ -302,7 +296,6 @@ class PluginManager extends Notifier<List<PluginEntry>> {
     String url, {
     Duration timeout = defaultTimeout,
   }) async {
-    _applyCallBudget(entry, timeout);
     return _guard(entry, 'callWatch', () async {
       final raw = await entry.plugin.callWatch(url, timeout: timeout);
       return StreamInfo.parse(raw);
