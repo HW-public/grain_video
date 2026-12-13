@@ -129,7 +129,7 @@ class CdnProxy {
   /// 给非 mpv 的 HTTP 流量（图片等）复用同一套防污染解析：dart:io 的
   /// `HttpClient` 走系统 DNS，对这类源会拿到 Facebook 网段的假地址。
   /// 返回空表示不信任任何候选，调用方应按域名直连。
-  Future<Set<String>> resolveTrusted(String host) => _candidates(host);
+  Future<Set<String>> resolveTrusted(String host) => _candidates(host, 443);
 
   /// 播放器反馈一次缓存欠载（卡顿）。
   ///
@@ -483,11 +483,11 @@ class CdnProxy {
     final host = url.host;
     if (_isIPv4(host)) return;
     try {
-      final all = await _candidates(host);
-      if (all.isEmpty) return;
       final port = url.port == 0
           ? (url.scheme == 'https' ? 443 : 80)
           : url.port;
+      final all = await _candidates(host, port);
+      if (all.isEmpty) return;
       final key = _cacheKey(host, port);
       final avoid = _avoid[key];
       // 同时排除本次传入的坏节点与上次播放反馈标记的劣化节点。
@@ -635,29 +635,33 @@ class CdnProxy {
 
   /// 收集候选 IP，并剔除疑似被 DNS 污染的结果。
   ///
-  /// 每个解析源的结果单独计数：某 IP 必须被至少 [_minAgreement] 个**不同
-  /// 来源**同时解析出来才采信。单个来源独有的地址一律丢弃——国内这类源
-  /// 被污染的典型表现就是某一家（乃至系统 DNS + 阿里）返回一整组假地址。
+  /// 两个判据叠加（满足其一即采信）：
+  /// 1. **多源一致**：某 IP 被至少 [_minAgreement] 个独立来源同时返回；
+  /// 2. **TLS 实证**：用原域名做 SNI 能握手成功——这是最可靠的信号，
+  ///    被污染的假地址（Facebook/Dropbox 网段）不会为本站域名出示有效证书。
   ///
-  /// 只有一个来源可用（其它源超时）时不采信任何结果，返回空让调用方
-  /// 直接按域名连接：宁可让系统网络栈自己处理，也不主动连假 IP。
-  Future<Set<String>> _candidates(String host) {
-    final cached = _resolved[host];
+  /// 为什么需要第 2 条：实测这类源只有 114 返回真实地址，系统 DNS、百度、
+  /// 阿里、DoH 全部投毒，多源一致永远凑不齐票。TLS 握手才是唯一稳定判据。
+  ///
+  /// 只有单个来源时不采信，返回空让调用方按域名直连。
+  Future<Set<String>> _candidates(String host, int port) {
+    final key = _cacheKey(host, port);
+    final cached = _resolved[key];
     if (cached != null && DateTime.now().difference(cached.at) < _resolveTtl) {
       return Future.value(cached.ips);
     }
-    return _resolving[host] ??= () async {
+    return _resolving[key] ??= () async {
       try {
-        final ips = await _resolveCandidates(host);
-        _resolved[host] = _CandidateSet(ips, DateTime.now());
+        final ips = await _resolveCandidates(host, port);
+        _resolved[key] = _CandidateSet(ips, DateTime.now());
         return ips;
       } finally {
-        _resolving.remove(host);
+        _resolving.remove(key);
       }
     }();
   }
 
-  Future<Set<String>> _resolveCandidates(String host) async {
+  Future<Set<String>> _resolveCandidates(String host, int port) async {
     // 每个来源一个集合（集合内部去重），来源之间独立。
     final groups = <Set<String>>[];
 
@@ -687,36 +691,86 @@ class CdnProxy {
       if (list.isNotEmpty) groups.add(list.toSet());
     }
 
-    if (groups.length < _minAgreement) {
-      // 拿不到足够多的独立来源：不做猜测，交给调用方按域名直连。
-      if (groups.isNotEmpty) {
-        AppLogger.d('cdnproxy', '$host: only ${groups.length} source(s), skip');
-      }
-      return {};
-    }
+    if (groups.isEmpty) return {};
 
-    final trusted = confirmByAgreement(groups, _minAgreement);
-    final total = {for (final g in groups) ...g}.length;
+    // 判据 1：多源一致。
+    final agreed = confirmByAgreement(groups, _minAgreement);
+    // 判据 2：TLS 实证。对「未被多源确认」的候选做一次真实握手（SNI=域名），
+    // 能成功握手的就是真节点。假地址（Facebook/Dropbox 等）不会为本域名
+    // 出示证书，握手必定失败；TCP 黑路由也会在这一步超时。
+    final all = <String>{for (final g in groups) ...g};
+    final unconfirmed = all.difference(agreed);
+    final verified = await _verifyTls(host, port, unconfirmed);
+
+    final trusted = {...agreed, ...verified};
     if (trusted.isEmpty) {
       AppLogger.w(
         'cdnproxy',
-        '$host: no IP agreed by $_minAgreement sources '
-            '(${groups.length} sources, $total candidates), '
-            'suspect dns poisoning',
+        '$host: no IP passed agreement or TLS verify '
+            '(${groups.length} sources, ${all.length} candidates)',
       );
-    } else if (trusted.length < total) {
-      AppLogger.d(
+    } else {
+      AppLogger.i(
         'cdnproxy',
-        '$host: dropped ${total - trusted.length} unconfirmed ip(s)',
+        '$host: trusted ${trusted.length}/${all.length} '
+            '(agreed=${agreed.length}, tls=${verified.length})',
       );
     }
     return trusted;
   }
 
+  /// 已确认被污染的网段（DNS 投毒返回的常见落地）。
+  ///
+  /// `31.13.x` / `157.240.x` / `69.63.180.x` / `173.252.x` 等是 Facebook
+  /// 的地址，`108.160.x` 是 Dropbox，`0.0.0.0` 是黑洞。这类地址不可能
+  /// 为影视源域名提供证书，直接排除，省掉一次 3s 的握手超时。
+  static bool _isPoisonedSubnet(String ip) => isPoisonedSubnet(ip);
+
+  /// 并发验证候选 IP 能否用 [host] 完成 TLS 握手（SNI 正确、证书有效）。
+  ///
+  /// 只测 https 端口；http 源（端口 80）无法做 TLS 验证，只能靠多源一致。
+  Future<Set<String>> _verifyTls(
+    String host,
+    int port,
+    Set<String> candidates,
+  ) async {
+    if (port != 443 || candidates.isEmpty) return {};
+    final probes = candidates.where((ip) => !_isPoisonedSubnet(ip)).toList();
+    if (probes.isEmpty) return {};
+    final results = await Future.wait(
+      probes.map((ip) async {
+        Socket? raw;
+        try {
+          raw = await Socket.connect(
+            ip,
+            port,
+            timeout: const Duration(seconds: 3),
+          );
+          final secure = await SecureSocket.secure(
+            raw,
+            host: host, // SNI + 证书校验按原域名
+          ).timeout(const Duration(seconds: 4));
+          secure.destroy();
+          return ip;
+        } on Object {
+          return null;
+        } finally {
+          raw?.destroy();
+        }
+      }),
+    );
+    return results.whereType<String>().toSet();
+  }
+
   /// DoH JSON 查询（RFC 8484 的 JSON 变体）：返回 A 记录。
   /// 走 443 加密通道，不受本地污染 DNS 影响；失败按空结果处理。
   Future<List<String>> _queryDoh(String endpoint, String host) async {
-    final client = HttpClient()..connectionTimeout = const Duration(seconds: 3);
+    // 必须 DIRECT：全局 HttpOverrides 会把 HttpClient 接到用户代理上，
+    // 而部分代理对 DoH 端点直接 RST（实测设备上 1.12.12.12/doh.pub 被重置，
+    // 同一网络里系统 curl 却是 200）。这里绕过 HttpOverrides 取裸客户端。
+    final client = HttpClient()
+      ..findProxy = ((_) => 'DIRECT')
+      ..connectionTimeout = const Duration(seconds: 3);
     try {
       final uri = Uri.parse(
         endpoint,
@@ -763,7 +817,7 @@ class CdnProxy {
       return cached.ip;
     }
 
-    final all = await _candidates(host);
+    final all = await _candidates(host, port);
     if (all.isEmpty) return null;
     // 播放反馈标记的劣化节点不参与 RTT 探测：它往往延迟低但带宽差，
     // 不排除的话换节点后会立刻又选中它。
@@ -894,7 +948,6 @@ bool _isLoopbackHost(String host) {
 String _cacheKey(String host, int port) => '$host:$port';
 
 /// 交叉验证：只保留被至少 [minAgreement] 个**不同解析来源**同时返回的 IP。
-///
 /// 输入按来源分组（每组是一次独立解析的结果）。国内这类源被 DNS 污染时，
 /// 被污染的几个来源会给出一整组假地址、真实来源给出真实地址，二者几乎
 /// 不会重合，因此「多源一致」是识别假 IP 的有效信号。
@@ -909,6 +962,25 @@ Set<String> confirmByAgreement(Iterable<Set<String>> groups, int minAgreement) {
       .where((e) => e.value >= minAgreement)
       .map((e) => e.key)
       .toSet();
+}
+
+/// 是否属于已知的 DNS 投毒落地网段（Facebook/Dropbox/黑洞）。
+///
+/// 这些网段的地址不可能为影视源域名出示有效证书，TLS 验证前直接剔除，
+/// 省掉一次 3s 的连接/握手超时。
+bool isPoisonedSubnet(String ip) {
+  final parts = ip.split('.');
+  if (parts.length != 4) return false;
+  final a = int.tryParse(parts[0]) ?? -1;
+  final b = int.tryParse(parts[1]) ?? -1;
+  if (a <= 0) return true; // 0.0.0.0 / 非法
+  if (a == 31 && b == 13) return true; // Facebook
+  if (a == 157 && b == 240) return true; // Facebook
+  if (a == 69 && b == 63) return true; // Facebook
+  if (a == 173 && b == 252) return true; // Facebook
+  if (a == 66 && b == 220) return true; // Facebook
+  if (a == 108 && b == 160) return true; // Dropbox
+  return false;
 }
 
 bool _isIPv4(String s) {

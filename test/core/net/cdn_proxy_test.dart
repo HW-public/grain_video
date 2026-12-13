@@ -95,6 +95,34 @@ void main() {
     });
   });
 
+  group('isPoisonedSubnet', () {
+    test('识别 DNS 投毒常见落地网段', () {
+      for (final ip in [
+        '31.13.95.38', // Facebook
+        '157.240.1.9', // Facebook
+        '69.63.180.173', // Facebook
+        '173.252.12.5', // Facebook
+        '66.220.1.1', // Facebook
+        '108.160.166.61', // Dropbox
+        '0.0.0.0', // 黑洞
+      ]) {
+        expect(isPoisonedSubnet(ip), isTrue, reason: ip);
+      }
+    });
+
+    test('真实图床/CDN 网段不误伤', () {
+      for (final ip in [
+        '172.247.250.182',
+        '23.225.140.69',
+        '162.209.128.126',
+        '216.180.234.222',
+        '173.244.209.150',
+      ]) {
+        expect(isPoisonedSubnet(ip), isFalse, reason: ip);
+      }
+    });
+  });
+
   group('parseDnsAResponse', () {
     test('skips CNAME and returns A records', () {
       final b = BytesBuilder();
