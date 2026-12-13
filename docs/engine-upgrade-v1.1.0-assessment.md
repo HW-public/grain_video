@@ -95,7 +95,7 @@ v1.1.0 的判定逻辑（`host_runtime.dart:415-455`）：
 |---|---|---|
 | `epochInterruption` | `true` | 按墙钟掐死死循环；fuel 只算指令数，长阻塞调用拦不住 |
 | `epochTickMillis` | 默认 100 | 精度足够，开销可忽略 |
-| `setGuestCallBudget` | 后台 10s / 用户点击 30s | 与 app 现有的 timeout 分层对齐 |
+| `setGuestCallBudget` | **不在 App 侧逐次调用** | 它是同步 FFI 且要拿实例锁；同实例并发调用时会把主 isolate 卡死（真机 2026-12-13 ANR）。预算由引擎 instantiate 默认值 + `pump(timeout:)` 保证 |
 | `maxMemoryBytes` | 默认 16 MiB（或按 metadata） | 防插件吃爆内存；超限是 `memory.grow` 失败 → `SandboxError` |
 | `offMainIsolate` | **保持默认 true** | UI 不再被 guest 卡住（我们上轮审查的 R2-10 由引擎根治） |
 | `allowedHosts` | 建议按 metadata 站点传 | 补上 R2-23 的 SSRF 白名单；v0.2 插件才需要 |
@@ -173,7 +173,7 @@ GRAIN_ENGINE_TARBALL=<下载的本地路径> bash tool/fetch_engine.sh
 | **P0** | 只升 `.deps` + `.engine-version`，**代码一行不改**，先验证「默认参数下行为不变」 | 低 | 改回 1.0.0 重拉 |
 | **P1** | 加 `abiFilters`（armv7 兜底） | 低 | 还原 gradle |
 | **P2** | 补 `PermissionError` / `CircuitOpenError` 映射 + i18n | 低 | 单文件回滚 |
-| **P3** | 开 `epochInterruption` + `setGuestCallBudget` | 中（可能让现有插件超时） | 关掉即回 |
+| **P3** | 开 `epochInterruption`（**不逐次下发 call budget**，见 §4） | 中（可能让现有插件超时） | 关掉即回 |
 | **P4** | 真机全链路（3 插件 + 播放 + 下载） | — | — |
 
 **P0 是关键验证点**：如果 TS 插件没声明 `abiVersion`，P0 之后一切照旧；
