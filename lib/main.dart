@@ -78,7 +78,7 @@ Future<void> main() async {
   );
 
   // 启动页真加载（用户拍板 2026-11-26，主流 App 同款）：插件装载 +
-  // 首页首屏数据预取（合并流 + hero 轮播的历史/追更），进首页即见内容；
+  // 首页首屏数据预取（各源最新列表 + hero 轮播的历史/追更），进首页即见内容；
   // 上限 3s，弱网不卡启动页。单项失败静默（首页自走错误态）。
   Future<void> quiet(Future<Object?> f) =>
       f.then((_) {}, onError: (Object _) {});
@@ -89,7 +89,12 @@ Future<void> main() async {
           .load()
           .then((_) {
             splashProgress.value = 0.5; // 插件装载完成
-            return container.read(mergedLatestProvider.future);
+            return Future.wait([
+              for (final e in container.read(pluginManagerProvider))
+                quiet(
+                  container.read(pluginLatestProvider(e.info.package).future),
+                ),
+            ]);
           })
           .then((_) => splashProgress.value = 0.85), // 首屏数据到手
     ),

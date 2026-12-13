@@ -26,48 +26,23 @@ final followsProvider = FutureProvider<List<Follow>>((ref) async {
   return ref.watch(followsRepositoryProvider).list(sourcePackages: installed);
 });
 
-/// 跨源条目：内容 + 所属插件包名（点跳详情取 src 用）。
-typedef SourcedItem = ({BangumiItem item, String sourcePackage});
-
-/// 首页合并「最近更新」：全部插件 latest 第一页并发拉取，按源轮流交错混排。
-/// 单插件失败不影响其余源（该源缺席混排）；全部失败抛错由分区错误态呈现。
-final mergedLatestProvider = FutureProvider<List<SourcedItem>>((ref) async {
+/// 单个源的 latest 第一页：首页「最近更新」按扩展独立加载的数据单元。
+///
+/// 每个已装扩展各持一个实例——加载互不阻塞、失败互不牵连，慢源不会再
+/// 拖住首屏；每源只拉第一页（懒加载，不做无限翻页）。
+final pluginLatestProvider = FutureProvider.family<List<BangumiItem>, String>((
+  ref,
+  package,
+) async {
   final entries = ref.watch(pluginManagerProvider);
-  var succeeded = 0;
-  Object? firstError;
-  final results = await Future.wait(
-    entries.map((e) async {
-      try {
-        final items = await ref
-            .read(pluginManagerProvider.notifier)
-            .callLatest(e, 1, timeout: PluginManager.backgroundTimeout);
-        succeeded++;
-        return (entry: e, items: items);
-      } on Object catch (err) {
-        // 单源失败不影响其它源，但要留痕；全部失败交给分区错误态。
-        firstError ??= err;
-        AppLogger.w('home', 'latest failed: ${e.info.package}', err);
-        return (entry: e, items: const <BangumiItem>[]);
-      }
-    }),
-  );
-  if (entries.isNotEmpty && succeeded == 0) {
-    throw firstError ?? StateError('all sources failed');
-  }
-  // 按源轮流交错（源 A1 B1 C1 A2 B2 C2…），避免头部被单一源占满。
-  final maxLen = results.fold(
-    0,
-    (m, r) => r.items.length > m ? r.items.length : m,
-  );
-  final merged = <SourcedItem>[];
-  for (var i = 0; i < maxLen; i++) {
-    for (final r in results) {
-      if (i < r.items.length) {
-        merged.add((item: r.items[i], sourcePackage: r.entry.info.package));
-      }
-    }
-  }
-  return merged;
+  final entry = entries.where((e) => e.info.package == package).firstOrNull;
+  if (entry == null) return const [];
+  final items = await ref
+      .read(pluginManagerProvider.notifier)
+      .callLatest(entry, 1, timeout: PluginManager.backgroundTimeout);
+  // 每源单独留痕：「首页少了某个扩展」要能分清是没拉到还是没渲染。
+  AppLogger.i('home', 'latest $package=${items.length}');
+  return items;
 });
 
 /// 追更新鲜化（每会话一次）：后台静默刷新追番条目的总集数。

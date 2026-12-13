@@ -10,7 +10,7 @@ import '../../../core/widgets/async_view.dart';
 import '../../../extension/plugin_manager.dart';
 import '../providers/home_providers.dart';
 import '../widgets/continue_watching_section.dart';
-import '../widgets/merged_latest_section.dart';
+import '../widgets/latest_sections.dart';
 
 /// 首页（设计稿「首页」4:31，无 AppBar）：
 /// 继续观看 hero → 追更提醒 → 各插件「最近更新」两列网格 → 底部导航。
@@ -19,13 +19,15 @@ import '../widgets/merged_latest_section.dart';
 class HomePage extends ConsumerWidget {
   const HomePage({super.key});
 
-  /// 下拉刷新：继续观看 + 追更提醒 + 合并「最近更新」并发重拉。
+  /// 下拉刷新：继续观看 + 追更提醒 + 各扩展最新列表并发重拉。
   Future<void> _refresh(WidgetRef ref) async {
     try {
       await Future.wait([
         ref.refresh(recentWatchProvider.future),
         ref.refresh(followsProvider.future),
-        ref.refresh(mergedLatestProvider.future),
+        // 每个已装扩展一个分区，逐个重拉（单源失败由该分区错误态兜住）。
+        for (final e in ref.read(pluginManagerProvider))
+          ref.refresh(pluginLatestProvider(e.info.package).future),
       ]);
     } on Object catch (e) {
       // RefreshIndicator 不会消费 onRefresh 的错误；这里兜底留痕，
@@ -57,8 +59,9 @@ class HomePage extends ConsumerWidget {
             if (plugins.isEmpty)
               const _NoPlugins()
             else
-              // 用户拍板：多源合并为单一「最近更新」分区（不再按源分多个区）。
-              const MergedLatestSection(),
+              // 用户 2026-12-13：每个已安装扩展各出一个「最近更新」分区，
+              // 各自独立懒加载（慢源不拖首屏，装几个源就出几个分区）。
+              const LatestSections(),
           ],
         ),
       ),
