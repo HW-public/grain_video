@@ -1066,17 +1066,25 @@ class CdnProxy {
     try {
       socket = await RawDatagramSocket.bind(InternetAddress.anyIPv4, 0);
       final id = Random().nextInt(0x10000);
-      socket.send(buildDnsQueryA(id, host), InternetAddress(server), 53);
       final completer = Completer<Uint8List?>();
-      sub = socket.listen((event) {
-        if (event != RawSocketEvent.read || completer.isCompleted) return;
-        final datagram = socket?.receive();
-        if (datagram == null) return;
-        final data = datagram.data;
-        if (data.length < 12) return;
-        if (((data[0] << 8) | data[1]) != id) return;
-        completer.complete(data);
-      });
+      // send 失败（无网络路由时 errno 101）在 Dart 里走 socket 的 stream
+      // error 通道而不是同步抛出；必须监听 onError，否则会变成 zone 级
+      // 未捕获异常（真机日志实测）。
+      sub = socket.listen(
+        (event) {
+          if (event != RawSocketEvent.read || completer.isCompleted) return;
+          final datagram = socket?.receive();
+          if (datagram == null) return;
+          final data = datagram.data;
+          if (data.length < 12) return;
+          if (((data[0] << 8) | data[1]) != id) return;
+          completer.complete(data);
+        },
+        onError: (Object _) {
+          if (!completer.isCompleted) completer.complete(null);
+        },
+      );
+      socket.send(buildDnsQueryA(id, host), InternetAddress(server), 53);
       final data = await completer.future.timeout(
         _dnsTimeout,
         onTimeout: () => null,
