@@ -20,7 +20,7 @@ abstract final class MeRoutes {
   static const String history = '/me/history';
   static const String favorites = '/me/favorites';
   static const String downloads = AppRoutes.downloads;
-  static const String follows = '/me/follows';
+  static const String follows = AppRoutes.meFollows;
   static const String settingsAppearance = '/me/settings/appearance';
   static const String settingsProxy = '/me/settings/proxy';
   static const String settingsCache = '/me/settings/cache';

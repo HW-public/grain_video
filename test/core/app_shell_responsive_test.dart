@@ -7,6 +7,9 @@ import 'package:grain_video/core/widgets/app_side_rail.dart';
 
 /// 导航形态只由窗口宽度决定：手机/平板竖屏用底导，平板横屏/桌面用 Rail。
 void main() {
+  Finder _labelLike(String zh, String en) => find.byWidgetPredicate(
+    (w) => w is Text && (w.data == zh || w.data == en),
+  );
   Future<void> pumpAt(WidgetTester tester, Size size) async {
     tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 1;
@@ -40,6 +43,17 @@ void main() {
     expect(find.text('首页'), findsOneWidget);
     expect(find.text('搜索'), findsOneWidget);
     expect(find.text('我的'), findsOneWidget);
+    // 宽屏多出的「我的」快捷入口（用户拍板 2026-12-14）。
+    // 测试环境默认 en，故中英文都算命中。
+    expect(_labelLike('扩展管理', 'Extensions'), findsOneWidget);
+    expect(_labelLike('追番列表', 'Following'), findsOneWidget);
+  });
+
+  testWidgets('竖屏底导不显示 Rail 快捷入口', (tester) async {
+    await pumpAt(tester, const Size(768, 1024));
+    expect(find.byType(AppBottomNav), findsOneWidget);
+    expect(_labelLike('扩展管理', 'Extensions'), findsNothing);
+    expect(_labelLike('追番列表', 'Following'), findsNothing);
   });
 
   testWidgets('桌面 1440 展开品牌信息的 Rail', (tester) async {
@@ -58,11 +72,7 @@ void main() {
       Size(1440, 900), // 桌面
     ]) {
       await pumpAt(tester, size);
-      expect(
-        tester.takeException(),
-        isNull,
-        reason: '$size 出现布局异常',
-      );
+      expect(tester.takeException(), isNull, reason: '$size 出现布局异常');
     }
   });
 }

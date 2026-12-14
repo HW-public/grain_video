@@ -2,9 +2,11 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_i18n/flutter_i18n.dart';
 import 'package:go_router/go_router.dart';
 
 import 'core/layout/breakpoints.dart';
+import 'core/routes.dart';
 import 'core/services/notification_service.dart';
 import 'core/update/update_check.dart';
 import 'core/widgets/app_bottom_nav.dart';
@@ -90,6 +92,20 @@ class _HeHeAppShellState extends State<HeHeAppShell> {
               showBrandText:
                   MediaQuery.sizeOf(context).width >=
                   AppSideRail.brandTextMinWidth,
+              // 宽屏把「我的」里的常用入口提到一级（用户拍板 2026-12-14）；
+              // 竖屏底导仍是 首页/搜索/我的 三项。
+              shortcuts: [
+                AppRailShortcut(
+                  icon: Icons.extension_outlined,
+                  label: FlutterI18n.translate(context, 'me.extensions'),
+                  onTap: () => GoRouter.of(context).push(AppRoutes.extensions),
+                ),
+                AppRailShortcut(
+                  icon: Icons.live_tv_outlined,
+                  label: FlutterI18n.translate(context, 'me.follows'),
+                  onTap: () => GoRouter.of(context).push(AppRoutes.meFollows),
+                ),
+              ],
             ),
             Expanded(
               child: SafeArea(

@@ -2,6 +2,20 @@ import 'package:material_ui/material_ui.dart';
 
 import '../theme/tokens.dart';
 
+/// Rail 上「我的」里的快捷入口（用户拍板 2026-12-14）：宽屏 Rail 比底导宽裕，
+/// 把扩展管理、追番列表提到一级；竖屏底导仍保持 首页/搜索/我的 三项。
+class AppRailShortcut {
+  const AppRailShortcut({
+    required this.icon,
+    required this.label,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final String label;
+  final VoidCallback onTap;
+}
+
 /// 左侧一级导航（平板横屏 / 桌面，设计稿「iPad首页-横屏」`rail` 与
 /// 「桌面首页」`rail-bg` 同构）：顶部品牌标 + 纵向导航项，右侧一条分隔线。
 ///
@@ -13,10 +27,14 @@ class AppSideRail extends StatelessWidget {
     required this.currentIndex,
     required this.onSelect,
     this.showBrandText = false,
+    this.shortcuts = const [],
   });
 
   final int currentIndex;
   final ValueChanged<int> onSelect;
+
+  /// 插在「搜索」与「我的」之间的快捷入口。
+  final List<AppRailShortcut> shortcuts;
 
   /// 品牌标右侧是否显示 App 名与副标题：桌面帧有（`rail-name`/`rail-sub`），
   /// 平板帧只有 logo。
@@ -118,7 +136,7 @@ class AppSideRail extends StatelessWidget {
             ),
             Divider(height: 1, color: Theme.of(context).dividerColor),
             const SizedBox(height: AppTokens.space2),
-            for (var i = 0; i < _icons.length; i++)
+            for (var i = 0; i < _icons.length; i++) ...[
               _RailItem(
                 icon: _icons[i],
                 label: _labels[i],
@@ -126,6 +144,17 @@ class AppSideRail extends StatelessWidget {
                 extended: extended,
                 onTap: () => onSelect(i),
               ),
+              // 快捷入口插在「搜索」之后（下标 1）。
+              if (i == 1)
+                for (final shortcut in shortcuts)
+                  _RailItem(
+                    icon: shortcut.icon,
+                    label: shortcut.label,
+                    selected: false,
+                    extended: extended,
+                    onTap: shortcut.onTap,
+                  ),
+            ],
           ],
         ),
       ),

@@ -12,5 +12,6 @@ abstract final class AppRoutes {
   /// 播放页（详情页已并入本页：视频 + 条目信息/选集/简介）。
   static const player = '/player';
   static const me = '/me';
+  static const meFollows = '/me/follows';
   static const extensions = '/extensions';
 }
