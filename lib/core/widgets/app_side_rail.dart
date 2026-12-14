@@ -50,80 +50,84 @@ class AppSideRail extends StatelessWidget {
           right: BorderSide(color: Theme.of(context).dividerColor),
         ),
       ),
-      child: Column(
-        crossAxisAlignment: extended
-            ? CrossAxisAlignment.start
-            : CrossAxisAlignment.center,
-        children: [
-          Padding(
-            padding: EdgeInsets.fromLTRB(
-              extended ? AppTokens.space4 : 0,
-              AppTokens.space4,
-              extended ? AppTokens.space4 : 0,
-              AppTokens.space3,
-            ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Container(
-                  width: 34,
-                  height: 34,
-                  decoration: BoxDecoration(
-                    color: cs.primaryContainer,
-                    borderRadius: BorderRadius.circular(10),
-                  ),
-                  child: Icon(
-                    Icons.play_circle_fill_rounded,
-                    size: 22,
-                    color: cs.primary,
-                  ),
-                ),
-                if (extended) ...[
-                  const SizedBox(width: AppTokens.space2),
-                  const Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text(
-                          '禾禾影视',
-                          style: TextStyle(
-                            fontSize: 14,
-                            fontWeight: FontWeight.w600,
-                            color: AppTokens.textPrimary,
-                            height: 1.2,
-                          ),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                        Text(
-                          '聚合播放',
-                          style: TextStyle(
-                            fontSize: 11,
-                            color: AppTokens.textTertiary,
-                            height: 1.4,
-                          ),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ],
+      child: SafeArea(
+        // 白底铺到窗口边缘，只让内容避开状态栏与底部手势条。
+        right: false,
+        child: Column(
+          crossAxisAlignment: extended
+              ? CrossAxisAlignment.start
+              : CrossAxisAlignment.center,
+          children: [
+            Padding(
+              padding: EdgeInsets.fromLTRB(
+                extended ? AppTokens.space4 : 0,
+                AppTokens.space4,
+                extended ? AppTokens.space4 : 0,
+                AppTokens.space3,
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Container(
+                    width: 34,
+                    height: 34,
+                    decoration: BoxDecoration(
+                      color: cs.primaryContainer,
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: Icon(
+                      Icons.play_circle_fill_rounded,
+                      size: 22,
+                      color: cs.primary,
                     ),
                   ),
+                  if (extended) ...[
+                    const SizedBox(width: AppTokens.space2),
+                    const Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            '禾禾影视',
+                            style: TextStyle(
+                              fontSize: 14,
+                              fontWeight: FontWeight.w600,
+                              color: AppTokens.textPrimary,
+                              height: 1.2,
+                            ),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                          Text(
+                            '聚合播放',
+                            style: TextStyle(
+                              fontSize: 11,
+                              color: AppTokens.textTertiary,
+                              height: 1.4,
+                            ),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
                 ],
-              ],
+              ),
             ),
-          ),
-          Divider(height: 1, color: Theme.of(context).dividerColor),
-          const SizedBox(height: AppTokens.space2),
-          for (var i = 0; i < _icons.length; i++)
-            _RailItem(
-              icon: _icons[i],
-              label: _labels[i],
-              selected: i == currentIndex,
-              extended: extended,
-              onTap: () => onSelect(i),
-            ),
-        ],
+            Divider(height: 1, color: Theme.of(context).dividerColor),
+            const SizedBox(height: AppTokens.space2),
+            for (var i = 0; i < _icons.length; i++)
+              _RailItem(
+                icon: _icons[i],
+                label: _labels[i],
+                selected: i == currentIndex,
+                extended: extended,
+                onTap: () => onSelect(i),
+              ),
+          ],
+        ),
       ),
     );
   }

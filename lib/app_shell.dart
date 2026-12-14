@@ -77,30 +77,32 @@ class _HeHeAppShellState extends State<HeHeAppShell> {
 
     if (useRail) {
       return Scaffold(
-        body: SafeArea(
-          // Rail 自行避让状态栏：窗口顶部不铺内容，避免 logo 顶到标题栏。
-          top: true,
-          bottom: false,
-          child: Row(
-            children: [
-              AppSideRail(
-                currentIndex: widget.shell.currentIndex,
-                onSelect: select,
-                // 只有桌面级宽度（>=1200，设计稿桌面帧 1440）才展开
-                // 「图标 + 文字 + 品牌名」；840~1199 的平板横屏保持紧凑 Rail
-                // （「iPad首页-横屏」帧的 rail 只有 logo 与图标）。
-                showBrandText:
-                    MediaQuery.sizeOf(context).width >=
-                    AppSideRail.brandTextMinWidth,
-              ),
-              Expanded(
+        // Rail 的白底要一直铺到窗口顶（边到边下状态栏是透明的），
+        // 只让 Rail 内部内容避让状态栏；内容区自己再包一层 SafeArea。
+        body: Row(
+          children: [
+            AppSideRail(
+              currentIndex: widget.shell.currentIndex,
+              onSelect: select,
+              // 只有桌面级宽度（>=1200，设计稿桌面帧 1440）才展开
+              // 「图标 + 文字 + 品牌名」；840~1199 的平板横屏保持紧凑 Rail
+              // （「iPad首页-横屏」帧的 rail 只有 logo 与图标）。
+              showBrandText:
+                  MediaQuery.sizeOf(context).width >=
+                  AppSideRail.brandTextMinWidth,
+            ),
+            Expanded(
+              child: SafeArea(
+                top: true,
+                bottom: true,
+                left: false,
                 child: AppTabScope(
                   index: widget.shell.currentIndex,
                   child: widget.shell,
                 ),
               ),
-            ],
-          ),
+            ),
+          ],
         ),
       );
     }
