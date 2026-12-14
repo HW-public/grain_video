@@ -4,12 +4,18 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 
+import 'core/layout/breakpoints.dart';
 import 'core/services/notification_service.dart';
 import 'core/update/update_check.dart';
 import 'core/widgets/app_bottom_nav.dart';
+import 'core/widgets/app_side_rail.dart';
 import 'core/widgets/app_tab_scope.dart';
 
-/// 一级页面外壳：home / search / me 三个分支共用单个 Scaffold + 底部导航。
+/// 一级页面外壳：home / search / me 三个分支共用单个 Scaffold。
+///
+/// 导航形态按窗口宽度切换（设计稿：iPad 竖屏 = 底部导航，iPad 横屏与桌面 =
+/// 左侧 Rail）：compact/medium 用底导，expanded 用 Rail。这是纯宽度判断，
+/// 不区分设备——平板横竖屏旋转时导航随之切换。
 ///
 /// 切换 tab 只换 body（导航栏保持不动），修复整页路由滑入动画导致的
 /// 底导「跳动」；分支常驻树中，当前索引经 [AppTabScope] 下发。
@@ -57,26 +63,57 @@ class _HeHeAppShellState extends State<HeHeAppShell> {
 
   @override
   Widget build(BuildContext context) {
+    final sizeClass = Breakpoints.of(context);
+    // medium（平板竖屏）仍用底导：设计稿 iPad 竖屏帧就是底导，
+    // 600~840 之间塞 Rail 会把内容区压到 520 以下，反而更挤。
+    final useRail = sizeClass == WindowSizeClass.expanded;
+    void select(int i) => widget.shell.goBranch(
+      i,
+      // 重点当前 tab：回到该分支首页。
+      initialLocation: i == widget.shell.currentIndex,
+    );
+
+    final body = SafeArea(top: true, bottom: false, child: widget.shell);
+
+    if (useRail) {
+      return Scaffold(
+        body: SafeArea(
+          // Rail 自行避让状态栏：窗口顶部不铺内容，避免 logo 顶到标题栏。
+          top: true,
+          bottom: false,
+          child: Row(
+            children: [
+              AppSideRail(
+                currentIndex: widget.shell.currentIndex,
+                onSelect: select,
+                // 只有桌面级宽度（>=1200，设计稿桌面帧 1440）才展开
+                // 「图标 + 文字 + 品牌名」；840~1199 的平板横屏保持紧凑 Rail
+                // （「iPad首页-横屏」帧的 rail 只有 logo 与图标）。
+                showBrandText:
+                    MediaQuery.sizeOf(context).width >=
+                    AppSideRail.brandTextMinWidth,
+              ),
+              Expanded(
+                child: AppTabScope(
+                  index: widget.shell.currentIndex,
+                  child: widget.shell,
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
     return Scaffold(
       // 页面底交给主题 scaffoldBackgroundColor（亮=pageBg / 暗=darkBg）。
       // 边到边：内容避开状态栏，底部导航避开系统手势条。
-      body: SafeArea(
-        top: true,
-        bottom: false,
-        child: AppTabScope(
-          index: widget.shell.currentIndex,
-          child: widget.shell,
-        ),
-      ),
+      body: body,
       bottomNavigationBar: SafeArea(
         top: false,
         child: AppBottomNav(
           currentIndex: widget.shell.currentIndex,
-          onSelect: (i) => widget.shell.goBranch(
-            i,
-            // 重点当前 tab：回到该分支首页。
-            initialLocation: i == widget.shell.currentIndex,
-          ),
+          onSelect: select,
         ),
       ),
     );

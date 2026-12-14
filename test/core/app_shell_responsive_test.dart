@@ -1,0 +1,68 @@
+import 'package:material_ui/material_ui.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:grain_video/app.dart';
+import 'package:grain_video/core/widgets/app_bottom_nav.dart';
+import 'package:grain_video/core/widgets/app_side_rail.dart';
+
+/// 导航形态只由窗口宽度决定：手机/平板竖屏用底导，平板横屏/桌面用 Rail。
+void main() {
+  Future<void> pumpAt(WidgetTester tester, Size size) async {
+    tester.view.physicalSize = size;
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.pumpWidget(const ProviderScope(child: HeHeApp()));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+  }
+
+  testWidgets('手机宽度用底部导航、无 Rail', (tester) async {
+    await pumpAt(tester, const Size(390, 844));
+    expect(find.byType(AppBottomNav), findsOneWidget);
+    expect(find.byType(AppSideRail), findsNothing);
+  });
+
+  testWidgets('平板竖屏 768 仍用底部导航（对齐 iPad首页-竖屏帧）', (tester) async {
+    await pumpAt(tester, const Size(768, 1024));
+    expect(find.byType(AppBottomNav), findsOneWidget);
+    expect(find.byType(AppSideRail), findsNothing);
+  });
+
+  testWidgets('平板横屏 1024 换左侧 Rail（对齐 iPad首页-横屏帧）', (tester) async {
+    await pumpAt(tester, const Size(1024, 768));
+    expect(find.byType(AppSideRail), findsOneWidget);
+    expect(find.byType(AppBottomNav), findsNothing);
+    // 平板横屏 Rail 紧凑：只有图标 + 短标签，没有品牌名与副标题。
+    expect(find.text('禾禾影视'), findsNothing);
+    expect(find.text('聚合播放'), findsNothing);
+    // 三个一级入口仍在。
+    expect(find.text('首页'), findsOneWidget);
+    expect(find.text('搜索'), findsOneWidget);
+    expect(find.text('我的'), findsOneWidget);
+  });
+
+  testWidgets('桌面 1440 展开品牌信息的 Rail', (tester) async {
+    await pumpAt(tester, const Size(1440, 900));
+    expect(find.byType(AppSideRail), findsOneWidget);
+    expect(find.byType(AppBottomNav), findsNothing);
+    expect(find.text('禾禾影视'), findsOneWidget);
+    expect(find.text('聚合播放'), findsOneWidget);
+  });
+
+  testWidgets('各宽度下首页网格都无溢出', (tester) async {
+    for (final size in const [
+      Size(390, 844), // 手机
+      Size(768, 1024), // 平板竖屏
+      Size(1024, 768), // 平板横屏
+      Size(1440, 900), // 桌面
+    ]) {
+      await pumpAt(tester, size);
+      expect(
+        tester.takeException(),
+        isNull,
+        reason: '$size 出现布局异常',
+      );
+    }
+  });
+}
