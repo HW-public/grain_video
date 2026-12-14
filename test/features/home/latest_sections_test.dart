@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart';
 import 'package:flutter_staggered_grid_view/flutter_staggered_grid_view.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:grain_video/core/widgets/sliver_poster_grid.dart';
 import 'package:grain_video/extension/models.dart';
 import 'package:grain_video/features/home/providers/home_providers.dart';
 import 'package:grain_video/features/home/widgets/latest_sections.dart';
@@ -138,7 +139,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('分区用 SliverMasonryGrid（K-08：不再 shrinkWrap 嵌套滚动）', (tester) async {
+  testWidgets('分区用懒构建瀑布流 sliver（K-08：不再 shrinkWrap 嵌套滚动）', (tester) async {
     await tester.pumpWidget(
       _app(
         const [SourceLatestSection(package: 'a.ts', name: 'A 源')],
@@ -151,9 +152,9 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    // 改版前是 Column(header + MasonryGridView(shrinkWrap:true))，
-    // 现在必须是 sliver 网格（懒构建、无嵌套滚动）。
-    expect(find.byType(SliverMasonryGrid), findsOneWidget);
+    // 分区使用原生 SliverGrid 驱动的瀑布流（修复 SliverMasonryGrid 回跳）。
+    expect(find.byType(SliverPosterGrid), findsOneWidget);
+    expect(find.byType(SliverGrid), findsOneWidget);
     expect(find.byType(MasonryGridView), findsNothing);
   });
 }

@@ -1,14 +1,12 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_i18n/flutter_i18n.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:flutter_staggered_grid_view/flutter_staggered_grid_view.dart';
 
-import '../../../core/layout/breakpoints.dart';
 import '../../../core/nav/push_guard.dart';
 import '../../../core/routes.dart';
 import '../../../core/services/app_logger.dart';
-import '../../../core/theme/tokens.dart';
 import '../../../core/widgets/bangumi_card.dart';
+import '../../../core/widgets/sliver_poster_grid.dart';
 import '../../../core/widgets/skeleton.dart';
 import '../providers/home_providers.dart';
 import 'section_header.dart';
@@ -79,66 +77,36 @@ class SourceLatestSection extends ConsumerWidget {
                 ),
               ),
             ),
-            SliverPadding(
-              padding: const EdgeInsets.fromLTRB(
-                AppTokens.space4,
-                0,
-                AppTokens.space4,
-                9,
-              ),
-              // 用 sliver 布局约束拿分区可用宽（卡宽由海报比例决定高度，
-              // 必须与瀑布流实际列宽一致）。列数按可用宽自适应：
-              // 手机 2 列、平板竖屏 4 列、平板横屏/桌面 5~7 列。
-              sliver: SliverLayoutBuilder(
-                builder: (context, constraints) {
-                  const gap = PosterGrid.gap;
-                  final columns = PosterGrid.columns(
-                    constraints.crossAxisExtent,
-                  );
-                  final cardWidth = PosterGrid.cardWidth(
-                    constraints.crossAxisExtent,
-                    columns,
-                  );
-                  // 用户拍板 2026-12-01：网格随海报比例变化 → 瀑布流，
-                  // 各列独立堆叠（竖海报高、横海报矮，不留行内空档）。
-                  return SliverMasonryGrid.count(
-                    crossAxisCount: columns,
-                    mainAxisSpacing: gap,
-                    crossAxisSpacing: gap,
-                    childCount: gridItems.length,
-                    itemBuilder: (context, i) {
-                      final item = gridItems[i];
-                      // 诊断：封面为空时只剩占位图，需能分清是插件没给
-                      // cover 还是 URL 不可达。
-                      if (item.cover.isEmpty) {
-                        AppLogger.w(
-                          'home',
-                          'empty cover: $package ${item.title}',
-                        );
-                      }
-                      final heroTag = item.cover.isEmpty
-                          ? ''
-                          : 'ml:$package:${item.cover}';
-                      return BangumiCard(
-                        coverUrl: item.cover,
-                        title: item.title,
-                        update: item.update,
-                        width: cardWidth,
-                        heroTag: heroTag,
-                        onTap: () => pushOnce(
-                          context,
-                          '${AppRoutes.player}'
-                          '?bangumi=${Uri.encodeComponent(item.url)}'
-                          '&src=${Uri.encodeComponent(package)}'
-                          '&title=${Uri.encodeComponent(item.title)}'
-                          '&cover=${Uri.encodeComponent(item.cover)}'
-                          '&htag=${Uri.encodeComponent(heroTag)}',
-                        ),
-                      );
-                    },
-                  );
-                },
-              ),
+            SliverPosterGrid(
+              itemCount: gridItems.length,
+              coverUrlOf: (i) => gridItems[i].cover,
+              itemBuilder: (context, i, cardWidth) {
+                final item = gridItems[i];
+                // 诊断：封面为空时只剩占位图，需能分清是插件没给
+                // cover 还是 URL 不可达。
+                if (item.cover.isEmpty) {
+                  AppLogger.w('home', 'empty cover: $package ${item.title}');
+                }
+                final heroTag = item.cover.isEmpty
+                    ? ''
+                    : 'ml:$package:${item.cover}';
+                return BangumiCard(
+                  coverUrl: item.cover,
+                  title: item.title,
+                  update: item.update,
+                  width: cardWidth,
+                  heroTag: heroTag,
+                  onTap: () => pushOnce(
+                    context,
+                    '${AppRoutes.player}'
+                    '?bangumi=${Uri.encodeComponent(item.url)}'
+                    '&src=${Uri.encodeComponent(package)}'
+                    '&title=${Uri.encodeComponent(item.title)}'
+                    '&cover=${Uri.encodeComponent(item.cover)}'
+                    '&htag=${Uri.encodeComponent(heroTag)}',
+                  ),
+                );
+              },
             ),
           ],
         );

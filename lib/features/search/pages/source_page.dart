@@ -1,14 +1,13 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:flutter_staggered_grid_view/flutter_staggered_grid_view.dart';
 
-import '../../../core/layout/breakpoints.dart';
 import '../../../core/nav/push_guard.dart';
 import '../../../core/routes.dart';
 import '../../../core/services/app_logger.dart';
 import '../../../core/theme/tokens.dart';
 import '../../../core/widgets/async_view.dart';
 import '../../../core/widgets/bangumi_card.dart';
+import '../../../core/widgets/sliver_poster_grid.dart';
 import '../../../extension/models.dart';
 import '../../../extension/plugin_manager.dart';
 import '../providers/search_providers.dart';
@@ -99,69 +98,54 @@ Widget _posterGrid({
   bool hasMore = false,
   bool loadingMore = false,
 }) {
-  return LayoutBuilder(
-    builder: (context, constraints) {
-      const padding = 16.0;
-      const gap = PosterGrid.gap;
-      final columns = PosterGrid.columns(constraints.maxWidth - padding * 2);
-      final cardWidth = PosterGrid.cardWidth(
-        constraints.maxWidth - padding * 2,
-        columns,
-      );
-      return CustomScrollView(
-        controller: controller,
-        physics: const AlwaysScrollableScrollPhysics(),
-        slivers: [
-          SliverPadding(
-            padding: const EdgeInsets.symmetric(horizontal: padding),
-            sliver: SliverMasonryGrid.count(
-              crossAxisCount: columns,
-              mainAxisSpacing: gap,
-              crossAxisSpacing: gap,
-              childCount: items.length,
-              itemBuilder: (context, i) {
-                final item = items[i];
-                final heroTag = item.cover.isEmpty
-                    ? ''
-                    : 'sp:$sourcePackage:${item.cover}';
-                return BangumiCard(
-                  coverUrl: item.cover,
-                  title: item.title,
-                  update: item.update,
-                  width: cardWidth,
-                  heroTag: heroTag,
-                  onTap: () => pushOnce(
-                    context,
-                    '${AppRoutes.player}'
-                    '?bangumi=${Uri.encodeComponent(item.url)}'
-                    '&src=${Uri.encodeComponent(sourcePackage)}'
-                    '&title=${Uri.encodeComponent(item.title)}'
-                    '&cover=${Uri.encodeComponent(item.cover)}'
-                    '&htag=${Uri.encodeComponent(heroTag)}',
-                  ),
-                );
-              },
+  return CustomScrollView(
+    controller: controller,
+    physics: const AlwaysScrollableScrollPhysics(),
+    slivers: [
+      SliverPosterGrid(
+        padding: const EdgeInsets.symmetric(horizontal: 16),
+        itemCount: items.length,
+        coverUrlOf: (i) => items[i].cover,
+        itemBuilder: (context, i, cardWidth) {
+          final item = items[i];
+          final heroTag = item.cover.isEmpty
+              ? ''
+              : 'sp:$sourcePackage:${item.cover}';
+          return BangumiCard(
+            coverUrl: item.cover,
+            title: item.title,
+            update: item.update,
+            width: cardWidth,
+            heroTag: heroTag,
+            onTap: () => pushOnce(
+              context,
+              '${AppRoutes.player}'
+              '?bangumi=${Uri.encodeComponent(item.url)}'
+              '&src=${Uri.encodeComponent(sourcePackage)}'
+              '&title=${Uri.encodeComponent(item.title)}'
+              '&cover=${Uri.encodeComponent(item.cover)}'
+              '&htag=${Uri.encodeComponent(heroTag)}',
             ),
+          );
+        },
+      ),
+      if (hasMore || loadingMore)
+        SliverToBoxAdapter(
+          child: Center(
+            child: loadingMore
+                ? const Padding(
+                    padding: EdgeInsets.all(12),
+                    child: SizedBox(
+                      width: 20,
+                      height: 20,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    ),
+                  )
+                : const SizedBox(height: 24),
           ),
-          if (hasMore || loadingMore)
-            SliverToBoxAdapter(
-              child: Center(
-                child: loadingMore
-                    ? const Padding(
-                        padding: EdgeInsets.all(12),
-                        child: SizedBox(
-                          width: 20,
-                          height: 20,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        ),
-                      )
-                    : const SizedBox(height: 24),
-              ),
-            ),
-          const SliverPadding(padding: EdgeInsets.only(bottom: 16)),
-        ],
-      );
-    },
+        ),
+      const SliverPadding(padding: EdgeInsets.only(bottom: 16)),
+    ],
   );
 }
 
