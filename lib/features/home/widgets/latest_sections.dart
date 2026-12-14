@@ -3,6 +3,7 @@ import 'package:flutter_i18n/flutter_i18n.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_staggered_grid_view/flutter_staggered_grid_view.dart';
 
+import '../../../core/layout/breakpoints.dart';
 import '../../../core/nav/push_guard.dart';
 import '../../../core/routes.dart';
 import '../../../core/services/app_logger.dart';
@@ -86,15 +87,22 @@ class SourceLatestSection extends ConsumerWidget {
                 9,
               ),
               // 用 sliver 布局约束拿分区可用宽（卡宽由海报比例决定高度，
-              // 必须与瀑布流实际列宽一致）。
+              // 必须与瀑布流实际列宽一致）。列数按可用宽自适应：
+              // 手机 2 列、平板竖屏 4 列、平板横屏/桌面 5~7 列。
               sliver: SliverLayoutBuilder(
                 builder: (context, constraints) {
-                  const gap = 10.0;
-                  final cardWidth = (constraints.crossAxisExtent - gap) / 2;
+                  const gap = PosterGrid.gap;
+                  final columns = PosterGrid.columns(
+                    constraints.crossAxisExtent,
+                  );
+                  final cardWidth = PosterGrid.cardWidth(
+                    constraints.crossAxisExtent,
+                    columns,
+                  );
                   // 用户拍板 2026-12-01：网格随海报比例变化 → 瀑布流，
-                  // 两列独立堆叠（竖海报高、横海报矮，不留行内空档）。
+                  // 各列独立堆叠（竖海报高、横海报矮，不留行内空档）。
                   return SliverMasonryGrid.count(
-                    crossAxisCount: 2,
+                    crossAxisCount: columns,
                     mainAxisSpacing: gap,
                     crossAxisSpacing: gap,
                     childCount: gridItems.length,

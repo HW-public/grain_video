@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_staggered_grid_view/flutter_staggered_grid_view.dart';
 
+import '../../../core/layout/breakpoints.dart';
 import '../../../core/nav/push_guard.dart';
 import '../../../core/routes.dart';
 import '../../../core/services/app_logger.dart';
@@ -101,8 +102,12 @@ Widget _posterGrid({
   return LayoutBuilder(
     builder: (context, constraints) {
       const padding = 16.0;
-      const gap = 10.0;
-      final cardWidth = (constraints.maxWidth - padding * 2 - gap) / 2;
+      const gap = PosterGrid.gap;
+      final columns = PosterGrid.columns(constraints.maxWidth - padding * 2);
+      final cardWidth = PosterGrid.cardWidth(
+        constraints.maxWidth - padding * 2,
+        columns,
+      );
       return CustomScrollView(
         controller: controller,
         physics: const AlwaysScrollableScrollPhysics(),
@@ -110,7 +115,7 @@ Widget _posterGrid({
           SliverPadding(
             padding: const EdgeInsets.symmetric(horizontal: padding),
             sliver: SliverMasonryGrid.count(
-              crossAxisCount: 2,
+              crossAxisCount: columns,
               mainAxisSpacing: gap,
               crossAxisSpacing: gap,
               childCount: items.length,

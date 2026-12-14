@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_staggered_grid_view/flutter_staggered_grid_view.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../core/layout/breakpoints.dart';
 import '../../../core/routes.dart';
 import '../../../core/search_intent.dart';
 import '../../../core/theme/tokens.dart';
@@ -420,8 +421,17 @@ class _ResultView extends ConsumerWidget {
                         // 帧：左右边距 16、列间距 8、行距 15。
                         // 用户拍板 2026-12-01：网格随海报比例变化 → 瀑布流，
                         // 卡高不再固定预算（竖海报高、横海报矮），懒构建保留。
+                        // 列数按可用宽自适应（手机 2 列、平板/桌面更多）。
                         const padding = AppTokens.space4;
                         const columnGap = AppTokens.space2;
+                        final columns = PosterGrid.columns(
+                          constraints.maxWidth - padding * 2,
+                        );
+                        final cardWidth =
+                            (constraints.maxWidth -
+                                padding * 2 -
+                                columnGap * (columns - 1)) /
+                            columns;
                         return MasonryGridView.count(
                           padding: const EdgeInsets.fromLTRB(
                             padding,
@@ -429,17 +439,12 @@ class _ResultView extends ConsumerWidget {
                             padding,
                             padding,
                           ),
-                          crossAxisCount: 2,
+                          crossAxisCount: columns,
                           mainAxisSpacing: 15,
                           crossAxisSpacing: columnGap,
                           itemCount: visible.length,
                           itemBuilder: (context, i) {
                             final hit = visible[i];
-                            final cardWidth =
-                                (constraints.maxWidth -
-                                    padding * 2 -
-                                    columnGap) /
-                                2;
                             final heroTag = hit.item.cover.isEmpty
                                 ? ''
                                 : 'sr:${hit.source.package}:${hit.item.cover}';

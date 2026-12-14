@@ -3,6 +3,7 @@ import 'package:flutter_i18n/flutter_i18n.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../core/layout/content_bounds.dart';
 import '../../../core/routes.dart';
 import '../../../core/services/download_gateway.dart';
 import '../../../core/settings/app_settings.dart';
@@ -29,21 +30,24 @@ class MePage extends ConsumerWidget {
     return Scaffold(
       backgroundColor: Theme.of(context).scaffoldBackgroundColor,
       body: SafeArea(
-        child: ListView(
-          // 帧：头像 y60 = 状态栏 44 + 16；左右 16。
-          padding: const EdgeInsets.fromLTRB(
-            AppTokens.space4,
-            AppTokens.space4,
-            AppTokens.space4,
-            AppTokens.space4,
+        // 平板上单列设置列表铺满 1024 会很散，收在可读宽度内居中。
+        child: ContentBounds(
+          child: ListView(
+            // 帧：头像 y60 = 状态栏 44 + 16；左右 16。
+            padding: const EdgeInsets.fromLTRB(
+              AppTokens.space4,
+              AppTokens.space4,
+              AppTokens.space4,
+              AppTokens.space4,
+            ),
+            children: [
+              const _Header(),
+              const SizedBox(height: AppTokens.space4),
+              const _EntryCards(),
+              const SizedBox(height: AppTokens.space4),
+              _SettingsCard(appVersion: version.isEmpty ? '' : 'v$version'),
+            ],
           ),
-          children: [
-            const _Header(),
-            const SizedBox(height: AppTokens.space4),
-            const _EntryCards(),
-            const SizedBox(height: AppTokens.space4),
-            _SettingsCard(appVersion: version.isEmpty ? '' : 'v$version'),
-          ],
         ),
       ),
     );

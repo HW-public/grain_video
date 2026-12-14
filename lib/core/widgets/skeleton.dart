@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../layout/breakpoints.dart';
 import '../theme/tokens.dart';
 
 /// 骨架屏套件（帧 86:213 范式：中性灰圆角块 + 光带扫过）。
@@ -196,12 +197,15 @@ class SkeletonListRows extends StatelessWidget {
 }
 
 /// 封面卡网格骨架（首页「最近更新」/搜索结果同形）：
-/// 两列封面 + 标题行 + 副标行，与 BangumiCard 布局同构；
+/// 封面 + 标题行 + 副标行，与 BangumiCard 布局同构；
 /// 封面按 2:3 竖海报回退比例占位（与卡片解析出真实比例前的形态一致）。
+///
+/// 列数走 [PosterGrid]（与真实网格同源），否则加载态两列、出数据后变四列，
+/// 骨架会跳一下。
 class SkeletonBangumiGrid extends StatelessWidget {
   const SkeletonBangumiGrid({super.key, this.rows = 2});
 
-  /// 行数（每行两张卡）。
+  /// 行数。
   final int rows;
 
   @override
@@ -216,8 +220,12 @@ class SkeletonBangumiGrid extends StatelessWidget {
         ),
         child: LayoutBuilder(
           builder: (context, constraints) {
-            const gap = 10.0;
-            final cardWidth = (constraints.maxWidth - gap) / 2;
+            const gap = PosterGrid.gap;
+            final columns = PosterGrid.columns(constraints.maxWidth);
+            final cardWidth = PosterGrid.cardWidth(
+              constraints.maxWidth,
+              columns,
+            );
             final coverHeight = cardWidth / AppTokens.coverRatioComic;
             return Column(
               children: [
@@ -226,7 +234,7 @@ class SkeletonBangumiGrid extends StatelessWidget {
                   Row(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      for (var c = 0; c < 2; c++) ...[
+                      for (var c = 0; c < columns; c++) ...[
                         if (c > 0) const SizedBox(width: gap),
                         Expanded(
                           child: Column(
