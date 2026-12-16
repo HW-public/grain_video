@@ -67,6 +67,32 @@ abstract final class AppTokens {
   /// 次级表面：菜单组底、浅灰紫块。
   static const Color surfaceAlt = Color(0xFFF6F1FA);
 
+  // ---- 启动页（Figma 320:14190 启动页，薄荷绿稿） ----
+
+  /// 启动页页面底。
+  static const Color splashBg = Color(0xFFF1FBF6);
+
+  /// 启动页右上装饰光斑。
+  static const Color splashBlobTop = Color(0xFFE0F6EC);
+
+  /// 启动页左下装饰光斑。
+  static const Color splashBlobBottom = Color(0xFFEAF4F0);
+
+  /// 启动页光环描边。
+  static const Color splashHalo = Color(0xFFCFF0E2);
+
+  /// 启动页加载条轨道。
+  static const Color splashTrack = Color(0xFFE1F7ED);
+
+  /// 启动页版本号文字。
+  static const Color splashVersion = Color(0xFFC4BCC9);
+
+  /// 品牌深绿：启动页品牌名/标语胶囊/特性图标/光环圆点。
+  static const Color brandDeep = Color(0xFF1F9E6E);
+
+  /// 启动页特性卡描边。
+  static const Color brandCardBorder = Color(0xFFE4F1EC);
+
   // ---- 暗夜（规格 07/09 播放器暗夜稿，各主题共用） ----
 
   /// 暗夜页面/视频留黑底。
