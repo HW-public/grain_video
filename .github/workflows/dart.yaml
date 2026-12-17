@@ -11,14 +11,26 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # 引擎 Release 包：按引擎版本缓存，仅版本变化时重新拉取。
+      - name: Cache grain_engine release
+        id: engine-cache
+        uses: actions/cache@v4
+        with:
+          path: .deps/grain_engine
+          key: grain-engine-${{ runner.os }}-${{ hashFiles('.engine-version', 'tool/fetch_engine.sh') }}
+
       # 引擎通过 GitHub Release 产物分发（版本见 .engine-version）。
       - name: Fetch grain_engine release
+        if: steps.engine-cache.outputs.cache-hit != 'true'
         run: bash tool/fetch_engine.sh
 
       # 与本地/release CI 钉同版本（grain_wasm 要求 Dart ≥3.10）。
+      # 缓存 Flutter SDK 与 pub 依赖（key 含 pubspec.lock 哈希）。
       - uses: subosito/flutter-action@v2
         with:
           flutter-version: '3.50.1'
+          cache: true
+          pub-cache: true
 
       - name: Install dependencies
         run: flutter pub get
@@ -36,18 +48,39 @@ jobs:
       # 发行产物按「仅运行所需文件」白名单打包，不含 Rust 源码，因此
       # 按 .engine-version（或 GRAIN_ENGINE_VERSION）克隆引擎仓库同版本
       # tag 单独构建；Dart 依赖仍来自上面的 Release 产物。
+      #
+      # 克隆源码 + 编译产物（含 cargo 依赖缓存）+ Rust 工具链按引擎版本缓存：
+      # 同一版本内重复推送直接命中，跳过 rustup/apt/cargo build。
+      - name: Cache grain_wasm runtime
+        id: runtime-cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            .engine-src
+            ~/.cargo
+            ~/.rustup
+          key: grain-runtime-${{ runner.os }}-${{ hashFiles('.engine-version') }}
+
       - name: Build grain_wasm runtime (linux)
         run: |
           set -e
-          sudo apt-get update && sudo apt-get install -y libclang-dev
-          curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y
-          export PATH="$HOME/.cargo/bin:$PATH"
           VER="${GRAIN_ENGINE_VERSION:-$(tr -d ' \r\n' < .engine-version)}"
-          git clone --depth 1 --branch "v$VER" \
-            https://github.com/HW-public/grain_engine.git .engine-src
-          cd .engine-src/native/runtime
-          cargo build --release
-          echo "GRAIN_WASM_DART_DYNAMIC_LIBRARY=$(pwd)/target/release/libgrain_wasm_dart.so" >> "$GITHUB_ENV"
+          if [ ! -f .engine-src/native/runtime/target/release/libgrain_wasm_dart.so ]; then
+            sudo apt-get update && sudo apt-get install -y libclang-dev
+            if [ ! -x "$HOME/.cargo/bin/cargo" ]; then
+              curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y
+            fi
+            export PATH="$HOME/.cargo/bin:$PATH"
+            if [ ! -d .engine-src/.git ]; then
+              git clone --depth 1 --branch "v$VER" \
+                https://github.com/HW-public/grain_engine.git .engine-src
+            fi
+            cd .engine-src/native/runtime
+            cargo build --release
+          else
+            echo "grain_wasm runtime cache hit"
+          fi
+          echo "GRAIN_WASM_DART_DYNAMIC_LIBRARY=$GITHUB_WORKSPACE/.engine-src/native/runtime/target/release/libgrain_wasm_dart.so" >> "$GITHUB_ENV"
 
       - name: Test
         run: flutter test

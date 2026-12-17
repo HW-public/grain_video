@@ -21,8 +21,17 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # 引擎 Release 包：按引擎版本缓存，仅版本变化时重新拉取。
+      - name: Cache grain_engine release
+        id: engine-cache
+        uses: actions/cache@v4
+        with:
+          path: .deps/grain_engine
+          key: grain-engine-${{ runner.os }}-${{ hashFiles('.engine-version', 'tool/fetch_engine.sh') }}
+
       # 引擎通过 GitHub Release 产物分发（版本见 .engine-version）。
       - name: Fetch grain_engine release
+        if: steps.engine-cache.outputs.cache-hit != 'true'
         run: bash tool/fetch_engine.sh
 
       - uses: actions/setup-java@v4
@@ -33,6 +42,8 @@ jobs:
       - uses: subosito/flutter-action@v2
         with:
           flutter-version: '3.50.1'
+          cache: true
+          pub-cache: true
 
       - name: Restore signing secrets
         run: |
