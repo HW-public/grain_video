@@ -70,6 +70,9 @@ abstract final class AppTokens {
   /// 外观页主题骨架线 / 显示模式预览窗底色（Figma 320:11305/11329）。
   static const Color wireTrack = Color(0xFFF1ECF3);
 
+  /// 未选中单选圈等控件描边（Figma 320:13526）。
+  static const Color controlBorder = Color(0xFFC4BCC9);
+
   // ---- 启动页（Figma 320:14190 启动页，薄荷绿稿） ----
 
   /// 启动页页面底。

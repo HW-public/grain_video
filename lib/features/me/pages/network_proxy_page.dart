@@ -6,9 +6,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/settings/app_settings.dart';
 import '../../../core/theme/tokens.dart';
 
-/// 设置-网络代理（帧 27:212）：启用开关 + 代理类型单选（HTTP/SOCKS5）
-/// + 服务器地址/端口输入 + 底部提示。保存即生效（dart:io 全局指令
-/// 每次请求现读；mpv 每次 open 前下发）。
+/// 设置-网络代理（Figma 320:13504）：
+/// 副标题 → 代理配置白卡（启用开关 + 类型单选 + 服务器/端口输入）
+/// → 连接状态卡（按 proxyProvider.active 实时展示）。
+/// 保存即生效（dart:io 全局指令每次请求现读；mpv 每次 open 前下发）。
 class NetworkProxyPage extends ConsumerStatefulWidget {
   const NetworkProxyPage({super.key});
 
@@ -49,7 +50,7 @@ class _NetworkProxyPageState extends ConsumerState<NetworkProxyPage> {
 
   @override
   Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
+    final palette = ref.watch(paletteProvider);
     final cfg = ref.watch(proxyProvider);
 
     return Scaffold(
@@ -57,77 +58,123 @@ class _NetworkProxyPageState extends ConsumerState<NetworkProxyPage> {
         title: Text(FlutterI18n.translate(context, 'me.proxyTitle')),
       ),
       body: ListView(
-        padding: const EdgeInsets.symmetric(horizontal: AppTokens.space4),
+        padding: const EdgeInsets.fromLTRB(
+          AppTokens.space4,
+          AppTokens.space1,
+          AppTokens.space4,
+          AppTokens.space6,
+        ),
         children: [
-          // 启用代理 + 开关（帧 27:274~276）。
-          SizedBox(
-            height: 56,
-            child: Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    FlutterI18n.translate(context, 'me.proxyEnable'),
-                    style: TextStyle(
-                      fontSize: 15,
-                      fontWeight: FontWeight.w600,
-                      color: cs.onSurface,
+          Text(
+            FlutterI18n.translate(context, 'me.proxySubtitle'),
+            style: const TextStyle(
+              fontSize: 13,
+              height: 16 / 13,
+              color: AppTokens.textTertiary,
+            ),
+          ),
+          const SizedBox(height: 24),
+          Material(
+            color: Theme.of(context).colorScheme.surface,
+            borderRadius: BorderRadius.circular(AppTokens.radiusCard),
+            clipBehavior: Clip.antiAlias,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(24, 22, 24, 24),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  SizedBox(
+                    height: 34,
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            FlutterI18n.translate(context, 'me.proxyEnable'),
+                            style: const TextStyle(
+                              fontSize: 15,
+                              height: 18 / 15,
+                              fontWeight: FontWeight.w600,
+                              color: AppTokens.textPrimary,
+                            ),
+                          ),
+                        ),
+                        SwitchTheme(
+                          data: SwitchThemeData(
+                            trackOutlineColor: const WidgetStatePropertyAll(
+                              Colors.transparent,
+                            ),
+                            trackColor: WidgetStateProperty.resolveWith(
+                              (states) => states.contains(WidgetState.selected)
+                                  ? palette.primary
+                                  : AppTokens.wireTrack,
+                            ),
+                            thumbColor: const WidgetStatePropertyAll(
+                              AppTokens.surface,
+                            ),
+                          ),
+                          child: Switch(
+                            value: cfg.enabled,
+                            onChanged: (v) => _save(enabled: v),
+                          ),
+                        ),
+                      ],
                     ),
                   ),
-                ),
-                Switch(
-                  value: cfg.enabled,
-                  onChanged: (v) => _save(enabled: v),
-                ),
-              ],
+                  const SizedBox(height: 16),
+                  const Divider(
+                    height: 1,
+                    thickness: 1,
+                    color: AppTokens.divider,
+                  ),
+                  const SizedBox(height: 20),
+                  _FieldLabel(FlutterI18n.translate(context, 'me.proxyType')),
+                  const SizedBox(height: 12),
+                  _TypeRow(
+                    label: 'HTTP',
+                    selected: cfg.mode == 'http',
+                    onTap: () => _save(mode: 'http'),
+                  ),
+                  const SizedBox(height: 14),
+                  _TypeRow(
+                    label: 'SOCKS5',
+                    selected: cfg.mode == 'socks5',
+                    onTap: () => _save(mode: 'socks5'),
+                  ),
+                  const SizedBox(height: 24),
+                  _FieldLabel(FlutterI18n.translate(context, 'me.proxyHost')),
+                  const SizedBox(height: 10),
+                  _ProxyInput(
+                    controller: _host,
+                    hint: '10.43.28.12',
+                    pageBg: palette.pageBg,
+                    keyboardType: TextInputType.url,
+                    onChanged: (_) => _save(),
+                  ),
+                  const SizedBox(height: 20),
+                  _FieldLabel(FlutterI18n.translate(context, 'me.proxyPort')),
+                  const SizedBox(height: 10),
+                  _ProxyInput(
+                    controller: _port,
+                    hint: '7890',
+                    pageBg: palette.pageBg,
+                    keyboardType: TextInputType.number,
+                    inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                    onChanged: (_) => _save(),
+                  ),
+                ],
+              ),
             ),
           ),
-          Divider(height: 1, color: Theme.of(context).dividerColor),
-          const SizedBox(height: AppTokens.space4),
-          // 代理类型（帧 27:278~285；SOCKS4 底层不支持已移除）。
-          _SectionTitle(FlutterI18n.translate(context, 'me.proxyType')),
-          const SizedBox(height: AppTokens.space2),
-          for (final mode in ['http', 'socks5'])
-            _TypeRow(
-              label: mode.toUpperCase(),
-              selected: cfg.mode == mode,
-              onTap: () => _save(mode: mode),
-            ),
-          const SizedBox(height: AppTokens.space4),
-          _SectionTitle(FlutterI18n.translate(context, 'me.proxyHost')),
-          const SizedBox(height: AppTokens.space2),
-          _Input(
-            controller: _host,
-            hint: '10.43.28.12',
-            keyboardType: TextInputType.url,
-            onChanged: (_) => _save(),
-          ),
-          const SizedBox(height: AppTokens.space4),
-          _SectionTitle(FlutterI18n.translate(context, 'me.proxyPort')),
-          const SizedBox(height: AppTokens.space2),
-          _Input(
-            controller: _port,
-            hint: '7890',
-            keyboardType: TextInputType.number,
-            inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-            onChanged: (_) => _save(),
-          ),
-          const SizedBox(height: AppTokens.space5),
-          // 底部提示（帧 27:292）。
-          Text(
-            FlutterI18n.translate(context, 'me.proxyScopeHint'),
-            style: TextStyle(
-              fontSize: 12,
-              color: cs.onSurface.withValues(alpha: 0.45),
-            ),
-          ),
+          const SizedBox(height: 20),
+          _StatusCard(cfg: cfg, palette: palette),
         ],
       ),
     );
   }
 }
 
-class _SectionTitle extends StatelessWidget {
-  const _SectionTitle(this.text);
+class _FieldLabel extends StatelessWidget {
+  const _FieldLabel(this.text);
 
   final String text;
 
@@ -135,16 +182,17 @@ class _SectionTitle extends StatelessWidget {
   Widget build(BuildContext context) {
     return Text(
       text,
-      style: TextStyle(
-        fontSize: 15,
-        fontWeight: FontWeight.w700,
-        color: Theme.of(context).colorScheme.onSurface,
+      style: const TextStyle(
+        fontSize: 13,
+        height: 16 / 13,
+        fontWeight: FontWeight.w600,
+        color: AppTokens.textPrimary,
       ),
     );
   }
 }
 
-/// 单选行（帧 27:279~285 范式）：20 外圈 + 选中内点 + 15 文字。
+/// 单选行（Figma 320:13523~13527）：20 外圈 + 选中 10 品牌绿内点 + 14 文字。
 class _TypeRow extends StatelessWidget {
   const _TypeRow({
     required this.label,
@@ -158,61 +206,57 @@ class _TypeRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
     return InkWell(
       borderRadius: BorderRadius.circular(AppTokens.radiusChip),
       onTap: onTap,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: AppTokens.space3),
-        child: Row(
-          children: [
-            Container(
-              width: 20,
-              height: 20,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                border: Border.all(
-                  color: selected
-                      ? cs.primary
-                      : cs.onSurface.withValues(alpha: 0.3),
-                  width: 2,
-                ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Container(
+            width: 20,
+            height: 20,
+            decoration: BoxDecoration(
+              color: AppTokens.surface,
+              shape: BoxShape.circle,
+              border: Border.all(
+                color: selected ? AppTokens.brandDeep : AppTokens.controlBorder,
+                width: 1.5,
               ),
-              child: selected
-                  ? Center(
-                      child: Container(
-                        width: 10,
-                        height: 10,
-                        decoration: BoxDecoration(
-                          shape: BoxShape.circle,
-                          color: cs.primary,
-                        ),
+            ),
+            child: selected
+                ? const Center(
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        color: AppTokens.brandDeep,
+                        shape: BoxShape.circle,
                       ),
-                    )
-                  : null,
+                      child: SizedBox.square(dimension: 10),
+                    ),
+                  )
+                : null,
+          ),
+          const SizedBox(width: 12),
+          Text(
+            label,
+            style: TextStyle(
+              fontSize: 14,
+              height: 17 / 14,
+              fontWeight: selected ? FontWeight.w500 : FontWeight.w400,
+              color: selected ? AppTokens.textPrimary : AppTokens.textSecondary,
             ),
-            const SizedBox(width: AppTokens.space3),
-            Text(
-              label,
-              style: TextStyle(
-                fontSize: 15,
-                color: selected
-                    ? cs.onSurface
-                    : cs.onSurface.withValues(alpha: 0.65),
-              ),
-            ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }
 }
 
-/// 输入框（帧 27:287/290 范式）：白底 r12 高 48，无描边。
-class _Input extends StatelessWidget {
-  const _Input({
+/// 输入框（Figma 320:13529/13532）：页面浅底、r10、1px 描边、高 48。
+class _ProxyInput extends StatelessWidget {
+  const _ProxyInput({
     required this.controller,
     required this.hint,
+    required this.pageBg,
     this.keyboardType,
     this.inputFormatters,
     this.onChanged,
@@ -220,36 +264,170 @@ class _Input extends StatelessWidget {
 
   final TextEditingController controller;
   final String hint;
+  final Color pageBg;
   final TextInputType? keyboardType;
   final List<TextInputFormatter>? inputFormatters;
   final ValueChanged<String>? onChanged;
 
   @override
   Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    return TextField(
-      controller: controller,
-      keyboardType: keyboardType,
-      inputFormatters: inputFormatters,
-      onChanged: onChanged,
-      style: TextStyle(fontSize: 14, color: cs.onSurface),
-      decoration: InputDecoration(
-        hintText: hint,
-        hintStyle: TextStyle(
+    final border = OutlineInputBorder(
+      borderRadius: BorderRadius.circular(10),
+      borderSide: const BorderSide(color: AppTokens.divider),
+    );
+    return SizedBox(
+      height: 48,
+      child: TextField(
+        controller: controller,
+        keyboardType: keyboardType,
+        inputFormatters: inputFormatters,
+        onChanged: onChanged,
+        style: const TextStyle(
           fontSize: 14,
-          color: cs.onSurface.withValues(alpha: 0.35),
+          height: 17 / 14,
+          color: AppTokens.textPrimary,
         ),
-        filled: true,
-        fillColor: cs.surface,
-        border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(AppTokens.radiusCard),
-          borderSide: BorderSide.none,
-        ),
-        contentPadding: const EdgeInsets.symmetric(
-          horizontal: AppTokens.space4,
-          vertical: 14,
+        decoration: InputDecoration(
+          hintText: hint,
+          hintStyle: const TextStyle(
+            fontSize: 14,
+            color: AppTokens.textTertiary,
+          ),
+          filled: true,
+          fillColor: pageBg,
+          border: border,
+          enabledBorder: border,
+          focusedBorder: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(10),
+            borderSide: const BorderSide(color: AppTokens.brandDeep),
+          ),
+          contentPadding: const EdgeInsets.symmetric(
+            horizontal: AppTokens.space4,
+            vertical: 15,
+          ),
         ),
       ),
     );
   }
+}
+
+class _StatusCard extends StatelessWidget {
+  const _StatusCard({required this.cfg, required this.palette});
+
+  final ProxyConfig cfg;
+  final AppPalette palette;
+
+  @override
+  Widget build(BuildContext context) {
+    final active = cfg.active;
+    final statusText = active
+        ? FlutterI18n.translate(
+            context,
+            'me.proxyStatusOn',
+            translationParams: {
+              'detail': '${cfg.mode.toUpperCase()} ${cfg.host}:${cfg.port}',
+            },
+          )
+        : FlutterI18n.translate(
+            context,
+            cfg.enabled ? 'me.proxyStatusInvalid' : 'me.proxyStatusOff',
+          );
+    return Container(
+      width: double.infinity,
+      decoration: BoxDecoration(
+        color: Theme.of(context).colorScheme.surface,
+        borderRadius: BorderRadius.circular(AppTokens.radiusCard),
+      ),
+      padding: const EdgeInsets.fromLTRB(24, 24, 16, 20),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const SizedBox.square(
+                dimension: 24,
+                child: CustomPaint(painter: _GlobePainter()),
+              ),
+              const SizedBox(width: 12),
+              Text(
+                FlutterI18n.translate(context, 'me.proxyStatusTitle'),
+                style: const TextStyle(
+                  fontSize: 15,
+                  height: 18 / 15,
+                  fontWeight: FontWeight.w600,
+                  color: AppTokens.textPrimary,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 20),
+          Padding(
+            padding: const EdgeInsets.only(left: 2),
+            child: Row(
+              children: [
+                Container(
+                  width: 10,
+                  height: 10,
+                  decoration: BoxDecoration(
+                    color: active ? palette.primary : AppTokens.controlBorder,
+                    shape: BoxShape.circle,
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    statusText,
+                    style: TextStyle(
+                      fontSize: 13,
+                      height: 16 / 13,
+                      fontWeight: FontWeight.w500,
+                      color: active
+                          ? AppTokens.brandDeep
+                          : AppTokens.textSecondary,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 14),
+          Text(
+            FlutterI18n.translate(context, 'me.proxyScopeHint'),
+            style: const TextStyle(
+              fontSize: 11,
+              height: 14 / 11,
+              color: AppTokens.textSecondary,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// 连接状态标题左侧的 24×24 线框地球图标（Figma 320:13535）。
+class _GlobePainter extends CustomPainter {
+  const _GlobePainter();
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final paint = Paint()
+      ..color = AppTokens.brandDeep
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.8;
+    final rect = Rect.fromCircle(center: size.center(Offset.zero), radius: 9);
+    canvas.drawCircle(rect.center, 9, paint);
+    canvas.drawOval(
+      Rect.fromCenter(center: rect.center, width: 9, height: 18),
+      paint,
+    );
+    canvas.drawLine(
+      Offset(rect.left, rect.center.dy),
+      Offset(rect.right, rect.center.dy),
+      paint,
+    );
+  }
+
+  @override
+  bool shouldRepaint(_GlobePainter oldDelegate) => false;
 }

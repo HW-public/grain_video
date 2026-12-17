@@ -1,9 +1,11 @@
 import 'package:drift/native.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_i18n/flutter_i18n.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:grain_video/core/settings/app_settings.dart';
 import 'package:grain_video/core/theme/app_theme.dart';
 import 'package:grain_video/core/theme/tokens.dart';
 import 'package:grain_video/core/widgets/app_bottom_nav.dart';
@@ -193,6 +195,43 @@ void main() {
     // 字号滑条拖动一档：全局缩放档位更新。
     await tester.drag(find.byType(Slider), const Offset(40, 0));
     await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('network proxy page matches design and updates live status', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({});
+    AppSettings.proxyEnabled = false;
+    AppSettings.proxyMode = 'http';
+    AppSettings.proxyHost = '';
+    AppSettings.proxyPort = 0;
+    addTearDown(() {
+      AppSettings.proxyEnabled = false;
+      AppSettings.proxyHost = '';
+      AppSettings.proxyPort = 0;
+    });
+
+    await tester.pumpWidget(_buildApp(initialLocation: MeRoutes.settingsProxy));
+    await tester.pumpAndSettle();
+
+    expect(find.text('为扩展请求与在线播放配置网络代理'), findsOneWidget);
+    expect(find.text('连接状态'), findsOneWidget);
+    expect(find.text('代理未开启'), findsOneWidget);
+
+    await tester.tap(find.byType(Switch));
+    await tester.pumpAndSettle();
+    expect(find.text('代理已开启但未生效，请补全服务器地址与端口'), findsOneWidget);
+
+    final inputs = find.byType(TextField);
+    await tester.enterText(inputs.at(0), '10.0.0.1');
+    await tester.enterText(inputs.at(1), '8080');
+    await tester.pumpAndSettle();
+    expect(find.text('代理已开启 · HTTP 10.0.0.1:8080'), findsOneWidget);
+
+    await tester.tap(find.text('SOCKS5'));
+    await tester.pumpAndSettle();
+    expect(find.text('代理已开启 · SOCKS5 10.0.0.1:8080'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 }
