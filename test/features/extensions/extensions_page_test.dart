@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:grain_video/app.dart';
 import 'package:grain_video/core/routes.dart';
 import 'package:grain_video/core/theme/app_theme.dart';
+import 'package:grain_video/core/theme/tokens.dart';
 import 'package:grain_video/core/widgets/async_view.dart';
 import 'package:grain_video/features/extensions/pages/extensions_page.dart';
 import 'package:grain_video/features/home/pages/home_page.dart';
@@ -29,6 +30,29 @@ void main() {
     expect(find.byType(ExtensionsPage), findsOneWidget);
     // 底部主按钮（go_router 叠放，首页的按钮仍在树中，断言至少一个）。
     expect(find.byType(FilledButton), findsWidgets);
+    final installBtnFinder = find.descendant(
+      of: find.byType(ExtensionsPage),
+      matching: find.byType(FilledButton),
+    );
+    expect(tester.getSize(installBtnFinder), const Size(280, 48));
+    final installBtn = tester.widget<FilledButton>(installBtnFinder);
+    expect(
+      installBtn.style!.backgroundColor!.resolve({}),
+      AppTheme.light().colorScheme.primary,
+    );
+    expect(
+      installBtn.style!.foregroundColor!.resolve({}),
+      AppTokens.textPrimary,
+    );
+    final shape =
+        installBtn.style!.shape!.resolve({})! as RoundedRectangleBorder;
+    expect(shape.borderRadius, BorderRadius.circular(AppTokens.radiusButton));
+    final label = tester.widget<Text>(
+      find.descendant(of: installBtnFinder, matching: find.byType(Text)),
+    );
+    expect(label.style?.color, AppTokens.textPrimary);
+    expect(label.style?.fontSize, 14);
+    expect(label.style?.fontWeight, FontWeight.w600);
     // Scaffold 是 ExtensionsPage 的子节点（页面自建 Scaffold）。
     final scaffold = tester.widget<Scaffold>(
       find.descendant(

@@ -19,7 +19,7 @@ import '../widgets/plugin_tile.dart';
 /// 扩展管理（Figma 27:210 范式）：
 /// 副标题计数 → 平铺条目卡（无站点分组、无「设置 ›」）→
 /// 有更新行内「更新」药丸（进入页面静默检查）→ 左滑删除（确认弹窗）→
-/// 列表下「左滑扩展可删除」提示 → 底部通栏安装按钮。
+/// 列表下「左滑扩展可删除」提示 → 底部居中安装按钮（Figma 320:13502，280×48）。
 class ExtensionsPage extends ConsumerStatefulWidget {
   const ExtensionsPage({super.key});
 
@@ -156,25 +156,44 @@ class _ExtensionsPageState extends ConsumerState<ExtensionsPage> {
               ],
             ),
       bottomNavigationBar: SafeArea(
+        top: false,
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(
-            AppTokens.space4,
-            AppTokens.space2,
-            AppTokens.space4,
-            AppTokens.space4,
+          padding: const EdgeInsets.symmetric(
+            horizontal: AppTokens.space4,
+            vertical: 26,
           ),
-          child: FilledButton(
-            style: FilledButton.styleFrom(
-              backgroundColor: cs.primary,
-              minimumSize: const Size.fromHeight(48),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(AppTokens.radiusButton),
+          child: Center(
+            heightFactor: 1,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 280),
+              child: SizedBox(
+                width: double.infinity,
+                height: 48,
+                child: FilledButton(
+                  style: FilledButton.styleFrom(
+                    backgroundColor: cs.primary,
+                    foregroundColor: AppTokens.textPrimary,
+                    minimumSize: const Size(280, 48),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(
+                        AppTokens.radiusButton,
+                      ),
+                    ),
+                  ),
+                  onPressed: () => context.push(ExtensionsRoutes.repo),
+                  child: Text(
+                    FlutterI18n.translate(context, 'extensions.installButton'),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      color: AppTokens.textPrimary,
+                      fontSize: 14,
+                      fontWeight: FontWeight.w600,
+                      height: 17 / 14,
+                    ),
+                  ),
+                ),
               ),
-            ),
-            onPressed: () => context.push(ExtensionsRoutes.repo),
-            child: Text(
-              FlutterI18n.translate(context, 'extensions.installButton'),
-              style: TextStyle(color: cs.onPrimary, fontSize: 14),
             ),
           ),
         ),
