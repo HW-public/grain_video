@@ -58,7 +58,7 @@
 | 底部导航交接动画（150ms 退 / 300ms 进，easeOutBack 放大） | `lib/core/widgets/app_bottom_nav.dart` |
 | 播放页自定义转场（280ms 淡入 + 0.96→1 缩放，出页 220ms） | `lib/features/player/routes.dart` |
 | 封面共享元素 Hero | `lib/core/widgets/hero_cover.dart` |
-| 骨架屏呼吸、启动页/品牌生长动画 | `lib/core/widgets/skeleton.dart`、`splash_page.dart`、`sprout_grow_logo.dart` |
+| 骨架屏呼吸、启动页动效 | `lib/core/widgets/skeleton.dart`、`splash_page.dart` |
 | 主题/间距/圆角 token | `lib/core/theme/tokens.dart` |
 
 主要缺口：
