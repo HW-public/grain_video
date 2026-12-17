@@ -163,13 +163,36 @@ void main() {
 
     expect(find.byType(AppearancePage), findsOneWidget);
     expect(find.byType(ThemePreviewCard), findsNWidgets(3));
+    expect(find.text('个性化禾禾影视的观感'), findsOneWidget);
+    expect(find.text('薄荷绿 Mint'), findsOneWidget);
+    expect(find.text('粉橘 Sakura'), findsOneWidget);
+    expect(find.text('珊瑚橙 Coral'), findsOneWidget);
+    expect(find.text('亮色（推荐）'), findsOneWidget);
+    expect(find.text('暗色模式更适合夜间观影'), findsOneWidget);
+    expect(find.text('紧凑'), findsOneWidget);
+    expect(find.text('标准'), findsOneWidget);
+    expect(find.text('舒展'), findsOneWidget);
+    expect(find.text('圆角'), findsOneWidget);
+    expect(find.text('标准 12'), findsOneWidget);
+    expect(tester.takeException(), isNull);
 
-    // 只读展示：默认主题（薄荷绿）为唯一选中卡。
+    // 默认主题（薄荷绿）为唯一选中卡。
     final selectedCards = tester
         .widgetList<ThemePreviewCard>(find.byType(ThemePreviewCard))
         .where((card) => card.selected)
         .toList();
     expect(selectedCards, hasLength(1));
     expect(selectedCards.single.palette.name, AppTokens.defaultPalette.name);
+
+    // 切换显示模式为暗色：暗色卡出现选中对勾，亮色卡取消选中。
+    await tester.tap(find.text('暗色'));
+    await tester.pumpAndSettle();
+    expect(find.byType(SelectedCheckBadge), findsNWidgets(2));
+    expect(tester.takeException(), isNull);
+
+    // 字号滑条拖动一档：全局缩放档位更新。
+    await tester.drag(find.byType(Slider), const Offset(40, 0));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
   });
 }

@@ -67,6 +67,9 @@ abstract final class AppTokens {
   /// 次级表面：菜单组底、浅灰紫块。
   static const Color surfaceAlt = Color(0xFFF6F1FA);
 
+  /// 外观页主题骨架线 / 显示模式预览窗底色（Figma 320:11305/11329）。
+  static const Color wireTrack = Color(0xFFF1ECF3);
+
   // ---- 启动页（Figma 320:14190 启动页，薄荷绿稿） ----
 
   /// 启动页页面底。
