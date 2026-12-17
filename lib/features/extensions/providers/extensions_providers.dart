@@ -125,6 +125,11 @@ final pendingUpdatesProvider =
     );
 
 /// 扩展仓库清单（全量 release 列表），仓库页加载；安装后 invalidate 刷新状态。
-final repoManifestProvider = FutureProvider<List<PluginRelease>>((ref) {
-  return PluginUpdater().fetchManifest();
-});
+///
+/// 关掉 riverpod 默认自动重试（10 次指数退避约 30s+）：fetchManifest 内部
+/// 已遍历完整镜像链+总预算，失败就该立刻展示错误态让用户手动重试，
+/// 否则页面会静默转圈数分钟。
+final repoManifestProvider = FutureProvider<List<PluginRelease>>(
+  (ref) => PluginUpdater().fetchManifest(),
+  retry: (retryCount, error) => null,
+);

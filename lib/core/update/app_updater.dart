@@ -8,6 +8,7 @@ import 'package:package_info_plus/package_info_plus.dart';
 import 'package:path_provider/path_provider.dart';
 
 import '../exceptions/app_exception.dart';
+import '../net/github_mirror.dart';
 import '../services/app_logger.dart';
 import 'app_release.dart';
 
@@ -18,14 +19,10 @@ abstract final class AppUpdater {
   static const _repoApi =
       'https://api.github.com/repos/HW-public/grain_video/releases/latest';
 
-  /// 官方 API 优先（数据最新、语义可靠），失败再走加速镜像。
-  /// 镜像站对 api.github.com 的路由常直接回 404 —— 不能当作「无发布」，
-  /// 否则线上已有新版也会被误判为已最新（真机实测踩过）。
-  static const _mirrorPrefixes = [
-    '',
-    'https://ghfast.top/',
-    'https://mirror.ghproxy.com/',
-  ];
+  /// 走镜像链（可用镜像优先，官方直连兜底）。注意：镜像站对 api.github.com
+  /// 的路由常回 404/403 —— 不能当作「无发布」，官方源 404 才算无发布
+  /// （见 [fetchLatestRelease] 中的 `prefix.isEmpty` 判断）。
+  static const _mirrorPrefixes = GithubMirror.prefixes;
 
   // 检查/下载都要有超时：镜像站传到一半停滞时不能永久卡住下载弹窗。
   static final _dio = Dio(
@@ -205,11 +202,7 @@ abstract final class AppUpdater {
 
   /// APK 下载源顺序：加速镜像优先（GitHub 直连在国内常超时/龟速），
   /// 官方地址兜底。
-  static const _downloadPrefixes = [
-    'https://ghfast.top/',
-    'https://mirror.ghproxy.com/',
-    '',
-  ];
+  static const _downloadPrefixes = GithubMirror.prefixes;
 
   /// 单源下载总时限。receiveTimeout 只是**块间隔**：镜像以 1B/秒涓流
   /// 续命时永远不触发。用块间回调里的 Stopwatch 判总预算（K-18）。
@@ -228,7 +221,7 @@ abstract final class AppUpdater {
     );
     final prefixes = preferMirror
         ? _downloadPrefixes
-        : const ['', 'https://ghfast.top/', 'https://mirror.ghproxy.com/'];
+        : GithubMirror.directFirstPrefixes();
     Object? lastError;
     for (final prefix in prefixes) {
       final host = prefix.isEmpty ? 'github.com' : Uri.parse(prefix).host;

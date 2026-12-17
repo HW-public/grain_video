@@ -8,6 +8,7 @@ import 'package:cryptography/cryptography.dart';
 import 'package:dio/dio.dart';
 
 import '../core/exceptions/app_exception.dart';
+import '../core/net/github_mirror.dart';
 import '../core/services/app_logger.dart';
 import 'plugin_manager.dart';
 
@@ -42,25 +43,9 @@ class PluginUpdater {
       'https://github.com/HW-public/grain_plugins/releases/latest/download/'
       'manifest.json';
 
-  /// 镜像链：GitHub 加速前缀 + 官方 Release 直连。
-  /// jsDelivr 只代理仓库文件，不代理 Release 附件，故不再使用。
-  static const List<String> _mirrorPrefixes = [
-    'https://ghfast.top/',
-    'https://mirror.ghproxy.com/',
-    'https://ghproxy.net/',
-    'https://gh-proxy.com/',
-    'https://hub.gitmirror.com/',
-    '', // 官方直连兜底
-  ];
-
-  /// 由官方 Release URL 生成镜像链（前缀 + 完整 URL）。
-  static List<String> mirrorUrls(String url) {
-    final out = <String>[];
-    for (final prefix in _mirrorPrefixes) {
-      out.add('$prefix$url');
-    }
-    return out;
-  }
+  /// 由官方 Release URL 生成镜像链（可用镜像前缀 + 官方直连兜底）。
+  /// jsDelivr 只代理仓库文件，不代理 Release 附件，故不使用。
+  static List<String> mirrorUrls(String url) => GithubMirror.urls(url);
 
   /// grain_plugins 签名公钥（Ed25519, 32 字节 hex）。
   static const String defaultPublicKeyHex =
@@ -138,6 +123,9 @@ class PluginUpdater {
   /// 给单个网络请求加总时限（K-18）：到点 `cancel` 掉 dio 请求，
   /// Future 以 [TimeoutException] 结束（不抛 dio 的取消类型，调用方统一
   /// 当作该来源失败处理即可）。
+  ///
+  /// 另加 `.timeout` 硬闸：dio 的取消只在连接建立后才 abort，DNS 解析
+  /// 卡住时 CancelToken 不生效，靠它保证单源不会吃穿总预算。
   static Future<T> _withBudget<T>(
     Duration budget,
     Future<T> Function(CancelToken cancelToken) run,
@@ -152,7 +140,15 @@ class PluginUpdater {
       }
     });
     try {
-      return await run(cancelToken);
+      return await run(cancelToken).timeout(
+        budget,
+        onTimeout: () {
+          if (!cancelToken.isCancelled) {
+            cancelToken.cancel('超时（${budget.inSeconds}s 总预算）');
+          }
+          throw TimeoutException('网络请求超出总预算（${budget.inSeconds}s）');
+        },
+      );
     } on DioException catch (e) {
       if (CancelToken.isCancel(e)) {
         throw TimeoutException('网络请求超出总预算（${budget.inSeconds}s）');

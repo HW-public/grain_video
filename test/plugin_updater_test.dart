@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:crypto/crypto.dart' as crypto;
 import 'package:cryptography/cryptography.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:grain_video/core/net/github_mirror.dart';
 import 'package:grain_video/extension/plugin_updater.dart';
 
 String _hex(List<int> bytes) =>
@@ -208,8 +209,19 @@ void main() {
     expect(urls.last, PluginUpdater.defaultManifestUrl); // 官方直连兜底
     expect(
       urls.first,
-      'https://ghfast.top/${PluginUpdater.defaultManifestUrl}',
+      '${GithubMirror.prefixes.first}${PluginUpdater.defaultManifestUrl}',
     );
+    expect(urls.length, GithubMirror.prefixes.length);
+  });
+
+  test('镜像链优先走镜像、官方直连兜底；直连优先顺序仅反转优先级', () {
+    expect(GithubMirror.prefixes.first, isNot(''));
+    expect(GithubMirror.prefixes.last, '');
+    expect(GithubMirror.prefixes.where((p) => p.isEmpty), hasLength(1));
+    final direct = GithubMirror.directFirstPrefixes();
+    expect(direct.first, '');
+    expect(direct.toSet(), GithubMirror.prefixes.toSet());
+    expect(direct.length, GithubMirror.prefixes.length);
   });
 
   test('版本化清单的额外顶层字段不影响条目解析', () {
