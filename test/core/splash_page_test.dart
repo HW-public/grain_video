@@ -22,7 +22,6 @@ void main() {
   testWidgets('390x844 设计稿尺寸：文案齐全且无溢出', (tester) async {
     await pumpSplash(tester);
     for (final text in [
-      '生长即进度',
       '追剧 · 追番 · 追漫 · 一站式聚合',
       '多源聚合',
       '番剧 · 漫画 · 小说',
@@ -65,5 +64,39 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
     expect(fill().widthFactor, closeTo(1.0, 0.01));
+  });
+
+  testWidgets('环境动效循环运行，无溢出且可持续 pump', (tester) async {
+    await pumpSplash(tester);
+    // 推进到时间线中段，自定义绘制（光斑/光环/圆点）不应抛异常。
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pump(const Duration(seconds: 9));
+    expect(tester.takeException(), isNull);
+    // 两层光环 CustomPaint（远半圈在图标之后、近半圈叠在图标之上）。
+    final halo = find.byWidgetPredicate(
+      (w) =>
+          w is CustomPaint &&
+          w.painter != null &&
+          w.painter.runtimeType.toString().contains('HaloRing'),
+    );
+    expect(halo, findsNWidgets(2));
+  });
+
+  testWidgets('减弱动效时动画不启动', (tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    // 传真实进度：排除兜底进度条自身循环动画的干扰。
+    final progress = ValueNotifier<double>(0.5);
+    addTearDown(progress.dispose);
+    await tester.pumpWidget(
+      MediaQuery(
+        data: const MediaQueryData(disableAnimations: true),
+        child: SplashPage(progress: progress),
+      ),
+    );
+    await tester.pump(const Duration(seconds: 2));
+    expect(tester.takeException(), isNull);
+    expect(tester.binding.hasScheduledFrame, isFalse);
   });
 }
