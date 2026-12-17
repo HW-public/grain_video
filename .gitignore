@@ -56,3 +56,6 @@ devtools_options.yaml
 
 # grain_engine 发布产物（tool/fetch_engine.sh 解压到此）
 .deps/
+
+# CI 构建 wasm 原生库时克隆的引擎源码（Actions 缓存）
+.engine-src/
