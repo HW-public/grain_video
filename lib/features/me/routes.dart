@@ -1,3 +1,5 @@
+import 'package:material_ui/material_ui.dart';
+import 'package:flutter_i18n/flutter_i18n.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../core/routes.dart';
@@ -8,6 +10,8 @@ import 'pages/favorites_page.dart';
 import 'pages/feedback_page.dart';
 import 'pages/follows_page.dart';
 import 'pages/licenses_page.dart';
+import 'pages/license_detail_page.dart';
+import 'data/license_entries.dart';
 import 'pages/logs_page.dart';
 import 'pages/me_page.dart';
 import 'pages/network_proxy_page.dart';
@@ -27,6 +31,7 @@ abstract final class MeRoutes {
   static const String about = '/me/about';
   static const String feedback = '/me/feedback';
   static const String licenses = '/me/licenses';
+  static String licenseDetailFor(String id) => '$licenses/$id';
   static const String logs = '/me/logs';
 }
 
@@ -69,6 +74,21 @@ final List<RouteBase> meSubRoutes = [
   GoRoute(
     path: MeRoutes.licenses,
     builder: (context, state) => const LicensesPage(),
+  ),
+  GoRoute(
+    path: '${MeRoutes.licenses}/:id',
+    builder: (context, state) {
+      final entry = LicenseEntries.byId(state.pathParameters['id'] ?? '');
+      if (entry == null) {
+        return Scaffold(
+          appBar: AppBar(),
+          body: Center(
+            child: Text(FlutterI18n.translate(context, 'error.unknown')),
+          ),
+        );
+      }
+      return LicenseDetailPage(entry: entry);
+    },
   ),
   GoRoute(path: MeRoutes.logs, builder: (context, state) => const LogsPage()),
 ];

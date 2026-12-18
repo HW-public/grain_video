@@ -147,6 +147,52 @@ abstract final class AppTokens {
   static const Color updateForceNotesBg = Color(0xFFFEFAF7);
   static const Color updateForceNotesBorder = Color(0xFFF2E8E1);
 
+  // ---- 开源许可页（Figma 320:15162 / 320:16413） ----
+
+  /// 卡片描边 / 列表行分隔线 / 详情版本胶囊描边。
+  static const Color licenseCardBorder = Color(0xFFE4EAE7);
+
+  /// 薄荷组：汇总卡图标底、MIT 徽标底、详情页许可徽标。
+  static const Color licenseMintTile = Color(0xFFE5F8EF);
+  static const Color licenseMintInk = Color(0xFF1F9E6E);
+
+  /// 蓝色组：BSD 徽标底 / 列表字母托。
+  static const Color licenseBlueTile = Color(0xFFEAF4FD);
+  static const Color licenseBlueInk = Color(0xFF3B82C4);
+
+  /// 琥珀组：列表字母托，及 tag 文字色（GPL 家族徽标）。
+  static const Color licenseAmberTile = Color(0xFFFEF5E5);
+  static const Color licenseAmberInk = Color(0xFFC9821E);
+  static const Color licenseTagAmberInk = Color(0xFFCA801A);
+
+  /// 详情页组件托（琥珀深一档，Figma 320:16429）。
+  static const Color licenseDetailAmberTile = Color(0xFFFBF3DF);
+  static const Color licenseDetailAmberInk = Color(0xFFD99B32);
+
+  /// 粉色组：列表字母托。
+  static const Color licensePinkTile = Color(0xFFFCEEF2);
+  static const Color licensePinkInk = Color(0xFFD96B8C);
+
+  /// 紫色组：列表字母托。
+  static const Color licensePurpleTile = Color(0xFFF3F1FA);
+  static const Color licensePurpleInk = Color(0xFF7A6FA8);
+
+  /// 灰绿组：列表字母托。
+  static const Color licenseSlateTile = Color(0xFFEFF4F2);
+  static const Color licenseSlateInk = Color(0xFF5F7A70);
+
+  /// 列表行右侧箭头。
+  static const Color licenseChevron = Color(0xFFB7B0BA);
+
+  /// 详情页版本胶囊底 / 许可证代码区底。
+  static const Color licenseCodeBg = Color(0xFFF6F9F7);
+
+  /// 详情页许可证正文文字。
+  static const Color licenseCodeText = Color(0xFF38423D);
+
+  /// 详情页「保留声明」提示图标。
+  static const Color licenseNoticeAmber = Color(0xFFE4A23A);
+
   /// 品牌深绿：启动页品牌名/标语胶囊/特性图标/光环圆点。
   static const Color brandDeep = Color(0xFF1F9E6E);
 
