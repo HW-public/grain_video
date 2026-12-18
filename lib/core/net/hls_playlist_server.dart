@@ -28,9 +28,10 @@ class HlsPlaylistServer {
   int _seq = 0;
   final Map<String, _Entry> _entries = {};
   final Map<String, _Cached> _cache = {};
+  final Map<String, Future<PreparedHls?>> _inflight = {};
 
-  /// 命中过（含「无广告、无需处理」的负缓存）：正缓存 5 分钟，
-  /// 负缓存 1 分钟，避免没有广告的源每次打开都重复拉两遍列表。
+  /// 命中过（含「无需处理」的负缓存）：正缓存 5 分钟，
+  /// 负缓存 1 分钟，避免没有广告的源每次打开都重复拉。
   _Cached? _freshEntry(String url) {
     final cached = _cache[url];
     if (cached == null) return null;
@@ -44,47 +45,79 @@ class HlsPlaylistServer {
   /// 同步查缓存（不发起网络请求），供起播关键路径零等待命中。
   PreparedHls? peek(String url) => _freshEntry(url)?.prepared;
 
-  /// 预取并过滤播放列表；成功返回本地 URL 与真实总时长，失败返回 null
+  /// 预取并过滤/镜像播放列表；成功返回本地 URL 与真实总时长，失败返回 null
   /// （调用方回退到原始地址）。
   ///
+  /// 同一 URL 的并发调用共享一次请求（预载与 `_open` 竞争时不重复拉取）。
   /// [viaProxy] 为 false 时（扩展声明 `resolve = "none"`，该源对中间人敏感）
   /// 预取也直连，不经过本地 CDN 代理。
   Future<PreparedHls?> prepare(
     String url,
     Map<String, String> headers, {
     bool viaProxy = true,
-  }) async {
+  }) {
     final cachedEntry = _freshEntry(url);
-    if (cachedEntry != null) return cachedEntry.prepared;
+    if (cachedEntry != null) return Future.value(cachedEntry.prepared);
+    final existing = _inflight[url];
+    if (existing != null) return existing;
+    final future = _prepareImpl(url, headers, viaProxy: viaProxy).whenComplete(
+      () {
+        _inflight.remove(url);
+      },
+    );
+    _inflight[url] = future;
+    return future;
+  }
+
+  Future<PreparedHls?> _prepareImpl(
+    String url,
+    Map<String, String> headers, {
+    bool viaProxy = true,
+  }) async {
     try {
       final base = Uri.parse(url);
       var playlistUrl = base;
-      var text = await _fetch(playlistUrl, headers, viaProxy: viaProxy);
-      if (text == null) return null;
+      final first = await _fetch(playlistUrl, headers, viaProxy: viaProxy);
+      if (first == null) return null;
+      var text = first.text;
+      playlistUrl = first.finalUrl;
 
       // 主播放列表：取第一个变体（本类源都是单档）。
       final variant = _firstVariant(text, playlistUrl);
       if (variant != null) {
-        playlistUrl = variant;
         final media = await _fetch(variant, headers, viaProxy: viaProxy);
         if (media == null) return null;
-        text = media;
+        text = media.text;
+        playlistUrl = media.finalUrl;
       }
 
-      final filtered = filterHlsPlaylist(text, playlistUrl);
-      if (filtered == null || filtered == text) {
-        // 没有广告可过滤（或过滤不可靠）：不启用本地列表，保持原行为。
-        // 记负缓存，短时间内的重开不再重复拉取。
+      // 直播列表（无 ENDLIST 且非 VOD）镜像后会冻结：不处理，回退原始地址。
+      if (!text.contains('#EXT-X-ENDLIST') &&
+          !text.contains('#EXT-X-PLAYLIST-TYPE:VOD')) {
         _cache[url] = _Cached(null, DateTime.now());
         return null;
       }
-      final local = await _serve(filtered);
+
+      final filtered = filterHlsPlaylist(text, playlistUrl);
+      final isFiltered = filtered != null && filtered != text;
+      // 无广告也镜像：mpv 直接读本地列表，省掉它两次远端拉取（含 302 与
+      // 两次 TLS 握手，高 RTT 链路上是起播最大头）。必须把相对分片地址
+      // 改写为绝对地址，否则会相对 127.0.0.1 解析。
+      final served = isFiltered
+          ? filtered
+          : absolutizeHlsPlaylist(text, playlistUrl);
+      final local = await _serve(served);
       if (local == null) return null;
-      final prepared = PreparedHls(local, playlistDuration(filtered));
+      final prepared = PreparedHls(
+        local,
+        playlistDuration(served),
+        filtered: isFiltered,
+      );
       _cache[url] = _Cached(prepared, DateTime.now());
       AppLogger.i(
         'hlsfilter',
-        'filtered ${playlistUrl.host}${playlistUrl.path} -> $local '
+        '${isFiltered ? 'filtered' : 'mirrored'} '
+            '${playlistUrl.host}${playlistUrl.path} -> $local '
             '(${prepared.duration.inSeconds}s)',
       );
       return prepared;
@@ -94,7 +127,7 @@ class HlsPlaylistServer {
     }
   }
 
-  Future<String?> _fetch(
+  Future<_FetchedPlaylist?> _fetch(
     Uri uri,
     Map<String, String> headers, {
     bool viaProxy = true,
@@ -102,8 +135,10 @@ class HlsPlaylistServer {
     // 部分源的系统 DNS 解析极不稳定（真机实测 ppqrrs.com 5 次里只成功
     // 1 次，失败时 6s 都解析不出 IP）：https 优先走本地 CDN 代理
     // （自带 114/百度 DNS 兜底 + 节点优选），失败再回退直连。
-    // 代理只支持 CONNECT（https），http 直接连。
-    final proxyUrl = viaProxy && uri.scheme == 'https'
+    // 代理只支持 CONNECT（https），http 直接连；主机本身就是 IP 时没有
+    // 解析/优选可做，走代理只会多一次本地转发与失败回退等待，直接连。
+    final isIp = InternetAddress.tryParse(uri.host) != null;
+    final proxyUrl = viaProxy && !isIp && uri.scheme == 'https'
         ? await CdnProxy.instance.ensureStarted()
         : null;
     if (proxyUrl != null) {
@@ -113,7 +148,7 @@ class HlsPlaylistServer {
     return _fetchOnce(uri, headers, null);
   }
 
-  Future<String?> _fetchOnce(
+  Future<_FetchedPlaylist?> _fetchOnce(
     Uri uri,
     Map<String, String> headers,
     String? proxyUrl,
@@ -133,10 +168,17 @@ class HlsPlaylistServer {
           'fetch ${uri.host} -> ${response.statusCode}'
               '${proxyUrl == null ? '' : ' (proxy)'}',
         );
+        await response.drain<void>().timeout(_fetchTimeout).catchError((_) {});
         return null;
       }
+      // 跟随 302 后的最终地址作为相对分片的解析基址。
+      var finalUrl = uri;
+      for (final r in response.redirects) {
+        finalUrl = finalUrl.resolveUri(r.location);
+      }
       final text = await utf8.decodeStream(response).timeout(_fetchTimeout);
-      return text.trim().isEmpty ? null : text;
+      if (text.trim().isEmpty) return null;
+      return _FetchedPlaylist(text, finalUrl);
     } on Object catch (e) {
       AppLogger.d(
         'hlsfilter',
@@ -246,12 +288,51 @@ class _Cached {
   final DateTime at;
 }
 
-/// 过滤后的播放列表：本地 URL + 真实总时长（EXTINF 之和）。
+/// 过滤/镜像后的播放列表：本地 URL + 真实总时长（EXTINF 之和）。
 class PreparedHls {
-  const PreparedHls(this.url, this.duration);
+  const PreparedHls(this.url, this.duration, {this.filtered = false});
 
   final String url;
   final Duration duration;
+
+  /// 是否做过广告段过滤（时间轴被改过：seek 需重开流；纯镜像列表与原始
+  /// 播放列表时间轴一致，走普通 mpv seek）。
+  final bool filtered;
+}
+
+class _FetchedPlaylist {
+  const _FetchedPlaylist(this.text, this.finalUrl);
+
+  final String text;
+
+  /// 跟随 302 后的最终地址（相对分片 URL 的解析基址）。
+  final Uri finalUrl;
+}
+
+/// 把播放列表里的相对 URL 全部改写为绝对地址（分片、KEY/MAP/MEDIA 等
+/// `URI="..."` 属性），本地列表服务不翻转相对路径，否则 mpv 会相对
+/// 127.0.0.1 解析而全部 404。
+String absolutizeHlsPlaylist(String text, Uri base) {
+  final out = <String>[];
+  for (final raw in text.replaceAll('\r', '').split('\n')) {
+    final line = raw.trim();
+    if (line.isEmpty) continue;
+    if (!line.startsWith('#')) {
+      out.add(base.resolve(line).toString());
+    } else if (line.contains('URI="')) {
+      out.add(_resolveUriAttribute(line, base));
+    } else {
+      out.add(line);
+    }
+  }
+  return '${out.join('\n')}\n';
+}
+
+String _resolveUriAttribute(String line, Uri base) {
+  final match = RegExp(r'URI="([^"]*)"').firstMatch(line);
+  if (match == null) return line;
+  final abs = base.resolve(match.group(1)!).toString();
+  return line.replaceFirst(match.group(0)!, 'URI="$abs"');
 }
 
 /// 播放列表总时长（所有 EXTINF 之和）；解析失败返回 0。

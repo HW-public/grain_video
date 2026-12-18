@@ -200,22 +200,29 @@ FFmpeg 的 HLS demuxer 不处理 `#EXT-X-DISCONTINUITY`（Trac #5419），广告
 3. 相对 URL（分片、AES key、`EXT-X-MAP`）全部改写成绝对 URL；
 4. 安全兜底：目录占比不足 90%（多段拼接的正片）或过滤后分片少于一半时
    **不处理**，回退原始地址；
-5. 过滤结果缓存 5 分钟（负面「无广告」结果缓存 1 分钟），同时记录 EXTINF
-   总时长；`peek()` 同步查缓存，命中时 `_open` 直接使用本地列表与真实总时长；
-6. **不阻塞起播**（对齐 Kazumi）：`_open` 不再 await `prepare`（原实现最多
-   等 6s）。缓存未命中时先直接打开原始地址，后台 `_warmPlaylist` 完成预取
-   过滤并写缓存；本次已起播的原始列表不中途切换（避免换地址抖动），下次
-   打开 / seek 重开命中本地过滤列表。广告断点在本次原始列表里仍可能出现，
-   重试/重开即切到过滤列表。
+5. 过滤/镜像结果缓存 5 分钟（「无需中继」的负缓存 1 分钟），同时记录
+   EXTINF 总时长；`peek()` 同步查缓存，命中时 `_open` 直接使用本地列表
+   与真实总时长；
+6. **无广告也镜像**（真机实测：mpv 自己拉列表要拉两遍——lavf 探测 +
+   HLS demuxer 各一遍，每遍含 302 与两次 TLS 握手，高 RTT 链路上吃掉
+   ~6.5s）：宿主只拉一次，相对地址全部改写为绝对地址后交给本地服务；
+7. **有界等待**：`_open` 先查 `peek()` 缓存，未命中则 await `prepare`
+   最多 6s；超时先按原始地址起播，后台 `_warmPlaylist` 共享同一请求继续
+   完成并缓存，下次打开/重开命中本地列表；
+8. **纯镜像列表 seek 不重开**：只有摘过广告段的过滤列表才需要重开流
+   （`PreparedHls.filtered` 标记），镜像列表时间轴与原始一致，走普通
+   mpv seek。
 
 ### 4.3 本地提供
 
-- 过滤后的媒体列表由本地 HTTP 服务提供，mpv 打开
-  `http://127.0.0.1:<port>/<id>.m3u8`；
+- 过滤/镜像后的媒体列表由本地 HTTP 服务提供，mpv 打开
+  `http://127.0.0.1:<port>/<id>.m3u8`；镜像模式下相对分片地址已全部
+  改写为绝对地址（否则 mpv 会相对 127.0.0.1 解析而 404）；
 - **必须再包一层主列表**（`#EXT-X-STREAM-INF`）指向媒体列表：mpv 只凭
   `STREAM-INF` 判定 HLS，直接给媒体列表会被当成普通播放列表逐条播放，
   每个分片都会“打开失败”；
-- 分片是绝对 https 地址，通过 `http_proxy` 继续走 CDN 优选代理。
+- 分片是绝对 https 地址，通过 `http_proxy` 继续走 CDN 优选代理；
+- 直播列表（无 `ENDLIST` 且非 VOD）镜像会冻结，不中继，回退原始地址。
 
 ## 5. seek 交互
 
@@ -230,10 +237,11 @@ FFmpeg 的 HLS demuxer 不处理 `#EXT-X-DISCONTINUITY`（Trac #5419），广告
 
 ### 5.2 过滤列表下的 seek：重开流
 
-旧版 ffmpeg 的 HLS seek 在本地过滤列表上会**丢 seek 或推错时间轴**（日志中
-可见 seek 到 A 秒后位置弹回 B 秒）。因此本地过滤列表场景不再调用 mpv seek，
-而是以目标位置重开同一条流（列表已在本地，重开快、状态干净）；暂停状态下
-保持暂停。
+旧版 ffmpeg 的 HLS seek 在本地**过滤**列表上会**丢 seek 或推错时间轴**（日志中
+可见 seek 到 A 秒后位置弹回 B 秒）。因此本地过滤列表（`PreparedHls.filtered`）
+场景不再调用 mpv seek，而是以目标位置重开同一条流（列表已在本地，重开快、
+状态干净）；暂停状态下保持暂停。无广告的纯镜像列表时间轴与原始一致，走普通
+mpv seek。
 
 ### 5.3 无黑屏
 
@@ -250,17 +258,18 @@ FFmpeg 的 HLS demuxer 不处理 `#EXT-X-DISCONTINUITY`（Trac #5419），广告
 - seek 目标夹在 `[0, 总时长-10s]`，避免拖到片尾触发 demuxer 的 EOF 边界；
 - 历史续播位置接近片尾（< 总时长-60s）时从头播。
 
-## 2.1 起播关键路径（对齐 Kazumi）
+## 2.1 起播关键路径
 
-`_open` 只做本地同步操作 + `player.open(Media(url, httpHeaders))`，不做任何
-会阻塞 `open()` 的网络预处理：
+`_open` 只保留一次有界（6s）的本地预取，其余预处理全部移出：
 
 1. 等待 `playerTuningProvider`（上限 4s）；
 2. 重置代理 DNS 策略；查 `HlsPlaylistServer.peek()` 缓存（同步，零等待）；
+   未命中时 await `prepare()` 最多 6s——宿主拉一次 m3u8 并经本地服务交给
+   mpv（见 4.2），避免 mpv 自己拉两遍；
 3. `_applyProxy` 下发 `http-proxy` / `demuxer-lavf-o` / `demuxer-lavf-format`；
 4. `player.open()`（15s 超时）；
 5. `open` 成功后并发启动后台 `_warmNetwork`（CDN 优选）与 `_warmPlaylist`
-   （HLS 列表预取过滤并缓存），不阻塞起播。
+   （预取超时时的兜底续跑），不阻塞起播。
 
 以下操作已移出关键路径：
 
@@ -269,8 +278,8 @@ FFmpeg 的 HLS demuxer 不处理 `#EXT-X-DISCONTINUITY`（Trac #5419），广告
   重试即自动换成 http 地址；
 - **CDN 吞吐优选 `prefer`**：后台完成，首播按原域名直连；流量仍经本地代理
   转发，命中缓存后后续连接用优选节点；
-- **HLS 列表预取 `prepare`**：后台完成，首播直接播放原始地址；命中缓存
-  （5 分钟正缓存 / 1 分钟负缓存）时零等待走本地过滤列表。
+- **HLS 列表预取 `prepare`**：只在关键路径等一次（有 6s 上限）；超时则先播
+  原始地址，后台继续完成并缓存，下次打开命中本地列表。
 
 ## 6. 排障日志
 
@@ -288,6 +297,7 @@ debug 构建打开 `MPVLogLevel.debug`，并订阅 `player.stream.log` 过滤
 | 标签 | 含义 |
 | --- | --- |
 | `[hlsfilter] filtered ... (8141s)` | 播放列表已过滤并记录真实总时长 |
+| `[hlsfilter] mirrored ... (2766s)` | 无广告列表已镜像到本地并记录总时长 |
 | `[cdnproxy] prefer host -> ip (xxxKB/s of n/m)` | 吞吐探测选中的节点 |
 | `[cdnproxy] host: dropped N unconfirmed ip(s)` | 交叉验证丢弃单源地址（疑似污染） |
 | `[cdnproxy] host:port -> ip (declared, n/m)` | 采用扩展声明的 IP（TLS 验证通过 n 个） |

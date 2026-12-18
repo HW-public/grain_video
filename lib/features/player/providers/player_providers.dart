@@ -256,6 +256,10 @@ const _lavfDemuxerOptions =
     'httpproxy],'
     'http_persistent=1,http_multiple=1';
 
+/// 宿主预取 HLS 列表的上限等待：超时先按原始地址起播（预取在后台继续并
+/// 缓存，下次打开命中）；正常链路单次拉取 2~3s。
+const _playlistPrefetchTimeout = Duration(seconds: 6);
+
 bool _isM3u8(String url) {
   final path = Uri.tryParse(url)?.path.toLowerCase() ?? '';
   return path.endsWith('.m3u8');
@@ -408,6 +412,10 @@ class PlayerController extends Notifier<PlayerViewState> {
   String? _activeMediaUrl;
   Map<String, String> _activeHeaders = const {};
   bool _activeLocalPlaylist = false;
+
+  /// 本地列表做过广告过滤（摘过断点段、时间轴被改过）：seek 必须重开流；
+  /// 纯镜像列表时间轴与原始一致，走普通 mpv seek。
+  bool _activeFilteredPlaylist = false;
   Duration _resumePosition = Duration.zero;
   bool _seekApplied = true;
 
@@ -552,6 +560,7 @@ class PlayerController extends Notifier<PlayerViewState> {
     _activeStream = null;
     _activeMediaUrl = null;
     _activeLocalPlaylist = false;
+    _activeFilteredPlaylist = false;
     // 旧媒体可能还在出声：先暂停，避免旧声音压在新页面加载过程中。
     _playerCall('pause on load', () => ref.read(playerProvider).pause());
     // 下载管理：本地已下载文件直放，不走路插件解析（无选集/不预载）。
@@ -750,6 +759,7 @@ class PlayerController extends Notifier<PlayerViewState> {
     _activeStream = null;
     _activeMediaUrl = null;
     _activeLocalPlaylist = false;
+    _activeFilteredPlaylist = false;
     final args = state.args.copyWith(ep: episodeUrl);
     final index = state.episodes.indexWhere((e) => e.url == episodeUrl);
     _pendingErrorTimer?.cancel();
@@ -828,10 +838,11 @@ class PlayerController extends Notifier<PlayerViewState> {
   /// 打开流：open() 后立即推 playing=true（media_kit 行为），
   /// 起播判定只用 position > 0 && duration > 0。
   ///
-  /// 起播关键路径保持最短（对齐 Kazumi）：不做任何会阻塞 open() 的网络
-  /// 预处理——https 降级探活、CDN 吞吐探测、HLS 列表预取全部挪到 open()
-  /// 之后的背景任务（[_warmNetwork] / [_warmPlaylist]）。先按插件给的
-  /// 地址直接起播；命中缓存（已过滤列表 / 已选 CDN 节点）才零等待受益。
+  /// 起播关键路径只保留一次本地预取（有上限）：宿主把 m3u8 拉一次（必要时
+  /// 过滤广告）交给本地服务，避免 mpv 自己拉两遍（lavf 探测 + HLS demuxer
+  /// 各一遍，含 302 与两次 TLS 握手）。其余网络预处理——https 降级探活、
+  /// CDN 吞吐探测、HLS 列表预取——都不阻塞 open()，放在后台任务
+  /// （[_warmNetwork] / [_warmPlaylist]）。
   Future<void> _open(
     StreamInfo stream, {
     required int resumeMs,
@@ -884,19 +895,33 @@ class PlayerController extends Notifier<PlayerViewState> {
             action == NetworkAction.adoptDeclared);
 
     // 广告插播的 m3u8 会让 ffmpeg 时间轴重置 → mpv 跳回开头。用户没有
-    // 自配代理时，先用本地已过滤的缓存列表；没命中就先直接打开原始地址
-    // （与 Kazumi 一致：播放器内核自己处理列表），后台再预取过滤并缓存。
+    // 自配代理时，由宿主预取一次列表（必要时过滤广告，无广告也镜像）并
+    // 从本地提供给 mpv：mpv 自己拉会拉两遍（lavf 探测 + HLS demuxer 各
+    // 一遍，含 302 与两次 TLS 握手，高 RTT 链路上是起播最大头）。预取
+    // 限时等待，超时先播原始地址（预取后台继续并缓存，下次打开命中）。
     var mediaUrl = stream.url;
     var localPlaylist = false;
+    var filteredPlaylist = false;
     _durationHint = null;
     final userProxyEmpty = (ref.read(proxyProvider).url ?? '').isEmpty;
     final isM3u8 = _isM3u8(stream.url);
     if (userProxyEmpty && isM3u8) {
       final cached = HlsPlaylistServer.instance.peek(stream.url);
-      if (cached != null) {
-        mediaUrl = cached.url;
+      final prepared =
+          cached ??
+          await HlsPlaylistServer.instance
+              .prepare(
+                stream.url,
+                stream.headers,
+                viaProxy: stream.resolve != StreamResolve.none,
+              )
+              .timeout(_playlistPrefetchTimeout, onTimeout: () => null);
+      if (epoch != _requestEpoch) return;
+      if (prepared != null) {
+        mediaUrl = prepared.url;
         localPlaylist = true;
-        _durationHint = cached.duration;
+        filteredPlaylist = prepared.filtered;
+        _durationHint = prepared.duration;
       }
     }
     // 续播点离片尾太近（历史被拖到过 EOF 时会出现）→ 从头播，
@@ -963,6 +988,7 @@ class PlayerController extends Notifier<PlayerViewState> {
     _activeMediaUrl = mediaUrl;
     _activeHeaders = stream.headers;
     _activeLocalPlaylist = localPlaylist;
+    _activeFilteredPlaylist = filteredPlaylist;
     _mediaReady = true;
     unawaited(warmNetwork);
     unawaited(warmPlaylist);
@@ -1012,12 +1038,10 @@ class PlayerController extends Notifier<PlayerViewState> {
     }
   }
 
-  /// 后台预取/过滤 HLS 播放列表（不阻塞起播）。
+  /// 后台预取/过滤/镜像 HLS 播放列表（不阻塞起播）。
   ///
-  /// 过滤结果写入缓存，供后续重开/换集/seek 重开命中；本次已起播的原始
-  /// 列表不做切换（避免中途换地址抖动）。下次打开自动改用本地过滤列表。
-  /// 若在起播等待期间（首帧前）就完成，且当前还没有拿到播放进度，下一次
-  /// 重开（seek 重开等）会走 [_reopenAt]，它读取 `_activeLocalPlaylist`。
+  /// 预取超时后才走到这里：后台继续完成（与超时的那次共享同一请求）并
+  /// 写入缓存，下次打开/重开零等待命中本地列表。
   Future<void> _warmPlaylist(StreamInfo stream, int epoch) async {
     try {
       await HlsPlaylistServer.instance.prepare(
@@ -1525,6 +1549,7 @@ class PlayerController extends Notifier<PlayerViewState> {
         _activeMediaUrl = downgraded.url;
         _activeHeaders = downgraded.headers;
         _activeLocalPlaylist = false;
+        _activeFilteredPlaylist = false;
       }
       final target = _position > Duration.zero ? _position : _resumePosition;
       await _reopenAt(target);
@@ -1696,7 +1721,7 @@ class PlayerController extends Notifier<PlayerViewState> {
     );
     _seekVisual = target;
     _seekVisualAt = DateTime.now();
-    if (_activeLocalPlaylist && _activeMediaUrl != null) {
+    if (_activeFilteredPlaylist && _activeMediaUrl != null) {
       await _reopenAt(target);
       return;
     }

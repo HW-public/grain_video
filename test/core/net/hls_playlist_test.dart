@@ -1,3 +1,7 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:grain_video/core/net/hls_playlist_server.dart';
 
@@ -113,4 +117,85 @@ void main() {
     b.writeln('/20260101/PART2/hls/end.ts');
     expect(filterHlsPlaylist(b.toString(), base), isNull);
   });
+
+  test('absolutizeHlsPlaylist 改写相对分片与 URI 属性，保留绝对地址', () {
+    const text = '''
+#EXTM3U
+#EXT-X-KEY:METHOD=AES-128,URI="key.key"
+#EXTINF:5,
+seg0.ts
+#EXTINF:5,
+https://other.example/abs.ts
+#EXT-X-MAP:URI="/init.mp4"
+#EXT-X-ENDLIST
+''';
+    final out = absolutizeHlsPlaylist(
+      text,
+      Uri.parse('https://cdn.example.com/vod/a/index.m3u8'),
+    );
+    expect(out, contains('https://cdn.example.com/vod/a/seg0.ts'));
+    expect(out, contains('https://other.example/abs.ts'));
+    expect(out, contains('URI="https://cdn.example.com/vod/a/key.key"'));
+    expect(out, contains('URI="https://cdn.example.com/init.mp4"'));
+    expect(out, contains('#EXT-X-ENDLIST'));
+  });
+
+  test('无广告的可点播列表也镜像到本地，时长取 EXTINF 之和', () async {
+    final upstream = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    final requests = <String>[];
+    upstream.listen((req) {
+      requests.add(req.uri.path);
+      req.response.headers.contentType = ContentType(
+        'application',
+        'vnd.apple.mpegurl',
+      );
+      req.response.write('''
+#EXTM3U
+#EXT-X-VERSION:3
+#EXT-X-TARGETDURATION:5
+#EXT-X-PLAYLIST-TYPE:VOD
+#EXTINF:5,
+seg0.ts
+#EXTINF:5,
+seg1.ts
+#EXT-X-ENDLIST
+''');
+      unawaited(req.response.close());
+    });
+    final client = HttpClient();
+    try {
+      final url = 'http://127.0.0.1:${upstream.port}/hls/index.m3u8';
+      final prepared = await HlsPlaylistServer.instance.prepare(
+        url,
+        const {},
+        viaProxy: false,
+      );
+      expect(prepared, isNotNull);
+      expect(prepared!.filtered, isFalse);
+      expect(prepared.duration.inSeconds, 10);
+      expect(prepared.url, startsWith('http://127.0.0.1:'));
+
+      // 本地主列表指向本地媒体列表；媒体列表里的相对分片已绝对化到源站。
+      final master = await _getText(client, prepared.url);
+      final mediaLine = master
+          .split('\n')
+          .map((e) => e.trim())
+          .firstWhere((e) => e.isNotEmpty && !e.startsWith('#'));
+      final localUri = Uri.parse(prepared.url).resolve(mediaLine);
+      final media = await _getText(client, localUri.toString());
+      expect(media, contains('http://127.0.0.1:${upstream.port}/hls/seg0.ts'));
+      expect(media, contains('http://127.0.0.1:${upstream.port}/hls/seg1.ts'));
+      // 源站只被拉了一次（镜像缓存命中后不再重复）。
+      expect(requests, ['/hls/index.m3u8']);
+      expect(HlsPlaylistServer.instance.peek(url)?.url, prepared.url);
+    } finally {
+      client.close(force: true);
+      await upstream.close(force: true);
+    }
+  });
+}
+
+Future<String> _getText(HttpClient client, String url) async {
+  final response = await (await client.getUrl(Uri.parse(url))).close();
+  return utf8.decodeStream(response);
 }
