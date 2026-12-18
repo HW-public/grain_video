@@ -55,12 +55,11 @@ class PlayerVideoArea extends ConsumerWidget {
 
     return ColoredBox(
       color: AppTokens.darkBg,
-      // 手势层：单击显隐控制、双击 ±10s、水平拖进度、垂直拖亮度/音量。
-      // 锁屏态（帧 21:21「锁屏」）整体关闭手势，只留解锁钮。
+      // 手势层：单击显隐控制、双击暂停/播放（全区域一致）、水平拖进度、
+      // 垂直拖亮度/音量。锁屏态（帧 21:21「锁屏」）整体关闭手势，只留解锁钮。
       child: state.locked
           ? _buildStack(context, ref, controller, state, player)
           : PlayerGestures(
-              immersive: immersive,
               onToggleControls: () => onToggleControls?.call(),
               child: _buildStack(context, ref, controller, state, player),
             ),
@@ -229,8 +228,8 @@ class PlayerVideoArea extends ConsumerWidget {
           ),
         ],
         if (immersive && controlsVisible && !state.locked) ...[
-          // 左右跳段圆钮（用户拍板 2026-12-01：前进/后退统一 10s，
-          // 与双击手势一致）。
+          // 左右跳段圆钮（用户拍板 2026-12-01：前进/后退统一 10s；
+          // 双击已统一为暂停/播放，不再用于跳段）。
           const Align(
             alignment: Alignment.centerLeft,
             child: Padding(

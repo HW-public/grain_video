@@ -6,15 +6,14 @@ import 'package:screen_brightness/screen_brightness.dart';
 
 import '../../../core/services/player_av_session.dart';
 import '../../../core/services/system_volume.dart';
-import '../../../core/theme/tokens.dart';
 import '../providers/player_providers.dart';
 import 'player_controls.dart';
 
 /// 视频区手势层（用户拍板 2026-11-23）：包在视频 Stack 最外层。
 ///
 /// - 单击：显隐控制层；
-/// - 双击：**竖屏页任意位置都是暂停/播放**；只有横屏全屏才分左/右半屏
-///   回退/前进 10 秒（2026-12-04 用户拍板）；
+/// - 双击：全区域任意位置都是暂停/播放（2026-12-18 用户拍板：去掉全屏
+///   三区不同的双击效果，统一为暂停/播放，且不闪图标）；
 /// - 水平拖动：进度预览气泡（松手才 seek，拖动中不跳帧）；
 /// - 垂直拖动：左半屏亮度、右半屏音量（media_kit 音量 0~100）。
 ///
@@ -24,14 +23,10 @@ class PlayerGestures extends ConsumerStatefulWidget {
     super.key,
     required this.child,
     required this.onToggleControls,
-    required this.immersive,
   });
 
   final Widget child;
   final VoidCallback onToggleControls;
-
-  /// 是否横屏全屏（决定双击是否分左/右区快进快退）。
-  final bool immersive;
 
   @override
   ConsumerState<PlayerGestures> createState() => _PlayerGesturesState();
@@ -40,11 +35,6 @@ class PlayerGestures extends ConsumerStatefulWidget {
 enum _VerticalMode { brightness, volume }
 
 class _PlayerGesturesState extends ConsumerState<PlayerGestures> {
-  Timer? _flashTimer;
-
-  /// 双击闪现图标（null=不显示）。
-  IconData? _flashIcon;
-
   /// 水平拖动进度预览。
   bool _seeking = false;
   Duration _seekTarget = Duration.zero;
@@ -69,7 +59,6 @@ class _PlayerGesturesState extends ConsumerState<PlayerGestures> {
 
   @override
   void dispose() {
-    _flashTimer?.cancel();
     if (_holdingSpeed) {
       unawaited(_controller.setRate(_savedRate));
     }
@@ -78,34 +67,10 @@ class _PlayerGesturesState extends ConsumerState<PlayerGestures> {
     super.dispose();
   }
 
-  // ---- 双击 ±10s ----
+  // ---- 双击：任意位置暂停/播放 ----
 
-  void _onDoubleTap(TapDownDetails d) {
-    // 竖屏详情页：任意位置双击 = 暂停/播放，不闪图标（用户拍板 2026-12-04：
-    // 双击后不要再出现放大的暂停/播放键）。
-    if (!widget.immersive) {
-      _controller.toggle();
-      return;
-    }
-    final width = context.size?.width ?? 0;
-    final x = d.localPosition.dx;
-    final IconData icon;
-    if (x < width / 3) {
-      unawaited(_controller.skip(const Duration(seconds: -10)));
-      icon = Icons.replay_10;
-    } else if (x > width * 2 / 3) {
-      unawaited(_controller.skip(const Duration(seconds: 10)));
-      icon = Icons.forward_10;
-    } else {
-      // 横屏中间区：暂停/播放，同样不闪图标。
-      _controller.toggle();
-      return;
-    }
-    setState(() => _flashIcon = icon);
-    _flashTimer?.cancel();
-    _flashTimer = Timer(const Duration(milliseconds: 550), () {
-      if (mounted) setState(() => _flashIcon = null);
-    });
+  void _onDoubleTap() {
+    _controller.toggle();
   }
 
   // ---- 长按倍速 ----
@@ -216,7 +181,7 @@ class _PlayerGesturesState extends ConsumerState<PlayerGestures> {
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
       onTap: widget.onToggleControls,
-      onDoubleTapDown: _onDoubleTap,
+      onDoubleTap: _onDoubleTap,
       onLongPressStart: _onLongPressStart,
       onLongPressEnd: (_) => _onLongPressEnd(),
       onLongPressCancel: _onLongPressEnd,
@@ -232,21 +197,6 @@ class _PlayerGesturesState extends ConsumerState<PlayerGestures> {
         fit: StackFit.expand,
         children: [
           widget.child,
-          // 双击闪现反馈（左 -10s / 中 暂停播放 / 右 +10s）。
-          if (_flashIcon != null)
-            IgnorePointer(
-              child: Center(
-                child: Container(
-                  width: 64,
-                  height: 64,
-                  decoration: BoxDecoration(
-                    color: Colors.white.withValues(alpha: 0.92),
-                    shape: BoxShape.circle,
-                  ),
-                  child: Icon(_flashIcon, size: 30, color: AppTokens.darkBg),
-                ),
-              ),
-            ),
           // 长按倍速中指示。
           if (_holdingSpeed)
             IgnorePointer(
