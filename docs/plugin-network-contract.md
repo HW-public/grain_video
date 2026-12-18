@@ -99,13 +99,13 @@
 
 1. `StreamInfo.parse()` 解析 `network`；缺省 `resolve = "trusted"`、`hosts = {}`；无法识别字段静默忽略（保证老插件与新宿主、新插件与老宿主都能工作）；
 2. `resolve = "none"` → 直接跳到第 4 步（不验证 `hosts`、不注入代理）；
-3. 若 `hosts` 包含当前播放域名：对列出的 IP 做 TLS 验证，用第一名通过的 IP 建连；全部失败则回到 `resolve` 策略；
-4. 否则按 `resolve`：
+3. 若 `hosts` 包含当前播放域名：对列出的 IP 做 TLS 验证，用第一名通过的 IP 建连；全部失败则回到 `resolve` 策略（验证在后台 `_warmNetwork` 中执行，不阻塞首播 `open()`，验证通过后写缓存供后续连接使用）；
+4. 否则按 `resolve`（`prefer` 优选同样在后台执行，不阻塞首播）：
    - `trusted`：`CdnProxy.prefer()` 优选 + 注入代理；
    - `system`：跳过 `prefer()` 与污染解析，代理按域名直连；仍注入代理用于分片转发；
    - `none`：不调用 `ensureStarted()`，不注入任何代理；用户已在设置里自配代理时以用户代理为准（扩展声明不覆盖用户设置）；
-5. `_downgradeToHttpIfDead`（https 失效降级 http）在所有策略下都启用——它与解析无关，纯探活；
-6. HLS 广告过滤在所有策略下都生效（见第 3 节）；
+5. `_downgradeToHttpIfDead`（https 失效降级 http）只在**错误页重试**路径上探活启用——与解析无关，纯探活；首播不再为它阻塞；
+6. HLS 广告过滤在所有策略下都生效（见第 3 节）；过滤预取不阻塞首播：命中缓存时直接走本地过滤列表，未命中先播放原始地址，后台预取过滤并缓存供下次打开；
 7. 任何策略失败都记录日志并回退，不会导致黑屏。
 
 **宿主版本兼容**：
@@ -201,3 +201,4 @@ fn result(src: &str) -> Value {
 | v1 草案 | 初稿。`none` 捆绑关闭 HLS 过滤；`hosts` 与 trusted 冲突时以 trusted 为准 |
 | v1 定稿 | 修正：`resolve` 只决定解析与代理注入，HLS 过滤独立且始终生效；`hosts` 改为「TLS 验证通过的优先使用」；补充老宿主静默忽略的兼容说明 |
 | v1 实现 | 宿主按本契约落地；补充 `none` 下 `hosts` 不生效（无代理通道）与两条验收日志 |
+| v1 修订 | 起播关键路径去阻塞（对齐 Kazumi）：`hosts` 验证 / `prefer` / HLS 预取 / https 降级探活不再阻塞 `open()`，转为后台预热或重试路径 |

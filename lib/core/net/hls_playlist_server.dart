@@ -29,6 +29,21 @@ class HlsPlaylistServer {
   final Map<String, _Entry> _entries = {};
   final Map<String, _Cached> _cache = {};
 
+  /// 命中过（含「无广告、无需处理」的负缓存）：正缓存 5 分钟，
+  /// 负缓存 1 分钟，避免没有广告的源每次打开都重复拉两遍列表。
+  _Cached? _freshEntry(String url) {
+    final cached = _cache[url];
+    if (cached == null) return null;
+    final ttl = cached.prepared == null
+        ? const Duration(minutes: 1)
+        : const Duration(minutes: 5);
+    if (DateTime.now().difference(cached.at) >= ttl) return null;
+    return cached;
+  }
+
+  /// 同步查缓存（不发起网络请求），供起播关键路径零等待命中。
+  PreparedHls? peek(String url) => _freshEntry(url)?.prepared;
+
   /// 预取并过滤播放列表；成功返回本地 URL 与真实总时长，失败返回 null
   /// （调用方回退到原始地址）。
   ///
@@ -39,17 +54,8 @@ class HlsPlaylistServer {
     Map<String, String> headers, {
     bool viaProxy = true,
   }) async {
-    final cached = _cache[url];
-    if (cached != null) {
-      // 命中过（含「无广告、无需处理」的负缓存）：正缓存 5 分钟，
-      // 负缓存 1 分钟，避免没有广告的源每次打开都重复拉两遍列表。
-      final ttl = cached.prepared == null
-          ? const Duration(minutes: 1)
-          : const Duration(minutes: 5);
-      if (DateTime.now().difference(cached.at) < ttl) {
-        return cached.prepared;
-      }
-    }
+    final cachedEntry = _freshEntry(url);
+    if (cachedEntry != null) return cachedEntry.prepared;
     try {
       final base = Uri.parse(url);
       var playlistUrl = base;

@@ -44,13 +44,14 @@
 | `cache` | yes | 网络流启用缓存 |
 | `cache-on-disk` | no | 纯内存，避免 HLS 分片反复落盘 |
 | `cache-secs` | 300 | 预读上限；60s 在长片里只占进度条 <1% |
-| `cache-pause-wait` | 5 | 欠载后攒够 5s 再恢复；默认 1s 会立刻二次欠载 |
+| `cache-pause-wait` | 2 | 欠载后攒够 2s 再恢复；默认 1s 会立刻二次欠载，原 5s 会拖慢起播/恢复 |
 | `network-timeout` | 30 | media_kit 默认 5s，弱网下频繁断连重连 |
 | `demuxer-readahead-secs` | 60 | |
 | `demuxer-max-bytes` / `-back` | 96MB / 32MB | 与建核参数一致 |
 | `demuxer-lavf-buffersize` | 4MB | |
 | `demuxer-lavf-linearize-timestamps` | yes | 时间戳重置时尽量线性化 |
 | `demuxer-lavf-o` | 见下 | HLS lavf 选项 |
+| `demuxer-lavf-format` | `hls`（m3u8），否则清空 | 跳过 lavf 格式探测（Kazumi 同款），非 m3u8 清空防上一集残留 |
 | `stream-lavf-o` | `multiple_requests=1` | 保持连接 |
 
 `demuxer-lavf-o` 的字符串必须**完整保留** media_kit 建核时注入的选项，并追加代理：
@@ -88,6 +89,9 @@ http_persistent=1,http_multiple=1[,http_proxy=http://127.0.0.1:<port>]
 - **吞吐探测（`prefer`）**：用真实播放列表 URL，对每个候选建连（https 走
   TLS/SNI，http 明文直发）拉 64KB 数据，按 bytes/s 选最快。只比 RTT 会选中
   “延迟低但带宽差”的节点；TLS 被 RST 的“半死”节点在此阶段被淘汰；
+- **不阻塞起播**：首播 `_open` 不再等待 `prefer` 结果（原实现最多等 3s）。
+  `_open` 先按插件给的原地址直接 `open()`（代理转发照常），选中结果由
+  后台任务 `_warmNetwork` 写入缓存，供后续连接/分片/下一次打开命中；
 - 全部候选都取流失败时**清掉缓存按域名直连**，不把流量打到实测失败的 IP；
 - https 与 http 源都启用优选。国内 maccms 源大量是 http，且常出现
   “https 死了、http 还活着”（实测 `v.fengbao14.com`），只优选 https 等于把
@@ -147,6 +151,8 @@ http_persistent=1,http_multiple=1[,http_proxy=http://127.0.0.1:<port>]
 - `system` 由 `CdnProxy.useSystemDns()` 标记当前播放地址，`_pick` 对其
   直接返回 null（上游按域名建连），代理仍照常转发；
 - 每次 open 前重置该标记（单例播放器，上一集的声明不延续）；
+- `hosts` 验证与 `prefer` 都在后台 `_warmNetwork` 中执行，不阻塞 `open()`；
+  起播瞬间按原域名/系统 DNS 连接，选中结果写入缓存后后续请求生效；
 - `none` 连 `ensureStarted()` 都不调用——该源对中间人敏感或本身是 mp4 直链；
   用户显式配了代理时以用户代理为准（扩展声明不覆盖用户设置）；
 - HLS 广告过滤与 `network` 无关，任何策略下都生效。
@@ -188,13 +194,19 @@ FFmpeg 的 HLS demuxer 不处理 `#EXT-X-DISCONTINUITY`（Trac #5419），广告
 1. 预取主列表 → 第一个变体 → 媒体列表（带原有 Referer/UA）。预取 https
    列表时优先走本地 CDN 代理：部分源的系统 DNS 解析极不稳定（真机实测
    ppqrrs.com 连拉 5 次仅 1 次成功，失败时 6s 解析不出 IP），代理自带
-   DNS 兜底与节点优选，失败再回退直连；起播关键路径最多等 6s；
+   DNS 兜底与节点优选，失败再回退直连；
 2. 统计所有分片 URL 的目录，**占比 ≥90% 的目录视为正片**；其余目录的分片
    （广告）连同 `#EXT-X-DISCONTINUITY`、`METHOD=NONE` 一起剔除；
 3. 相对 URL（分片、AES key、`EXT-X-MAP`）全部改写成绝对 URL；
 4. 安全兜底：目录占比不足 90%（多段拼接的正片）或过滤后分片少于一半时
    **不处理**，回退原始地址；
-5. 过滤结果缓存 5 分钟（同一集重开不重复拉取），同时记录 EXTINF 总时长。
+5. 过滤结果缓存 5 分钟（负面「无广告」结果缓存 1 分钟），同时记录 EXTINF
+   总时长；`peek()` 同步查缓存，命中时 `_open` 直接使用本地列表与真实总时长；
+6. **不阻塞起播**（对齐 Kazumi）：`_open` 不再 await `prepare`（原实现最多
+   等 6s）。缓存未命中时先直接打开原始地址，后台 `_warmPlaylist` 完成预取
+   过滤并写缓存；本次已起播的原始列表不中途切换（避免换地址抖动），下次
+   打开 / seek 重开命中本地过滤列表。广告断点在本次原始列表里仍可能出现，
+   重试/重开即切到过滤列表。
 
 ### 4.3 本地提供
 
@@ -238,6 +250,28 @@ FFmpeg 的 HLS demuxer 不处理 `#EXT-X-DISCONTINUITY`（Trac #5419），广告
 - seek 目标夹在 `[0, 总时长-10s]`，避免拖到片尾触发 demuxer 的 EOF 边界；
 - 历史续播位置接近片尾（< 总时长-60s）时从头播。
 
+## 2.1 起播关键路径（对齐 Kazumi）
+
+`_open` 只做本地同步操作 + `player.open(Media(url, httpHeaders))`，不做任何
+会阻塞 `open()` 的网络预处理：
+
+1. 等待 `playerTuningProvider`（上限 4s）；
+2. 重置代理 DNS 策略；查 `HlsPlaylistServer.peek()` 缓存（同步，零等待）；
+3. `_applyProxy` 下发 `http-proxy` / `demuxer-lavf-o` / `demuxer-lavf-format`；
+4. `player.open()`（15s 超时）；
+5. `open` 成功后并发启动后台 `_warmNetwork`（CDN 优选）与 `_warmPlaylist`
+   （HLS 列表预取过滤并缓存），不阻塞起播。
+
+以下操作已移出关键路径：
+
+- **https 失效降级（`_downgradeToHttpIfDead`）**：只在 `retryPlayback` 路径
+  探活；首播不为它等两次 6s 探活。https 死了的源先直接打开失败，用户点
+  重试即自动换成 http 地址；
+- **CDN 吞吐优选 `prefer`**：后台完成，首播按原域名直连；流量仍经本地代理
+  转发，命中缓存后后续连接用优选节点；
+- **HLS 列表预取 `prepare`**：后台完成，首播直接播放原始地址；命中缓存
+  （5 分钟正缓存 / 1 分钟负缓存）时零等待走本地过滤列表。
+
 ## 6. 排障日志
 
 debug 构建打开 `MPVLogLevel.debug`，并订阅 `player.stream.log` 过滤
@@ -266,6 +300,8 @@ debug 构建打开 `MPVLogLevel.debug`，并订阅 `player.stream.log` 过滤
 | `[cdnproxy] local forward ...` | 本地播放列表请求经代理转发 |
 | `[player] seek Xs (from Ys, total Zs)` | seek 目标与实际起跳位置 |
 | `[player] reopen @ Xs` | 过滤列表下以目标位置重开流 |
+| `[player] retry in place` | 错误页重试就地重开（https 失效降级在此路径探活） |
+| `[player] background network warm failed` / `background playlist warm failed` | 后台预热失败（不影响起播） |
 | `cache underrun / cache recovered` | 是否发生缓存欠载 |
 | `[hlsfilter] fetch ... failed (proxy)` | 代理预取播放列表失败（会回退直连） |
 

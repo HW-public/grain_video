@@ -293,9 +293,9 @@ Future<void> _tuneBuffering(Player player) async {
     // 预读上限 300s：真机实测 60s 在长片里只占进度条 <1%（看不出缓冲），
     // 300s 约等于 96MB 字节上限（2.6Mbps 源），缓冲更抗抖动、UI 也可见。
     'cache-secs': '300',
-    // 欠载恢复门槛：攒够 5s 再播（默认 1s 会立刻二次欠载，形成
-    // 「播几秒→缓冲→播几秒」的循环；ExoPlayer 断点恢复也是 5s）。
-    'cache-pause-wait': '5',
+    // 欠载恢复门槛：攒够 2s 再恢复（默认 1s 在高 RTT 源上会立刻二次欠载；
+    // 原来的 5s 让起播/恢复多等 4s，折中取 2s 既不抖动也不拖慢起播）。
+    'cache-pause-wait': '2',
     // media_kit 默认 5s：弱网下每 5s 丢连接→重连→再缓冲。
     'network-timeout': '30',
     'demuxer-readahead-secs': '60',
@@ -827,6 +827,11 @@ class PlayerController extends Notifier<PlayerViewState> {
 
   /// 打开流：open() 后立即推 playing=true（media_kit 行为），
   /// 起播判定只用 position > 0 && duration > 0。
+  ///
+  /// 起播关键路径保持最短（对齐 Kazumi）：不做任何会阻塞 open() 的网络
+  /// 预处理——https 降级探活、CDN 吞吐探测、HLS 列表预取全部挪到 open()
+  /// 之后的背景任务（[_warmNetwork] / [_warmPlaylist]）。先按插件给的
+  /// 地址直接起播；命中缓存（已过滤列表 / 已选 CDN 节点）才零等待受益。
   Future<void> _open(
     StreamInfo stream, {
     required int resumeMs,
@@ -835,11 +840,6 @@ class PlayerController extends Notifier<PlayerViewState> {
     bool refreshCdn = true,
   }) async {
     final player = ref.read(playerProvider);
-    // 部分源的 HTTPS 已失效而 HTTP 仍可用（实测 v.fengbao14.com：https 超时、
-    // http 200）。插件只声明 https 地址时，先探测播放列表；连不上就整体降级
-    // 到 http（分片地址相对列表解析，一并走 http）。探测只花一次短超时。
-    stream = await _downgradeToHttpIfDead(stream);
-    if (epoch != _requestEpoch) return;
     // 记录本次进页的初始音量（换集不会覆盖，仍以进页时为准）。
     _initialVolume ??= player.state.volume;
     _attachStreamListeners(player);
@@ -864,13 +864,6 @@ class PlayerController extends Notifier<PlayerViewState> {
         .timeout(const Duration(seconds: 4), onTimeout: () {});
     if (epoch != _requestEpoch) return;
 
-    // 用真实播放列表做吞吐探测选快节点（与下面的列表预取并行，最多等 3s）。
-    // seek 触发的重开不重复探测（节点已选好，省掉 3s 等待）。
-    // http 源同样探测：国内 maccms 源大量是 http，节点快慢差与 https 一样大。
-    //
-    // 扩展可用 `network` 声明接管这段：`system`/`none` 明确表示「别优选」，
-    // 只有 `trusted`（默认）才走宿主的多源解析。见
-    // docs/plugin-network-contract.md。
     if (stream.hasNetwork) {
       AppLogger.i(
         'player',
@@ -878,64 +871,32 @@ class PlayerController extends Notifier<PlayerViewState> {
             'hosts=${stream.declaredHosts.length}',
       );
     }
-    // 扩展声明的固定 IP 优先：TLS 验证通过即写进优选缓存，后续连接直接
-    // 命中；全部验不过时什么都不写，行为回到 `resolve` 策略。下面的 3s
-    // 等待超时不会取消验证——验证在后台跑完照样写缓存，后续分片受益。
-    final declared = stream.declaredHosts;
     // 每次 open 先重置代理侧的解析策略（单例播放器，上一集的声明不延续）。
-    // `hosts` 全部验证失败时按 `resolve` 回落，所以 system 也先打上标记；
-    // adoptDeclared 验证成功会写缓存并解除该标记。
     final action = networkActionFor(stream, refreshCdn: refreshCdn);
     final systemDns =
         action == NetworkAction.systemDns ||
         (action == NetworkAction.adoptDeclared &&
             stream.resolve == StreamResolve.system);
     CdnProxy.instance.useSystemDns(systemDns ? Uri.parse(stream.url) : null);
-    final Future<void> networkFuture = switch (action) {
-      // 声明 IP 全部验不过时按 resolve 回落：trusted 再补一次优选，
-      // 否则 _pick 的多源解析同样会生效，只是少了吞吐选路。
-      NetworkAction.adoptDeclared =>
-        CdnProxy.instance
-            .adoptDeclared(
-              Uri.parse(stream.url),
-              declared,
-              headers: stream.headers,
-            )
-            .then((chosen) {
-              if (chosen == null && stream.resolve == StreamResolve.trusted) {
-                return CdnProxy.instance.prefer(
-                  Uri.parse(stream.url),
-                  stream.headers,
-                );
-              }
-            }),
-      NetworkAction.prefer => CdnProxy.instance.prefer(
-        Uri.parse(stream.url),
-        stream.headers,
-      ),
-      NetworkAction.systemDns || NetworkAction.direct => Future<void>.value(),
-    };
+    final refreshNetwork =
+        refreshCdn &&
+        (action == NetworkAction.prefer ||
+            action == NetworkAction.adoptDeclared);
 
     // 广告插播的 m3u8 会让 ffmpeg 时间轴重置 → mpv 跳回开头。用户没有
-    // 自配代理时，先把播放列表取回来滤掉广告段，再由本地 HTTP 交给 mpv。
+    // 自配代理时，先用本地已过滤的缓存列表；没命中就先直接打开原始地址
+    // （与 Kazumi 一致：播放器内核自己处理列表），后台再预取过滤并缓存。
     var mediaUrl = stream.url;
     var localPlaylist = false;
     _durationHint = null;
-    if ((ref.read(proxyProvider).url ?? '').isEmpty && _isM3u8(stream.url)) {
-      // 列表预取在起播关键路径上：最多等 6s，慢源先直接播（后台仍会
-      // 完成过滤并缓存，下次打开生效）。
-      final prepared = await HlsPlaylistServer.instance
-          .prepare(
-            stream.url,
-            stream.headers,
-            viaProxy: stream.resolve != StreamResolve.none,
-          )
-          .timeout(const Duration(seconds: 6), onTimeout: () => null);
-      if (epoch != _requestEpoch) return;
-      if (prepared != null) {
-        mediaUrl = prepared.url;
+    final userProxyEmpty = (ref.read(proxyProvider).url ?? '').isEmpty;
+    final isM3u8 = _isM3u8(stream.url);
+    if (userProxyEmpty && isM3u8) {
+      final cached = HlsPlaylistServer.instance.peek(stream.url);
+      if (cached != null) {
+        mediaUrl = cached.url;
         localPlaylist = true;
-        _durationHint = prepared.duration;
+        _durationHint = cached.duration;
       }
     }
     // 续播点离片尾太近（历史被拖到过 EOF 时会出现）→ 从头播，
@@ -947,8 +908,6 @@ class PlayerController extends Notifier<PlayerViewState> {
       _resumePosition = Duration.zero;
       _seekApplied = true;
     }
-    await networkFuture.timeout(const Duration(seconds: 3), onTimeout: () {});
-    if (epoch != _requestEpoch) return;
     await _applyProxy(
       player,
       originalUrl: stream.url,
@@ -956,6 +915,13 @@ class PlayerController extends Notifier<PlayerViewState> {
       resolve: stream.resolve,
     );
     if (epoch != _requestEpoch) return;
+    // 起播后的后台预热：CDN 节点优选 + HLS 列表预取过滤（都不阻塞 open）。
+    final warmNetwork = refreshNetwork
+        ? _warmNetwork(stream, action, epoch)
+        : Future<void>.value();
+    final warmPlaylist = userProxyEmpty && isM3u8 && !localPlaylist
+        ? _warmPlaylist(stream, epoch)
+        : Future<void>.value();
     try {
       // K-13：media_kit 的调用串行于静态全局锁，open 无超时挂住会连带
       // 阻塞 stop/dispose。超时视为起播失败（原生调用无法取消，只能
@@ -998,6 +964,8 @@ class PlayerController extends Notifier<PlayerViewState> {
     _activeHeaders = stream.headers;
     _activeLocalPlaylist = localPlaylist;
     _mediaReady = true;
+    unawaited(warmNetwork);
+    unawaited(warmPlaylist);
     // 会话级 state 已复位（rate=1.0），但单例 mpv 仍带着上一会话的倍速，
     // 这里按当前 state 重新下发（R2-04 + OPT-04）。
     try {
@@ -1008,6 +976,58 @@ class PlayerController extends Notifier<PlayerViewState> {
     // setRate 期间可能已退页：不能再武装看门狗（会随退页被取消后又复活）。
     if (epoch != _requestEpoch) return;
     _startStartupWatch(epoch);
+  }
+
+  /// 后台预热 CDN 选路（不阻塞起播）：
+  /// - `prefer`：多源解析 + 吞吐探测，结果写入代理缓存供后续连接与分片使用
+  ///   （本次起播仍按域名/系统 DNS 直连，代理转发照常）；
+  /// - `adoptDeclared`：验证扩展声明的 IP，通过即写缓存；全部验不过且声明
+  ///   为 `trusted` 时补一次优选。
+  /// 请求被新 open 取代（epoch 变化）后放弃后续动作。
+  Future<void> _warmNetwork(
+    StreamInfo stream,
+    NetworkAction action,
+    int epoch,
+  ) async {
+    try {
+      final uri = Uri.parse(stream.url);
+      switch (action) {
+        case NetworkAction.adoptDeclared:
+          final chosen = await CdnProxy.instance.adoptDeclared(
+            uri,
+            stream.declaredHosts,
+            headers: stream.headers,
+          );
+          if (epoch != _requestEpoch) return;
+          if (chosen == null && stream.resolve == StreamResolve.trusted) {
+            await CdnProxy.instance.prefer(uri, stream.headers);
+          }
+        case NetworkAction.prefer:
+          await CdnProxy.instance.prefer(uri, stream.headers);
+        case NetworkAction.systemDns || NetworkAction.direct:
+          return;
+      }
+    } on Object catch (e) {
+      AppLogger.d('player', 'background network warm failed: $e');
+    }
+  }
+
+  /// 后台预取/过滤 HLS 播放列表（不阻塞起播）。
+  ///
+  /// 过滤结果写入缓存，供后续重开/换集/seek 重开命中；本次已起播的原始
+  /// 列表不做切换（避免中途换地址抖动）。下次打开自动改用本地过滤列表。
+  /// 若在起播等待期间（首帧前）就完成，且当前还没有拿到播放进度，下一次
+  /// 重开（seek 重开等）会走 [_reopenAt]，它读取 `_activeLocalPlaylist`。
+  Future<void> _warmPlaylist(StreamInfo stream, int epoch) async {
+    try {
+      await HlsPlaylistServer.instance.prepare(
+        stream.url,
+        stream.headers,
+        viaProxy: stream.resolve != StreamResolve.none,
+      );
+    } on Object catch (e) {
+      AppLogger.d('player', 'background playlist warm failed: $e');
+    }
   }
 
   /// 起播超时兜底：open 成功但 30s 内没有首帧（黑洞连接/直播无数据，
@@ -1208,6 +1228,14 @@ class PlayerController extends Notifier<PlayerViewState> {
           const Duration(seconds: 2),
           onTimeout: () {},
         ),
+        // 明确是 m3u8 时直接指定 HLS demuxer，跳过 lavf 的格式探测
+        // （Kazumi 同款）；非 m3u8 清空，避免上一集残留。
+        (native.setProperty(
+                  'demuxer-lavf-format',
+                  _isM3u8(originalUrl) ? 'hls' : '',
+                )
+                as Future)
+            .timeout(const Duration(seconds: 2), onTimeout: () {}),
       ]);
     } on Object {
       // 测试 stub / 非原生端：跳过。
@@ -1482,10 +1510,22 @@ class PlayerController extends Notifier<PlayerViewState> {
 
   /// 错误页重试：有当前媒体时就地重开（不重新走插件解析）；
   /// 没有活跃媒体（取流失败）才回退到完整 load。
+  ///
+  /// https 失效降级只在重试路径上做：部分源 https 已死而 http 仍可用
+  /// （实测 v.fengbao14.com）。首次起播不再为它等待探活（对齐 Kazumi
+  /// 的短路起播）；起播失败点重试时才探测并替换成 http 地址。
   Future<void> retryPlayback() async {
     if (_activeMediaUrl != null && _activeStream != null) {
       AppLogger.d('player', 'retry in place');
       state = state.copyWith(error: null, stalled: false, buffering: false);
+      final active = _activeStream!;
+      final downgraded = await _downgradeToHttpIfDead(active);
+      if (downgraded.url != active.url) {
+        _activeStream = downgraded;
+        _activeMediaUrl = downgraded.url;
+        _activeHeaders = downgraded.headers;
+        _activeLocalPlaylist = false;
+      }
       final target = _position > Duration.zero ? _position : _resumePosition;
       await _reopenAt(target);
       try {
