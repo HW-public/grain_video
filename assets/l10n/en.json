@@ -308,6 +308,7 @@
     "hintCenter": "Double-tap play/pause",
     "hintRight": "Double-tap +10s\nHold 2.0x speed",
     "settings": "Playback settings",
+    "episodeNumber": "Episode {index}",
     "synopsis": "Synopsis",
     "emptyEpisodes": "No episodes",
     "preloadNext": "Preload next episode",

@@ -308,6 +308,7 @@
     "hintCenter": "双击 暂停/播放",
     "hintRight": "双击 +10s\n长按 2.0x 倍速",
     "settings": "播放设置",
+    "episodeNumber": "第 {index} 集",
     "synopsis": "简介",
     "emptyEpisodes": "暂无剧集",
     "preloadNext": "预加载下一集",

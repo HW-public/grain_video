@@ -301,6 +301,9 @@ abstract final class AppTokens {
   static const Color playerMintSoft = Color(0xFFD5F5E7);
   static const Color playerLine = Color(0xFFE8EBE9);
 
+  /// 菜单弹层倍速轨道 / 徽标底（Figma 320:11203 speed-track）。
+  static const Color playerTrackBg = Color(0xFFF4F8F6);
+
   // ---- 圆角 ----
 
   /// 卡片圆角。

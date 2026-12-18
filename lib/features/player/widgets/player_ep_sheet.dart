@@ -11,14 +11,13 @@ import '../../../core/theme/tokens.dart';
 import '../../../extension/models.dart';
 import '../providers/player_providers.dart';
 
-/// 亮底弹层骨架（选集/倍速共用）：surface 底 + 深色文字，选中=主色。
-/// 设计稿「播放设置」弹层范式（帧 86:225）：顶部拖拽把手 + 居中标题，
-/// 无关闭钮（下滑/点遮罩关闭）。
+/// 亮底弹层骨架（选集/播放设置/批量下载共用，Figma 320:11203）：
+/// 40×4 拖拽把手 + 左对齐标题/副标题 + 右侧关闭钮。
 Future<T?> showPlayerSheet<T>(
   BuildContext context, {
   required String title,
   required Widget child,
-  Widget? trailing,
+  String? subtitle,
 }) {
   // 横屏默认最大高度只有屏高的 9/16，选集列表会被截得很矮；
   // 横屏放开高度限制（85% 屏高）、整体限宽 480 居中，竖屏行为不变。
@@ -38,46 +37,74 @@ Future<T?> showPlayerSheet<T>(
     builder: (sheetContext) {
       return SafeArea(
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 10, 16, 16),
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              // 拖拽把手（帧顶部小横条）。
               Center(
                 child: Container(
-                  width: 36,
+                  width: 40,
                   height: 4,
                   decoration: BoxDecoration(
-                    color: AppTokens.divider,
+                    color: AppTokens.playerLine,
                     borderRadius: BorderRadius.circular(2),
                   ),
                 ),
               ),
-              const SizedBox(height: 12),
-              SizedBox(
-                height: 28,
-                child: Row(
-                  children: [
-                    const Spacer(),
-                    Text(
-                      title,
-                      style: const TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.w700,
-                        color: AppTokens.textPrimary,
-                      ),
+              const SizedBox(height: 16),
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.w600,
+                            color: AppTokens.textPrimary,
+                          ),
+                        ),
+                        if (subtitle != null && subtitle.isNotEmpty) ...[
+                          const SizedBox(height: 3),
+                          Text(
+                            subtitle,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 12,
+                              color: AppTokens.textTertiary,
+                            ),
+                          ),
+                        ],
+                      ],
                     ),
-                    Expanded(
-                      child: Align(
-                        alignment: Alignment.centerRight,
-                        child: trailing ?? const SizedBox.shrink(),
-                      ),
+                  ),
+                  IconButton(
+                    onPressed: () => Navigator.of(sheetContext).pop(),
+                    tooltip: MaterialLocalizations.of(
+                      sheetContext,
+                    ).closeButtonTooltip,
+                    icon: const Icon(
+                      Icons.close,
+                      size: 20,
+                      color: AppTokens.textSecondary,
                     ),
-                  ],
-                ),
+                    visualDensity: VisualDensity.compact,
+                    constraints: const BoxConstraints(
+                      minWidth: 28,
+                      minHeight: 28,
+                    ),
+                    padding: EdgeInsets.zero,
+                  ),
+                ],
               ),
-              const SizedBox(height: 12),
+              const SizedBox(height: 16),
               Flexible(child: child),
             ],
           ),
@@ -200,57 +227,81 @@ class _EpisodeListState extends ConsumerState<_EpisodeList> {
   }
 }
 
-/// 倍速弹层：「播放设置」内 chips 单选（帧 86:225：五档均分一行，
-/// 选中=实心主色底+深字），点击立即生效并关闭。
+/// 播放设置弹层（Figma 320:11203）：剧集副标题 + 五档倍速轨道 +
+/// 预加载下一集开关。插件只返回单一直链，不提供多档画质切换。
 Future<void> showPlayerSpeedSheet(BuildContext context) {
-  const speeds = [0.5, 1.0, 1.25, 1.5, 2.0];
-  final current = ProviderScope.containerOf(
+  final state = ProviderScope.containerOf(
     context,
-  ).read(playerControllerProvider).rate;
+  ).read(playerControllerProvider);
+  final subtitle = state.args.title.isEmpty
+      ? null
+      : state.currentEpIndex >= 0
+      ? '${state.args.title} · ${FlutterI18n.translate(context, 'player.episodeNumber', translationParams: {'index': '${state.currentEpIndex + 1}'})}'
+      : state.args.title;
 
   return showPlayerSheet(
     context,
     title: FlutterI18n.translate(context, 'player.settings'),
-    child: Column(
+    subtitle: subtitle,
+    child: const _PlayerSettingsBody(),
+  );
+}
+
+class _PlayerSettingsBody extends ConsumerWidget {
+  const _PlayerSettingsBody();
+
+  static const _speeds = [0.5, 1.0, 1.25, 1.5, 2.0];
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final current = ref.watch(playerControllerProvider).rate;
+    return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
       children: [
-        // 预加载开关（用户拍板 2026-11-23：L1 预解析 + L2 播放单预缓冲）。
-        _PreloadTile(),
-        const Divider(height: 17, color: AppTokens.divider),
         Text(
           FlutterI18n.translate(context, 'player.speed'),
           style: const TextStyle(
             fontSize: 13,
             fontWeight: FontWeight.w600,
-            color: AppTokens.textSecondary,
+            color: AppTokens.textPrimary,
           ),
         ),
-        const SizedBox(height: 10),
-        Row(
-          children: [
-            for (var i = 0; i < speeds.length; i++) ...[
-              if (i > 0) const SizedBox(width: 8),
-              Expanded(
-                child: _SpeedChip(
-                  label: '${speeds[i]}x',
-                  selected: speeds[i] == current,
-                  onTap: () {
-                    Navigator.of(context).pop();
-                    unawaited(
-                      ProviderScope.containerOf(context)
-                          .read(playerControllerProvider.notifier)
-                          .setRate(speeds[i]),
-                    );
-                  },
+        const SizedBox(height: 8),
+        Container(
+          height: 36,
+          padding: const EdgeInsets.all(3),
+          decoration: BoxDecoration(
+            color: AppTokens.playerTrackBg,
+            borderRadius: BorderRadius.circular(10),
+          ),
+          child: Row(
+            children: [
+              for (var i = 0; i < _speeds.length; i++)
+                Expanded(
+                  child: Padding(
+                    padding: EdgeInsets.only(left: i > 0 ? 2 : 0),
+                    child: _SpeedChip(
+                      label: '${_speeds[i]}x',
+                      selected: _speeds[i] == current,
+                      onTap: () => unawaited(
+                        ref
+                            .read(playerControllerProvider.notifier)
+                            .setRate(_speeds[i]),
+                      ),
+                    ),
+                  ),
                 ),
-              ),
             ],
-          ],
+          ),
         ),
+        const SizedBox(height: 12),
+        const Divider(height: 1, color: AppTokens.playerLine),
+        const SizedBox(height: 4),
+        const _PreloadTile(),
       ],
-    ),
-  );
+    );
+  }
 }
 
 class _SpeedChip extends StatelessWidget {
@@ -267,23 +318,21 @@ class _SpeedChip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return InkWell(
-      borderRadius: BorderRadius.circular(AppTokens.radiusChip),
+      borderRadius: BorderRadius.circular(8),
       onTap: onTap,
       child: Container(
-        padding: const EdgeInsets.symmetric(vertical: 8),
         alignment: Alignment.center,
         decoration: BoxDecoration(
-          // 帧 86:225：选中=实心主色底，未选=浅灰底。
           color: selected
               ? AppTokens.defaultPalette.primary
-              : AppTokens.surfaceAlt,
-          borderRadius: BorderRadius.circular(AppTokens.radiusChip),
+              : Colors.transparent,
+          borderRadius: BorderRadius.circular(8),
         ),
         child: Text(
           label,
           style: TextStyle(
-            fontSize: 13,
-            fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+            fontSize: 12,
+            fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
             color: selected ? AppTokens.textPrimary : AppTokens.textSecondary,
           ),
         ),
@@ -294,6 +343,8 @@ class _SpeedChip extends StatelessWidget {
 
 /// 预加载下一集开关（持久化在 shared_preferences）。
 class _PreloadTile extends ConsumerWidget {
+  const _PreloadTile();
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final enabled = ref.watch(preloadNextProvider);
@@ -303,7 +354,7 @@ class _PreloadTile extends ConsumerWidget {
       title: Text(
         FlutterI18n.translate(context, 'player.preloadNext'),
         style: const TextStyle(
-          fontSize: 14,
+          fontSize: 13,
           fontWeight: FontWeight.w500,
           color: AppTokens.textPrimary,
         ),
@@ -313,7 +364,8 @@ class _PreloadTile extends ConsumerWidget {
         style: const TextStyle(fontSize: 11, color: AppTokens.textTertiary),
       ),
       value: enabled,
-      activeThumbColor: AppTokens.defaultPalette.primary,
+      activeThumbColor: AppTokens.brandDeep,
+      activeTrackColor: AppTokens.playerMintSoft,
       onChanged: (v) =>
           unawaited(ref.read(preloadNextProvider.notifier).set(v)),
     );
