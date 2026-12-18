@@ -325,7 +325,22 @@
     "replay": "重播",
     "switchSource": "换个源",
     "portraitFullscreen": "竖屏全屏",
-    "landscapeFullscreen": "横屏全屏"
+    "landscapeFullscreen": "横屏全屏",
+    "download": "下载",
+    "share": "分享",
+    "shareText": "《{title}》{episode} · {source}",
+    "sortDesc": "倒序",
+    "sortAsc": "正序",
+    "legendWatched": "已观看",
+    "legendDownloaded": "已下载",
+    "epGridHint": "点击集数即可切换播放",
+    "batchDownloadTitle": "批量下载选集",
+    "selectAll": "全选",
+    "deselectAll": "取消全选",
+    "selectedCount": "已选 {count} 集",
+    "enqueueSelected": "加入下载 ({count})",
+    "batchEnqueued": "已加入 {count} 集下载",
+    "allDownloaded": "当前分组已全部下载"
   },
   "update": {
     "newVersion": "发现新版本",

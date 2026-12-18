@@ -23,6 +23,7 @@ import '../providers/bangumi_providers.dart';
 import '../providers/player_providers.dart';
 import '../widgets/bangumi_info.dart';
 import '../widgets/gesture_hint_overlay.dart';
+import '../widgets/player_batch_download_sheet.dart';
 import '../widgets/player_video_area.dart';
 
 /// 播放页：竖屏（视频区 + 标题/剧集信息 body）⇄ 横屏（全屏沉浸）。
@@ -40,12 +41,20 @@ class PlayerPage extends ConsumerStatefulWidget {
 
 class _PlayerPageState extends ConsumerState<PlayerPage>
     with SingleTickerProviderStateMixin, WidgetsBindingObserver {
-  /// 播放页系统栏样式：状态栏/导航栏黑色 + 浅色图标（全屏与详情共用）。
+  /// 全屏沉浸态系统栏：黑色 + 浅色图标。
   static const _darkOverlayStyle = SystemUiOverlayStyle(
     statusBarColor: Colors.black,
     statusBarIconBrightness: Brightness.light,
     systemNavigationBarColor: Colors.black,
     systemNavigationBarIconBrightness: Brightness.light,
+  );
+
+  /// 竖屏播放页系统栏（Figma 320:13366）：浅底 + 深色图标。
+  static const _lightOverlayStyle = SystemUiOverlayStyle(
+    statusBarColor: Colors.transparent,
+    statusBarIconBrightness: Brightness.dark,
+    systemNavigationBarColor: AppTokens.playerPageBg,
+    systemNavigationBarIconBrightness: Brightness.dark,
   );
 
   bool _immersive = false;
@@ -365,9 +374,8 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
 
   Future<void> _restoreOrientations() async {
     await _setOrientations(const [DeviceOrientation.portraitUp]);
-    // 退出全屏后恢复全应用的边到边模式（首页 SafeArea / 播放页黑条都
-    // 以此为前提）；用 manual 会退回旧布局，真机上状态栏区域不再由
-    // 应用绘制，播放页黑条随之失效。
+    // 退出全屏后恢复全应用的边到边模式（首页 SafeArea / 播放页状态栏
+    // 留白都以此为前提）；用 manual 会退回旧布局。
     await SystemChrome.setEnabledSystemUIMode(
       SystemUiMode.edgeToEdge,
     ).catchError((Object _) => SystemUiMode.edgeToEdge);
@@ -391,20 +399,16 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
     // 换集时（loading 但已有选集）不切走整页：正文与选集列表保持，
     // 只有视频区回到海报态。仅首次进入（选集未就绪）显示加载页。
     if (state.loading && state.episodes.isEmpty) {
-      // 加载页与正式页同壳：同底色、同一条黑色状态栏条、视频区同高。
+      // 加载页与正式页同壳：同底色、视频区同高；竖屏顶部为浅色状态栏。
       // 用户决定（2026-12-03）：进页不显示海报，视频区保持深色等待首帧。
-      final cs = Theme.of(context);
       final topInset = math.max(
         MediaQuery.paddingOf(context).top,
         MediaQuery.viewPaddingOf(context).top,
       );
       return AnnotatedRegion<SystemUiOverlayStyle>(
-        value: const SystemUiOverlayStyle(
-          statusBarColor: Colors.black,
-          statusBarIconBrightness: Brightness.light,
-        ),
+        value: _lightOverlayStyle,
         child: Scaffold(
-          backgroundColor: cs.scaffoldBackgroundColor,
+          backgroundColor: AppTokens.playerPageBg,
           body: LayoutBuilder(
             builder: (context, constraints) {
               final bodyHeight = math.max(
@@ -417,7 +421,7 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
                       .toDouble();
               return Column(
                 children: [
-                  Container(height: topInset, color: Colors.black),
+                  Container(height: topInset, color: AppTokens.playerPageBg),
                   Expanded(
                     child: Stack(
                       children: [
@@ -534,13 +538,10 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
         ),
       );
     }
-    final scaffoldBg = _immersive
-        ? AppTokens.darkBg
-        : Theme.of(context).scaffoldBackgroundColor;
+    final scaffoldBg = _immersive ? AppTokens.darkBg : AppTokens.playerPageBg;
     return AnnotatedRegion<SystemUiOverlayStyle>(
-      // 播放页状态栏固定黑色：浅色图标 + 顶部黑条（边到边下颜色 API 被忽略，
-      // 用实体条占据状态栏高度；全屏沉浸时系统栏隐藏，不加条）。
-      value: _darkOverlayStyle,
+      // 竖屏按 Figma 320:13366 用浅色状态栏；全屏沉浸时隐藏系统栏。
+      value: _immersive ? _darkOverlayStyle : _lightOverlayStyle,
       child: Scaffold(
         backgroundColor: scaffoldBg,
         body: PopScope(
@@ -551,15 +552,20 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
           },
           child: Column(
             children: [
-              if (!_immersive)
+              if (_immersive)
                 Container(
-                  // viewPadding 不受祖先 SafeArea 消费影响；两者取大，
-                  // 避免个别机型 padding.top 报 0 导致黑条消失。
                   height: math.max(
                     MediaQuery.paddingOf(context).top,
                     MediaQuery.viewPaddingOf(context).top,
                   ),
                   color: Colors.black,
+                )
+              else
+                SizedBox(
+                  height: math.max(
+                    MediaQuery.paddingOf(context).top,
+                    MediaQuery.viewPaddingOf(context).top,
+                  ),
                 ),
               Expanded(
                 child: LayoutBuilder(
@@ -719,12 +725,13 @@ class _PortraitBodyState extends ConsumerState<_PortraitBody> {
   final _currentRowKey = GlobalKey();
   String? _lastAligned;
   var _groupStart = 0;
+  var _descending = false;
 
   /// 重建后的第一次对齐检查：PageStorage 恢复了滚动位置就跳过自动定位。
   var _didRestoreScrollCheck = false;
 
   /// 首次进入播放页不自动滚到当前集（用户 2026-12-04：一进来就被滚走，
-  /// 顶部只剩收藏/追番）。之后切集（signature 变化）才跟随对齐。
+  /// 顶部只剩标题与操作行）。之后切集（signature 变化）才跟随对齐。
   var _didInitialAlign = false;
   String? _showSig;
 
@@ -734,23 +741,19 @@ class _PortraitBodyState extends ConsumerState<_PortraitBody> {
     super.dispose();
   }
 
-  /// 首次出选集/换集后自动定位当前集。先用固定行高 48+1 跳到附近
-  /// （只构建视口内行），再 ensureVisible 精确对齐；不因 position/stream
-  /// 的无关状态刷新而反复滚动，用户手动滚走后也不抢回。
+  /// 首次出选集/换集后自动定位当前集。4 列网格每行 40+10=50px，
+  /// 先按行高跳到附近（只构建视口内格子），再 ensureVisible 精确对齐。
   void _scheduleCurrentAlignment(PlayerViewState state) {
     final index = state.currentEpIndex;
     if (index < 0 || state.episodes.isEmpty) return;
     final args = state.args;
     final signature = '${args.src}|${args.bangumi}|$index';
     if (_lastAligned == signature) return;
-    // 进入页面（含全屏往返重建）先让正文停在顶部，不抢滚动；
-    // 只记录签名，后续切集再对齐。
     if (!_didInitialAlign) {
       _didInitialAlign = true;
       _lastAligned = signature;
       return;
     }
-    // 当前不在用户正在查看的分组时，不把页面抢回当前集。
     if (index < _groupStart || index >= _groupStart + episodeGroupSize) return;
     _lastAligned = signature;
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -759,7 +762,6 @@ class _PortraitBodyState extends ConsumerState<_PortraitBody> {
         _lastAligned = null; // 等下一次 build 重试
         return;
       }
-      // 全屏往返会重建正文层：PageStorage 已恢复滚动位置时不要抢回当前集。
       if (!_didRestoreScrollCheck) {
         _didRestoreScrollCheck = true;
         if (_scroll.position.pixels > 0) {
@@ -767,16 +769,22 @@ class _PortraitBodyState extends ConsumerState<_PortraitBody> {
         }
       }
       final localIndex = index - _groupStart;
-      final target = (localIndex * 49.0)
+      final displayIndex = _descending
+          ? episodeGroupEnd(_groupStart, state.episodes.length) -
+                _groupStart -
+                1 -
+                localIndex
+          : localIndex;
+      final target = ((displayIndex ~/ 4) * 50.0)
           .clamp(0.0, _scroll.position.maxScrollExtent)
           .toDouble();
       _scroll.jumpTo(target);
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted || _lastAligned != signature) return;
-        final rowContext = _currentRowKey.currentContext;
-        if (rowContext == null) return;
+        final cellContext = _currentRowKey.currentContext;
+        if (cellContext == null) return;
         Scrollable.ensureVisible(
-          rowContext,
+          cellContext,
           alignment: 0.35,
           duration: const Duration(milliseconds: 200),
           curve: Curves.easeOutCubic,
@@ -785,75 +793,105 @@ class _PortraitBodyState extends ConsumerState<_PortraitBody> {
     });
   }
 
-  /// 吸顶的选集头：标题 + 集数 +（长剧集）范围 chips。
-  /// 高度必须与 delegate 的 extent 精确一致（80/44）。
-  Widget _episodeHeader(
-    BuildContext context,
-    PlayerViewState state,
-    ColorScheme cs,
-  ) {
+  /// 吸顶选集头（Figma 320:13394~13403）：选集 + 全 N 集 + 倒序胶囊，
+  /// 长剧集下方再排范围 chips。高度与 delegate 的 extent 精确一致（50/88）。
+  Widget _episodeHeader(BuildContext context, PlayerViewState state) {
     final hasChips = state.episodes.length > episodeGroupSize;
     return Container(
-      color: cs.surface,
-      padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+      color: AppTokens.playerPageBg,
+      padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         mainAxisSize: MainAxisSize.min,
         children: [
           SizedBox(
-            height: 24,
+            height: 28,
             child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
                 Text(
                   FlutterI18n.translate(context, 'detail.episodes'),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
+                  style: const TextStyle(
                     fontSize: 16,
                     fontWeight: FontWeight.w700,
-                    color: cs.onSurface,
+                    color: AppTokens.textPrimary,
                   ),
                 ),
+                const SizedBox(width: 10),
                 Text(
                   FlutterI18n.translate(
                     context,
-                    'detail.episodeCount',
+                    'detail.totalEpisodes',
                     translationParams: {'count': '${state.episodes.length}'},
                   ),
-                  style: TextStyle(
+                  style: const TextStyle(
                     fontSize: 12,
-                    fontWeight: FontWeight.w600,
-                    color: cs.primary,
+                    color: AppTokens.textTertiary,
+                  ),
+                ),
+                const Spacer(),
+                InkWell(
+                  borderRadius: BorderRadius.circular(15),
+                  onTap: () => setState(() => _descending = !_descending),
+                  child: Container(
+                    height: 28,
+                    padding: const EdgeInsets.symmetric(horizontal: 10),
+                    decoration: BoxDecoration(
+                      color: AppTokens.surface,
+                      borderRadius: BorderRadius.circular(15),
+                      border: Border.all(color: AppTokens.playerLine),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          _descending
+                              ? Icons.arrow_downward
+                              : Icons.arrow_upward,
+                          size: 13,
+                          color: AppTokens.textSecondary,
+                        ),
+                        const SizedBox(width: 4),
+                        Text(
+                          FlutterI18n.translate(
+                            context,
+                            _descending ? 'player.sortAsc' : 'player.sortDesc',
+                          ),
+                          style: const TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w500,
+                            color: AppTokens.textSecondary,
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
               ],
             ),
           ),
           if (hasChips) ...[
-            const SizedBox(height: AppTokens.space2),
+            const SizedBox(height: 10),
             SizedBox(
               height: 28,
-              child: _rangeChips(context, state.episodes.length, cs),
+              child: _rangeChips(context, state.episodes.length),
             ),
           ],
-          const SizedBox(height: AppTokens.space3),
         ],
       ),
     );
   }
 
   /// 长剧集范围 chips；点组只换显示范围并回到组首，不切播放、不重拉详情。
-  Widget _rangeChips(BuildContext context, int totalCount, ColorScheme cs) {
+  Widget _rangeChips(BuildContext context, int totalCount) {
     return SingleChildScrollView(
       scrollDirection: Axis.horizontal,
       child: Row(
         children: [
           for (var start = 0; start < totalCount; start += episodeGroupSize)
             Padding(
-              padding: const EdgeInsets.only(right: AppTokens.space2),
+              padding: const EdgeInsets.only(right: 8),
               child: InkWell(
-                borderRadius: BorderRadius.circular(AppTokens.radiusChip),
+                borderRadius: BorderRadius.circular(15),
                 onTap: () {
                   setState(() => _groupStart = start);
                   WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -861,25 +899,31 @@ class _PortraitBodyState extends ConsumerState<_PortraitBody> {
                   });
                 },
                 child: Container(
+                  constraints: const BoxConstraints(minWidth: 68),
                   height: 28,
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: AppTokens.space3,
-                  ),
+                  padding: const EdgeInsets.symmetric(horizontal: 12),
                   alignment: Alignment.center,
                   decoration: BoxDecoration(
                     color: start == _groupStart
-                        ? cs.primary.withValues(alpha: 0.15)
-                        : cs.onSurface.withValues(alpha: 0.05),
-                    borderRadius: BorderRadius.circular(AppTokens.radiusChip),
+                        ? AppTokens.playerMintSoft
+                        : AppTokens.surface,
+                    borderRadius: BorderRadius.circular(15),
+                    border: Border.all(
+                      color: start == _groupStart
+                          ? AppTokens.mint.primary
+                          : AppTokens.playerLine,
+                    ),
                   ),
                   child: Text(
-                    '${start + 1}–${episodeGroupEnd(start, totalCount)}',
+                    '${start + 1} - ${episodeGroupEnd(start, totalCount)}',
                     style: TextStyle(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w600,
+                      fontSize: 11.5,
+                      fontWeight: start == _groupStart
+                          ? FontWeight.w600
+                          : FontWeight.w400,
                       color: start == _groupStart
-                          ? cs.primary
-                          : cs.onSurface.withValues(alpha: 0.65),
+                          ? AppTokens.brandDeep
+                          : AppTokens.textSecondary,
                     ),
                   ),
                 ),
@@ -894,12 +938,14 @@ class _PortraitBodyState extends ConsumerState<_PortraitBody> {
   Widget build(BuildContext context) {
     final state = ref.watch(playerControllerProvider);
     final args = state.args;
-    final cs = Theme.of(context).colorScheme;
+    final bangumi = BangumiRef(src: args.src, url: args.bangumi);
+    final progressMap =
+        ref.watch(episodeProgressProvider(bangumi)).value ??
+        const <String, double>{};
     final episodeTitle = ref
         .read(playerControllerProvider.notifier)
         .currentEpisodeTitle;
     final currentIndex = state.currentEpIndex;
-    // 同一页面实例里换了片（极少见，如卡片直开）：重新视作首次进入。
     final showSig = '${args.src}|${args.bangumi}';
     if (_showSig != showSig) {
       _showSig = showSig;
@@ -908,8 +954,6 @@ class _PortraitBodyState extends ConsumerState<_PortraitBody> {
       _didRestoreScrollCheck = false;
     }
     final currentSignature = '$showSig|$currentIndex';
-    // 当前集变化（含首次详情到达/自动下一集）时跟随到其所在分组；
-    // 用户手动切组而当前集未变时不覆盖选择。
     if (currentIndex >= 0 && _lastAligned != currentSignature) {
       _groupStart = episodeGroupStart(currentIndex, state.episodes.length);
     }
@@ -920,123 +964,90 @@ class _PortraitBodyState extends ConsumerState<_PortraitBody> {
       );
     }
     final visibleEnd = episodeGroupEnd(_groupStart, state.episodes.length);
-    final visibleEpisodes = state.episodes.sublist(_groupStart, visibleEnd);
+    final groupEpisodes = state.episodes.sublist(_groupStart, visibleEnd);
+    final orderedEpisodes = _descending
+        ? groupEpisodes.reversed.toList()
+        : groupEpisodes;
     _scheduleCurrentAlignment(state);
 
-    return Container(
-      decoration: BoxDecoration(
-        color: cs.surface,
-        borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
-      ),
+    final subtitle = currentIndex >= 0
+        ? episodeTitle.isEmpty ||
+                  RegExp(r'^(第\s*\d+\s*[集话]?|\d+)$').hasMatch(episodeTitle)
+              ? '第 ${currentIndex + 1} 集 · ${args.src}'
+              : '$episodeTitle · ${args.src}'
+        : args.src;
+
+    return ColoredBox(
+      color: AppTokens.playerPageBg,
       child: CustomScrollView(
-        // 进/退真实横屏全屏会重建正文层；PageStorageKey 让滚动位置
-        // 在重建后恢复，不回到顶部。
         key: const PageStorageKey('player-portrait-body'),
         controller: _scroll,
         slivers: [
           SliverPadding(
-            padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+            padding: const EdgeInsets.fromLTRB(16, 13, 16, 0),
             sliver: SliverToBoxAdapter(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Center(
-                    child: Container(
-                      width: 36,
-                      height: 4,
-                      decoration: BoxDecoration(
-                        color: Theme.of(context).dividerColor,
-                        borderRadius: BorderRadius.circular(2),
-                      ),
+                  Text(
+                    args.title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontSize: 17,
+                      fontWeight: FontWeight.w700,
+                      color: AppTokens.textPrimary,
                     ),
                   ),
-                  const SizedBox(height: 12),
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Expanded(
-                        child: Text(
-                          episodeTitle.isEmpty
-                              ? args.title
-                              : '${args.title} · $episodeTitle',
-                          style: TextStyle(
-                            fontSize: 16,
-                            fontWeight: FontWeight.w700,
-                            color: cs.onSurface,
-                          ),
-                        ),
-                      ),
-                      if (args.src.isNotEmpty)
-                        Container(
-                          margin: const EdgeInsets.only(left: 8),
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 10,
-                            vertical: 3,
-                          ),
-                          decoration: BoxDecoration(
-                            color: cs.primary.withValues(alpha: 0.15),
-                            borderRadius: BorderRadius.circular(
-                              AppTokens.radiusChip,
-                            ),
-                          ),
-                          child: Text(
-                            args.src,
-                            style: TextStyle(
-                              fontSize: 11,
-                              fontWeight: FontWeight.w600,
-                              color: cs.primary,
-                            ),
-                          ),
-                        ),
-                    ],
-                  ),
-                  if (state.episodes.isNotEmpty) ...[
-                    const SizedBox(height: AppTokens.space1),
+                  if (subtitle.isNotEmpty) ...[
+                    const SizedBox(height: 4),
                     Text(
-                      FlutterI18n.translate(
-                        context,
-                        'detail.totalEpisodes',
-                        translationParams: {
-                          'count': '${state.episodes.length}',
-                        },
-                      ),
-                      style: TextStyle(
-                        fontSize: 11,
-                        color: cs.onSurface.withValues(alpha: 0.65),
+                      subtitle,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 13,
+                        color: AppTokens.textTertiary,
                       ),
                     ),
                   ],
-                  const SizedBox(height: AppTokens.space3),
-                  // 用户拍板 2026-12-01：详情页并入播放页——视频下方直接
-                  // 承接详情内容：收藏/追番 → 选集列表（行内下载）→ 简介。
+                  const SizedBox(height: 8),
                   BangumiActionBar(
-                    bangumi: BangumiRef(src: args.src, url: args.bangumi),
+                    bangumi: bangumi,
                     detail: BangumiDetail(
                       title: args.title,
                       cover: state.cover,
                       description: state.description,
                       episodes: state.episodes,
                     ),
+                    currentEpisodeTitle: episodeTitle.isEmpty
+                        ? '第 ${currentIndex + 1} 集'
+                        : episodeTitle,
+                    onBatchDownload: () =>
+                        showPlayerBatchDownloadSheet(context),
                   ),
-                  const SizedBox(height: AppTokens.space4),
-                  // 简介放在选集上面（用户 2026-12-04 拍板）。
+                  const Padding(
+                    padding: EdgeInsets.symmetric(vertical: 14),
+                    child: Divider(height: 1, color: AppTokens.divider),
+                  ),
                   Text(
                     FlutterI18n.translate(context, 'player.synopsis'),
-                    style: TextStyle(
+                    style: const TextStyle(
                       fontSize: 16,
                       fontWeight: FontWeight.w700,
-                      color: cs.onSurface,
+                      color: AppTokens.textPrimary,
                     ),
                   ),
-                  const SizedBox(height: AppTokens.space2),
+                  const SizedBox(height: 5),
                   DescriptionBlock(text: state.description),
-                  const SizedBox(height: AppTokens.space4),
+                  const Padding(
+                    padding: EdgeInsets.symmetric(vertical: 14),
+                    child: Divider(height: 1, color: AppTokens.playerLine),
+                  ),
                 ],
               ),
             ),
           ),
-          // 详情失败（ep 直入）时选集为空：给一个只重试选集的入口，
-          // 不打断正在播放的视频。
           if (state.episodes.isEmpty && state.detailFailed)
             SliverPadding(
               padding: const EdgeInsets.symmetric(horizontal: 16),
@@ -1060,51 +1071,92 @@ class _PortraitBodyState extends ConsumerState<_PortraitBody> {
                 ),
               ),
             ),
-          // 选集标题 + 范围 chips：吸顶。高度固定，内容用 ClipRect 兜底，
-          // 避免 SliverPersistentHeader 的 layoutExtent 断言。
           if (state.episodes.isNotEmpty)
             SliverPersistentHeader(
               pinned: true,
               delegate: _StickyEpisodeHeaderDelegate(
-                extent: state.episodes.length > episodeGroupSize ? 80 : 44,
-                child: _episodeHeader(context, state, cs),
+                extent: state.episodes.length > episodeGroupSize ? 88 : 50,
+                child: _episodeHeader(context, state),
               ),
             ),
-          // 选集：懒加载 sliver（252 集只建视口内的行，杜绝主线程卡死）。
-          if (state.episodes.isNotEmpty)
+          if (state.episodes.isNotEmpty) ...[
             SliverPadding(
               padding: const EdgeInsets.symmetric(horizontal: 16),
-              sliver: SliverEpisodeList(
-                titles: [for (final e in visibleEpisodes) e.title],
-                urls: [for (final e in visibleEpisodes) e.url],
+              sliver: SliverEpisodeGrid(
+                package: args.src,
+                titles: [for (final e in orderedEpisodes) e.title],
+                urls: [for (final e in orderedEpisodes) e.url],
                 currentIndex:
                     currentIndex >= _groupStart && currentIndex < visibleEnd
-                    ? currentIndex - _groupStart
+                    ? orderedEpisodes.indexWhere(
+                        (e) => e.url == state.episodes[currentIndex].url,
+                      )
                     : -1,
-                currentRowKey: _currentRowKey,
+                currentCellKey: _currentRowKey,
+                progressOf: (i) => progressMap[orderedEpisodes[i].url] ?? 0,
                 onTap: (i) => unawaited(
                   ref
                       .read(playerControllerProvider.notifier)
-                      .switchEpisode(visibleEpisodes[i].url),
+                      .switchEpisode(orderedEpisodes[i].url),
                 ),
-                downloadParamsOf: (i) => {
-                  'pkg': args.src,
-                  'bangumi': args.bangumi,
-                  'ep': visibleEpisodes[i].url,
-                  'title': args.title,
-                  'cover': state.cover,
-                  'eptitle': visibleEpisodes[i].title,
-                },
               ),
             ),
+            SliverPadding(
+              padding: const EdgeInsets.fromLTRB(16, 14, 16, 24),
+              sliver: SliverToBoxAdapter(
+                child: Row(
+                  children: [
+                    Container(
+                      width: 10,
+                      height: 3,
+                      decoration: BoxDecoration(
+                        color: AppTokens.mint.primary,
+                        borderRadius: BorderRadius.circular(1.5),
+                      ),
+                    ),
+                    const SizedBox(width: 4),
+                    Text(
+                      FlutterI18n.translate(context, 'player.legendWatched'),
+                      style: const TextStyle(
+                        fontSize: 11.5,
+                        color: AppTokens.textTertiary,
+                      ),
+                    ),
+                    const SizedBox(width: 14),
+                    const Icon(
+                      Icons.download_outlined,
+                      size: 12,
+                      color: AppTokens.textTertiary,
+                    ),
+                    const SizedBox(width: 4),
+                    Text(
+                      FlutterI18n.translate(context, 'player.legendDownloaded'),
+                      style: const TextStyle(
+                        fontSize: 11.5,
+                        color: AppTokens.textTertiary,
+                      ),
+                    ),
+                    const Spacer(),
+                    Text(
+                      FlutterI18n.translate(context, 'player.epGridHint'),
+                      style: const TextStyle(
+                        fontSize: 10,
+                        color: AppTokens.textTertiary,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
         ],
       ),
     );
   }
 }
 
-/// 播放页正文骨架：与 [_PortraitBody] 首屏同构（标题/副标题/两枚按钮/
-/// 简介/选集头/chips/列表行），首次详情加载期间占位，减少空白等待感。
+/// 播放页正文骨架：与 [_PortraitBody] 首屏同构（标题/副标题/三列操作/
+/// 简介/选集头/4 列网格），首次详情加载期间占位。
 class _PlayerBodySkeleton extends StatelessWidget {
   const _PlayerBodySkeleton();
 
@@ -1113,55 +1165,62 @@ class _PlayerBodySkeleton extends StatelessWidget {
     return SkeletonPulse(
       child: ListView(
         physics: const NeverScrollableScrollPhysics(),
-        padding: const EdgeInsets.fromLTRB(
-          AppTokens.space4,
-          AppTokens.space3,
-          AppTokens.space4,
-          AppTokens.space4,
-        ),
+        padding: const EdgeInsets.fromLTRB(16, 13, 16, 16),
         children: [
-          const SkeletonBox(width: 220, height: 22, radius: 6),
-          const SizedBox(height: AppTokens.space2),
-          const SkeletonBox(width: 88, height: 14, radius: 4),
-          const SizedBox(height: AppTokens.space4),
-          const Row(
+          const SkeletonBox(width: 140, height: 21, radius: 4),
+          const SizedBox(height: 6),
+          const SkeletonBox(width: 110, height: 15, radius: 4),
+          const SizedBox(height: 12),
+          Row(
             children: [
-              Expanded(child: SkeletonBox(height: 46, radius: 23)),
-              SizedBox(width: AppTokens.space3),
-              Expanded(child: SkeletonBox(height: 46, radius: 23)),
+              for (var i = 0; i < 3; i++)
+                Expanded(
+                  child: Column(
+                    children: [
+                      const SkeletonBox(width: 20, height: 20, radius: 4),
+                      const SizedBox(height: 6),
+                      SkeletonBox(width: 26, height: 12, radius: 4),
+                    ],
+                  ),
+                ),
             ],
           ),
-          const SizedBox(height: AppTokens.space4),
-          // 简介（正式页顺序：简介在选集上面）。
-          const SkeletonBox(width: 56, height: 16, radius: 4),
-          const SizedBox(height: AppTokens.space2),
-          const SkeletonBox(height: 12, radius: 4),
-          const SizedBox(height: AppTokens.space2),
-          const SkeletonBox(height: 12, radius: 4),
-          const SizedBox(height: AppTokens.space2),
+          const SizedBox(height: 16),
+          const Divider(height: 1, color: AppTokens.divider),
+          const SizedBox(height: 16),
+          const SkeletonBox(width: 36, height: 18, radius: 4),
+          const SizedBox(height: 8),
+          const SkeletonBox(height: 13, radius: 4),
+          const SizedBox(height: 6),
+          const SkeletonBox(height: 13, radius: 4),
+          const SizedBox(height: 6),
           const Align(
             alignment: Alignment.centerLeft,
-            child: SkeletonBox(width: 180, height: 12, radius: 4),
+            child: SkeletonBox(width: 200, height: 13, radius: 4),
           ),
-          const SizedBox(height: AppTokens.space4),
-          // 选集。
-          const SkeletonBox(width: 56, height: 16, radius: 4),
-          const SizedBox(height: AppTokens.space3),
-          const Row(
+          const SizedBox(height: 16),
+          const Divider(height: 1, color: AppTokens.playerLine),
+          const SizedBox(height: 14),
+          Row(
             children: [
-              SkeletonBox(width: 54, height: 28, radius: 14),
-              SizedBox(width: AppTokens.space2),
-              SkeletonBox(width: 54, height: 28, radius: 14),
-              SizedBox(width: AppTokens.space2),
-              SkeletonBox(width: 54, height: 28, radius: 14),
-              SizedBox(width: AppTokens.space2),
-              SkeletonBox(width: 54, height: 28, radius: 14),
+              const SkeletonBox(width: 36, height: 18, radius: 4),
+              const SizedBox(width: 10),
+              const SkeletonBox(width: 64, height: 14, radius: 4),
+              const Spacer(),
+              SkeletonBox(width: 88, height: 28, radius: 15),
             ],
           ),
-          const SizedBox(height: AppTokens.space4),
-          for (var i = 0; i < 6; i++) ...[
-            const SkeletonBox(height: 44, radius: 4),
-            const SizedBox(height: AppTokens.space2),
+          const SizedBox(height: 14),
+          for (var row = 0; row < 3; row++) ...[
+            Row(
+              children: [
+                for (var col = 0; col < 4; col++) ...[
+                  if (col > 0) const SizedBox(width: 10),
+                  const Expanded(child: SkeletonBox(height: 40, radius: 10)),
+                ],
+              ],
+            ),
+            const SizedBox(height: 10),
           ],
         ],
       ),

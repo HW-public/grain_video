@@ -1,6 +1,5 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../data/db/database.dart';
 import '../../../data/db/repositories.dart';
 import '../../../extension/models.dart';
 import '../../../extension/plugin_manager.dart';
@@ -40,14 +39,20 @@ final favoriteProvider = FutureProvider.autoDispose.family<bool, BangumiRef>((
   return repo.isFavorite(bangumi.src, bangumi.url);
 });
 
-/// 追番记录（null = 未追）。
-final followProvider = FutureProvider.autoDispose.family<Follow?, BangumiRef>((
-  ref,
-  bangumi,
-) async {
-  final repo = ref.watch(followsRepositoryProvider);
-  return repo.find(bangumi.src, bangumi.url);
-});
+/// 某条目各集观看进度（0~1，key = episodeUrl）：竖屏选集格底部进度条。
+final episodeProgressProvider = FutureProvider.autoDispose
+    .family<Map<String, double>, BangumiRef>((ref, bangumi) async {
+      final history = await ref
+          .watch(watchHistoryRepositoryProvider)
+          .forBangumi(bangumi.src, bangumi.url);
+      return {
+        for (final h in history)
+          if (h.durationMs > 0)
+            h.episodeUrl: (h.positionMs >= h.durationMs - 5000)
+                ? 1.0
+                : (h.positionMs / h.durationMs).clamp(0.0, 1.0),
+      };
+    });
 
 /// 条目动作入口：页面只调本控制器，不直接碰仓库。
 class BangumiActions {
@@ -64,25 +69,6 @@ class BangumiActions {
       cover: detail.cover,
     );
     _ref.invalidate(favoriteProvider(bangumi));
-  }
-
-  /// 追番/取消追番切换；追番时以当前选集数作为总集数写入进度。
-  Future<void> toggleFollow(BangumiRef bangumi, BangumiDetail detail) async {
-    final repo = _ref.read(followsRepositoryProvider);
-    final existing = await repo.find(bangumi.src, bangumi.url);
-    if (existing != null) {
-      await repo.remove(bangumi.src, bangumi.url);
-    } else {
-      await repo.insertFollow(
-        sourcePackage: bangumi.src,
-        bangumiUrl: bangumi.url,
-        title: detail.title,
-        cover: detail.cover,
-        currentEpisode: 0,
-        totalEpisode: detail.episodes.length,
-      );
-    }
-    _ref.invalidate(followProvider(bangumi));
   }
 }
 

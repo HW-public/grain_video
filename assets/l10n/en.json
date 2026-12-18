@@ -325,7 +325,22 @@
     "replay": "Replay",
     "switchSource": "Switch source",
     "portraitFullscreen": "Portrait fullscreen",
-    "landscapeFullscreen": "Landscape fullscreen"
+    "landscapeFullscreen": "Landscape fullscreen",
+    "download": "Download",
+    "share": "Share",
+    "shareText": "{title} {episode} · {source}",
+    "sortDesc": "Desc",
+    "sortAsc": "Asc",
+    "legendWatched": "Watched",
+    "legendDownloaded": "Downloaded",
+    "epGridHint": "Tap an episode to switch playback",
+    "batchDownloadTitle": "Batch download",
+    "selectAll": "Select all",
+    "deselectAll": "Deselect all",
+    "selectedCount": "{count} selected",
+    "enqueueSelected": "Download ({count})",
+    "batchEnqueued": "Added {count} episodes to downloads",
+    "allDownloaded": "All episodes in this group are downloaded"
   },
   "update": {
     "newVersion": "New version available",

@@ -18,6 +18,7 @@ Future<T?> showPlayerSheet<T>(
   BuildContext context, {
   required String title,
   required Widget child,
+  Widget? trailing,
 }) {
   // 横屏默认最大高度只有屏高的 9/16，选集列表会被截得很矮；
   // 横屏放开高度限制（85% 屏高）、整体限宽 480 居中，竖屏行为不变。
@@ -54,14 +55,26 @@ Future<T?> showPlayerSheet<T>(
                 ),
               ),
               const SizedBox(height: 12),
-              Center(
-                child: Text(
-                  title,
-                  style: const TextStyle(
-                    fontSize: 16,
-                    fontWeight: FontWeight.w700,
-                    color: AppTokens.textPrimary,
-                  ),
+              SizedBox(
+                height: 28,
+                child: Row(
+                  children: [
+                    const Spacer(),
+                    Text(
+                      title,
+                      style: const TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w700,
+                        color: AppTokens.textPrimary,
+                      ),
+                    ),
+                    Expanded(
+                      child: Align(
+                        alignment: Alignment.centerRight,
+                        child: trailing ?? const SizedBox.shrink(),
+                      ),
+                    ),
+                  ],
                 ),
               ),
               const SizedBox(height: 12),

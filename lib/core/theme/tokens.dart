@@ -291,6 +291,16 @@ abstract final class AppTokens {
   /// 暗夜分隔线（#FFFFFF 12%）。
   static const Color darkDivider = Color(0x1FFFFFFF);
 
+  // ---- 竖屏播放器（Figma 320:13366） ----
+
+  /// 竖屏播放页浅底。
+  static const Color playerPageBg = Color(0xFFF4FAF7);
+
+  /// 选集格默认底 / 选中底 / 分组与当前集描边。
+  static const Color playerCellBg = Color(0xFFF6FAF8);
+  static const Color playerMintSoft = Color(0xFFD5F5E7);
+  static const Color playerLine = Color(0xFFE8EBE9);
+
   // ---- 圆角 ----
 
   /// 卡片圆角。

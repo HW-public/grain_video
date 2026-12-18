@@ -21,12 +21,12 @@ void main() {
     expect(episodeGroupEnd(0, 17), 17);
   });
 
-  testWidgets('长选集可按行高定位当前集，再 ensureVisible 精确对齐', (tester) async {
+  testWidgets('长选集网格可懒加载定位当前集，点击回传下标', (tester) async {
     final controller = ScrollController();
-    final currentRowKey = GlobalKey();
+    final currentCellKey = GlobalKey();
     addTearDown(controller.dispose);
     var tapped = -1;
-    const current = 180;
+    const current = 179;
 
     await tester.pumpWidget(
       MaterialApp(
@@ -34,13 +34,17 @@ void main() {
           body: CustomScrollView(
             controller: controller,
             slivers: [
-              SliverEpisodeList(
-                titles: [for (var i = 0; i < 250; i++) '第${i + 1}集'],
-                urls: [for (var i = 0; i < 250; i++) 'ep-$i'],
-                currentIndex: current,
-                currentRowKey: currentRowKey,
-                onTap: (i) => tapped = i,
-                downloadParamsOf: (_) => const {'pkg': 'test', 'ep': 'ep'},
+              SliverPadding(
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                sliver: SliverEpisodeGrid(
+                  package: 'test',
+                  titles: [for (var i = 0; i < 250; i++) ''],
+                  urls: [for (var i = 0; i < 250; i++) 'ep-$i'],
+                  currentIndex: current,
+                  currentCellKey: currentCellKey,
+                  progressOf: (_) => 0,
+                  onTap: (i) => tapped = i,
+                ),
               ),
             ],
           ),
@@ -48,27 +52,33 @@ void main() {
       ),
     );
 
-    // 懒加载：跳转前当前行不应被提前构建。
-    expect(find.byKey(currentRowKey), findsNothing);
+    // 懒加载：跳转前当前格不应被提前构建。
+    expect(find.byKey(currentCellKey), findsNothing);
 
-    controller.jumpTo(current * 49.0);
+    // 4 列网格：179 位于第 44 行（0 基），行高 40 + 间距 10 = 50。
+    controller.jumpTo((179 ~/ 4) * 50.0);
     await tester.pump();
-    final rowContext = currentRowKey.currentContext;
-    expect(rowContext, isNotNull, reason: '跳到附近后当前行已被懒构建');
+    final cellContext = currentCellKey.currentContext;
+    expect(cellContext, isNotNull, reason: '跳到附近后当前格已被懒构建');
 
-    // ensureVisible 的 Future 需要测试帧推进才能完成，不能直接 await。
     Scrollable.ensureVisible(
-      rowContext!,
+      cellContext!,
       alignment: 0.35,
       duration: const Duration(milliseconds: 200),
     );
     await tester.pumpAndSettle();
 
-    final rowRect = tester.getRect(find.byKey(currentRowKey));
-    expect(rowRect.top, greaterThanOrEqualTo(0));
-    expect(rowRect.bottom, lessThanOrEqualTo(600));
+    final cellRect = tester.getRect(find.byKey(currentCellKey));
+    expect(cellRect.top, greaterThanOrEqualTo(0));
+    expect(cellRect.bottom, lessThanOrEqualTo(600));
 
-    await tester.tap(find.byKey(currentRowKey));
+    await tester.tap(find.byKey(currentCellKey));
     expect(tapped, current);
+  });
+
+  test('集数标签：空标题回退两位集数，纯数字补零', () {
+    expect(SliverEpisodeGrid.episodeLabel('', 0), '01');
+    expect(SliverEpisodeGrid.episodeLabel('12', 11), '12');
+    expect(SliverEpisodeGrid.episodeLabel('第3集', 2), '第3集');
   });
 }

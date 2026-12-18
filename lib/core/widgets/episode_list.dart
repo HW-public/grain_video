@@ -1,9 +1,5 @@
-import 'dart:async';
-
 import 'package:material_ui/material_ui.dart';
-import 'package:flutter_i18n/flutter_i18n.dart';
 
-import '../exceptions/error_text.dart';
 import '../services/download_gateway.dart';
 import '../theme/tokens.dart';
 
@@ -23,27 +19,30 @@ int episodeGroupEnd(int groupStart, int totalCount) {
   return (start + episodeGroupSize).clamp(start, totalCount);
 }
 
-/// 选集列表（懒加载 Sliver 版，播放页使用）：
-/// 白卡底（首行/末行圆角）、行高 48、当前集主色加粗；行尾下载图标经
-/// [DownloadGateway] 就地入队，已入队显示实心勾。
+/// 竖屏选集 4 列网格（Figma 320:13366）：40px 高圆角格，当前集浅绿描边 +
+/// 播放指示条，底部薄荷短条表示观看进度，右上角标表示已入队下载。
 ///
-/// 必须走 Sliver：252 集时逐行全部构建会卡死主线程（真机抓到
-/// Skipped 935 frames），SliverList.builder 只构建视口内的行。
-class SliverEpisodeList extends StatelessWidget {
-  const SliverEpisodeList({
+/// 必须走 Sliver：252 集时逐格全部构建会卡死主线程（真机抓到
+/// Skipped 935 frames），SliverGrid.builder 只构建视口内的格子。
+class SliverEpisodeGrid extends StatelessWidget {
+  const SliverEpisodeGrid({
     super.key,
+    required this.package,
     required this.titles,
     required this.urls,
     required this.onTap,
-    required this.downloadParamsOf,
+    required this.progressOf,
     this.currentIndex = -1,
-    this.currentRowKey,
+    this.currentCellKey,
   });
 
-  /// 当前行定位锚点；配合外层 ensureVisible 自动滚到当前集。
-  final GlobalKey? currentRowKey;
+  /// 当前插件包名（查询单集下载状态用）。
+  final String package;
 
-  /// 与 [urls] 等长；标题为空时回退显示 url。
+  /// 当前格定位锚点；配合外层 ensureVisible 自动滚到当前集。
+  final GlobalKey? currentCellKey;
+
+  /// 与 [urls] 等长；标题为空时回退显示两位集数（01、02…）。
   final List<String> titles;
   final List<String> urls;
 
@@ -52,196 +51,181 @@ class SliverEpisodeList extends StatelessWidget {
 
   final ValueChanged<int> onTap;
 
-  /// 第 i 集的下载入队参数（pkg/bangumi/ep/title/cover/eptitle）。
-  final Map<String, String> Function(int index) downloadParamsOf;
+  /// 第 i 集的观看进度（0~1，无记录返回 0）。
+  final double Function(int index) progressOf;
+
+  static String episodeLabel(String title, int index) {
+    final t = title.trim();
+    if (t.isEmpty) return '${index + 1}'.padLeft(2, '0');
+    final n = int.tryParse(t);
+    return n != null ? '$n'.padLeft(2, '0') : t;
+  }
 
   @override
   Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    return SliverList.builder(
+    return SliverGrid.builder(
+      gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+        crossAxisCount: 4,
+        mainAxisSpacing: 10,
+        crossAxisSpacing: 10,
+        mainAxisExtent: 40,
+      ),
       itemCount: urls.length,
       itemBuilder: (context, i) {
-        final isFirst = i == 0;
-        final isLast = i == urls.length - 1;
-        return Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            if (!isFirst)
-              Padding(
-                padding: const EdgeInsets.only(left: AppTokens.space4),
-                child: Container(
-                  height: 1,
-                  color: Theme.of(context).dividerColor,
-                ),
-              ),
-            DecoratedBox(
-              key: i == currentIndex ? currentRowKey : null,
-              decoration: BoxDecoration(
-                color: cs.surface,
-                // 首行上圆角、末行下圆角，模拟整卡白底。
-                borderRadius: BorderRadius.vertical(
-                  top: Radius.circular(isFirst ? AppTokens.radiusCard : 0),
-                  bottom: Radius.circular(isLast ? AppTokens.radiusCard : 0),
-                ),
-              ),
-              child: _EpisodeRow(
-                label: (i < titles.length && titles[i].isNotEmpty)
-                    ? titles[i]
-                    : urls[i],
-                selected: i == currentIndex,
-                onTap: () => onTap(i),
-                downloadParams: downloadParamsOf(i),
-              ),
-            ),
-          ],
+        return _EpisodeCell(
+          key: i == currentIndex ? currentCellKey : null,
+          label: episodeLabel(i < titles.length ? titles[i] : '', i),
+          selected: i == currentIndex,
+          progress: progressOf(i),
+          onTap: () => onTap(i),
+          epUrl: urls[i],
+          package: package,
         );
       },
     );
   }
 }
 
-/// 列表行：集名（当前集主色加粗）+ 行尾下载按钮。
-class _EpisodeRow extends StatelessWidget {
-  const _EpisodeRow({
+class _EpisodeCell extends StatelessWidget {
+  const _EpisodeCell({
+    super.key,
     required this.label,
     required this.selected,
+    required this.progress,
     required this.onTap,
-    required this.downloadParams,
+    required this.epUrl,
+    required this.package,
   });
 
   final String label;
   final bool selected;
+  final double progress;
   final VoidCallback onTap;
-  final Map<String, String> downloadParams;
+  final String epUrl;
+  final String package;
 
   @override
   Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(
-        onTap: onTap,
-        child: SizedBox(
-          height: 48,
-          child: Padding(
-            padding: const EdgeInsets.only(
-              left: AppTokens.space4,
-              right: AppTokens.space1,
-            ),
-            child: Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    label,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: 13,
-                      fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
-                      color: selected
-                          ? cs.primary
-                          : cs.onSurface.withValues(alpha: 0.85),
-                    ),
-                  ),
+    return ValueListenableBuilder<int>(
+      valueListenable: DownloadGateway.version,
+      builder: (context, _, _) {
+        final downloaded =
+            DownloadGateway.isEnqueued?.call(package, epUrl) ?? false;
+        final watched = progress > 0.001;
+        return Material(
+          color: Colors.transparent,
+          child: InkWell(
+            borderRadius: BorderRadius.circular(10),
+            onTap: onTap,
+            child: Container(
+              decoration: BoxDecoration(
+                color: selected
+                    ? AppTokens.playerMintSoft
+                    : AppTokens.playerCellBg,
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(
+                  color: selected ? AppTokens.brandDeep : AppTokens.playerLine,
+                  width: selected ? 1.5 : 1,
                 ),
-                const SizedBox(width: AppTokens.space2),
-                _EnqueueDownloadButton(params: downloadParams),
-              ],
+              ),
+              child: Stack(
+                alignment: Alignment.center,
+                children: [
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (selected) ...[
+                        const _PlayingBarsIcon(),
+                        const SizedBox(width: 4),
+                      ],
+                      Flexible(
+                        child: Text(
+                          label,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: selected ? 13.5 : 13,
+                            fontWeight: selected
+                                ? FontWeight.w700
+                                : FontWeight.w500,
+                            color: selected
+                                ? AppTokens.brandDeep
+                                : AppTokens.textSecondary,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  if (watched)
+                    Positioned(
+                      bottom: 7.5,
+                      child: Container(
+                        width: 16,
+                        height: 2.5,
+                        decoration: BoxDecoration(
+                          color: AppTokens.mint.primary,
+                          borderRadius: BorderRadius.circular(1.25),
+                        ),
+                      ),
+                    ),
+                  if (downloaded)
+                    const Positioned(
+                      top: 3,
+                      right: 5,
+                      child: Icon(
+                        Icons.download_outlined,
+                        size: 11,
+                        color: AppTokens.brandDeep,
+                      ),
+                    ),
+                ],
+              ),
             ),
           ),
-        ),
-      ),
+        );
+      },
     );
   }
 }
 
-/// 行内下载按钮：点按入队（图标下载→对勾 900ms），已入队显示实心勾。
-/// 下载状态变化经 [DownloadGateway.version] 触发重建。
-/// 不用 Tooltip：长列表逐行创建 Tooltip 成本高（真机卡顿来源之一）。
-class _EnqueueDownloadButton extends StatefulWidget {
-  const _EnqueueDownloadButton({required this.params});
-
-  final Map<String, String> params;
+/// 当前集左侧三根高低错落的播放指示条（Figma 320:13444）。
+class _PlayingBarsIcon extends StatelessWidget {
+  const _PlayingBarsIcon();
 
   @override
-  State<_EnqueueDownloadButton> createState() => _EnqueueDownloadButtonState();
+  Widget build(BuildContext context) {
+    return CustomPaint(
+      size: const Size(12, 12),
+      painter: _PlayingBarsPainter(color: AppTokens.brandDeep),
+    );
+  }
 }
 
-class _EnqueueDownloadButtonState extends State<_EnqueueDownloadButton> {
-  var _done = false;
-  var _busy = false;
+class _PlayingBarsPainter extends CustomPainter {
+  const _PlayingBarsPainter({required this.color});
 
-  Future<void> _tap() async {
-    if (_busy || _done) return;
-    final enqueue = DownloadGateway.enqueue;
-    final messenger = ScaffoldMessenger.of(context);
-    final failedPrefix = FlutterI18n.translate(
-      context,
-      'downloads.enqueueFailed',
-    );
-    if (enqueue == null) {
-      messenger.showSnackBar(SnackBar(content: Text(failedPrefix)));
-      return;
-    }
-    setState(() => _busy = true);
-    try {
-      await enqueue(widget.params);
-      if (!mounted) return;
-      setState(() {
-        _busy = false;
-        _done = true;
-      });
-      await Future<void>.delayed(const Duration(milliseconds: 900));
-      if (mounted) setState(() => _done = false);
-    } catch (e) {
-      if (!mounted) return;
-      setState(() => _busy = false);
-      messenger.showSnackBar(
-        SnackBar(content: Text('$failedPrefix: ${friendlyError(context, e)}')),
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final paint = Paint()
+      ..color = color
+      ..strokeWidth = 1.6
+      ..strokeCap = StrokeCap.round;
+    const heights = [0.55, 0.95, 0.45];
+    for (var i = 0; i < 3; i++) {
+      final x = 1.6 + i * 4.2;
+      final h = size.height * heights[i];
+      canvas.drawLine(
+        Offset(x, (size.height - h) / 2),
+        Offset(x, (size.height + h) / 2),
+        paint,
       );
     }
   }
 
   @override
-  Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    return ValueListenableBuilder<int>(
-      valueListenable: DownloadGateway.version,
-      builder: (context, _, _) {
-        final enqueued =
-            DownloadGateway.isEnqueued?.call(
-              widget.params['pkg'] ?? '',
-              widget.params['ep'] ?? '',
-            ) ??
-            false;
-        if (enqueued) {
-          return Icon(Icons.check_circle, size: 18, color: cs.primary);
-        }
-        return IconButton(
-          visualDensity: VisualDensity.compact,
-          onPressed: _tap,
-          icon: _busy
-              ? SizedBox(
-                  width: 18,
-                  height: 18,
-                  child: CircularProgressIndicator(
-                    strokeWidth: 2,
-                    color: cs.primary,
-                  ),
-                )
-              : AnimatedSwitcher(
-                  duration: const Duration(milliseconds: 180),
-                  transitionBuilder: (child, animation) =>
-                      ScaleTransition(scale: animation, child: child),
-                  child: Icon(
-                    _done ? Icons.check : Icons.download_outlined,
-                    key: ValueKey(_done),
-                    size: 18,
-                    color: _done ? cs.primary : AppTokens.textTertiary,
-                  ),
-                ),
-        );
-      },
-    );
-  }
+  bool shouldRepaint(_PlayingBarsPainter oldDelegate) =>
+      oldDelegate.color != color;
 }

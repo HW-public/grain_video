@@ -16,6 +16,7 @@ import '../../../core/settings/app_settings.dart';
 import '../../../data/db/repositories.dart';
 import '../../../extension/models.dart';
 import '../../../extension/plugin_manager.dart';
+import 'bangumi_providers.dart';
 import 'network_routing.dart';
 
 /// 播放页入参（queryParams：ep/src/title/bangumi/cover/htag）。
@@ -738,6 +739,8 @@ class PlayerController extends Notifier<PlayerViewState> {
         (_activeMediaUrl != null || state.started)) {
       return;
     }
+    // 换集前先把上一集最新进度落库并刷新选集格的观看进度条。
+    unawaited(saveProgress());
     final epoch = ++_requestEpoch;
     _startupRetries = 0;
     // 换集窗口内清空媒体引用：双击/拖动 seek 不能落到上一集。
@@ -1899,6 +1902,9 @@ class PlayerController extends Notifier<PlayerViewState> {
           totalEpisode: state.episodes.length,
         );
       }
+      ref.invalidate(
+        episodeProgressProvider(BangumiRef(src: args.src, url: args.bangumi)),
+      );
     } on Object {
       // 落库失败不阻塞播放/退出。
     }
