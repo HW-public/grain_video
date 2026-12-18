@@ -230,6 +230,31 @@ abstract final class AppTokens {
   static const Color feedbackBlueInk = Color(0xFF3B82C4);
   static const Color feedbackPurpleInk = Color(0xFF7A6FA8);
 
+  // ---- 运行日志页（Figma 320:15888） ----
+
+  /// 页面底色。
+  static const Color logsPageBg = Color(0xFFF4FAF7);
+
+  /// 搜索框 / 胶囊 / 表格卡 / 底部卡描边与行内分隔线。
+  static const Color logsBorder = Color(0xFFEBF0ED);
+
+  /// 未选中级别胶囊 / 表头 / 偶数行 / 错误行底色。
+  static const Color logsChipBg = Color(0xFFF2F6F4);
+  static const Color logsHeaderBg = Color(0xFFF7FAF8);
+  static const Color logsRowAltBg = Color(0xFFFCFDFC);
+  static const Color logsErrorRowBg = Color(0xFFFFF8F8);
+
+  /// 四级徽标文字色与底色。
+  static const Color logsErrorInk = Color(0xFFD94F4F);
+  static const Color logsErrorBg = Color(0xFFFDECEC);
+  static const Color logsWarnInk = Color(0xFFCA801A);
+  static const Color logsWarnBg = Color(0xFFFEF5E5);
+  static const Color logsWarnDot = Color(0xFFE09A2E);
+  static const Color logsInfoInk = Color(0xFF1F9E6E);
+  static const Color logsInfoBg = Color(0xFFE4F7EE);
+  static const Color logsDebugInk = Color(0xFF6E7974);
+  static const Color logsDebugBg = Color(0xFFF0F3F2);
+
   /// 品牌深绿：启动页品牌名/标语胶囊/特性图标/光环圆点。
   static const Color brandDeep = Color(0xFF1F9E6E);
 

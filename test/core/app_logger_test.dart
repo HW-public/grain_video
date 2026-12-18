@@ -94,6 +94,28 @@ void main() {
     );
   });
 
+  test('仅保留最近 7 天：超期条目在回读与新写入时淘汰', () async {
+    final now = DateTime.now();
+    final file = File('${tmp.path}/logs/error.log');
+    await file.create(recursive: true);
+    await file.writeAsString(
+      '${now.subtract(const Duration(days: 8)).toIso8601String()}|E|old|expired\n'
+      '${now.subtract(const Duration(days: 6)).toIso8601String()}|E|recent|kept\n',
+    );
+    await AppLogger.init(dir: tmp);
+    expect(AppLogger.entries.map((e) => e.message), ['kept']);
+
+    await AppLogger.clear();
+    final file2 = File('${tmp.path}/logs/error.log');
+    await file2.create(recursive: true);
+    await file2.writeAsString(
+      '${now.subtract(const Duration(days: 6)).toIso8601String()}|E|recent|kept\n',
+    );
+    await AppLogger.init(dir: tmp);
+    AppLogger.e('fresh', 'new error');
+    expect(AppLogger.entries.map((e) => e.message), ['kept', 'new error']);
+  });
+
   test('清空：环与文件同时清', () async {
     AppLogger.e('t', 'x');
     await Future<void>.delayed(const Duration(milliseconds: 50));

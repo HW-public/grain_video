@@ -49,6 +49,9 @@ abstract final class AppLogger {
   static const int _cap = 1000;
   static const int _maxFileBytes = 256 * 1024;
 
+  /// 日志保留时长：仅保留最近 7 天（写入与回读历史错误时淘汰更早条目）。
+  static const Duration retention = Duration(days: 7);
+
   /// 会话内 error.log 字节上限：超出后截断前半（重启时另有 [_maxFileBytes]
   /// 的截断，两者独立——本上限防止长会话把文件无限写大）。
   static const int _sessionFileBytes = 1024 * 1024;
@@ -106,9 +109,12 @@ abstract final class AppLogger {
         // 回读历史错误进环（解析失败的行跳过）。仅供「运行日志」查看，
         // 不再镜像到控制台，否则旧插件错误会在热重启日志里伪装成新请求。
         final lines = await _errorFile!.readAsLines();
+        final cutoff = DateTime.now().subtract(retention);
         for (final line in lines) {
           final entry = _parse(line);
-          if (entry != null) _append(entry, persist: false, mirror: false);
+          if (entry != null && !entry.time.isBefore(cutoff)) {
+            _append(entry, persist: false, mirror: false);
+          }
         }
       }
     } on Object {
@@ -146,6 +152,10 @@ abstract final class AppLogger {
     bool persist = true,
     bool mirror = true,
   }) {
+    final cutoff = entry.time.subtract(retention);
+    while (_ring.isNotEmpty && _ring.first.time.isBefore(cutoff)) {
+      _ring.removeFirst();
+    }
     if (_ring.length >= _cap) _ring.removeFirst();
     _ring.add(entry);
     if (mirror && (kDebugMode || _consoleMirror)) {
@@ -283,14 +293,14 @@ abstract final class AppLogger {
     // 否则排队的 append 会把旧日志写回来。
     _pending.clear();
     _flushScheduled = false;
+    _notifyScheduled = false;
+    version.value++;
     await _writeChain;
     try {
       if (await _errorFile?.exists() ?? false) await _errorFile!.delete();
     } on Object {
       // 删除失败不阻塞清空。
     }
-    _notifyScheduled = false;
-    version.value++;
   }
 
   static String _hhmmss(DateTime t) =>
