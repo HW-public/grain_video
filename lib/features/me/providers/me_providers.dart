@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/cache/app_image_cache.dart';
+import '../../../core/services/app_logger.dart';
 import '../../../core/update/app_updater.dart';
 import '../../../data/db/database.dart';
 import '../../../data/db/repositories.dart';
@@ -69,4 +70,14 @@ final imageCacheSizeProvider = FutureProvider<int>((ref) {
 /// 安装包缓存占用（字节），缓存清理页展示/清理。
 final apkCacheSizeProvider = FutureProvider<int>((ref) {
   return AppUpdater.apkCacheBytes();
+});
+
+/// 运行日志落盘占用（字节）。
+final logCacheSizeProvider = FutureProvider<int>((ref) {
+  return AppLogger.sizeBytes();
+});
+
+/// 安装包与临时目录残留（不含图片缓存，字节）。
+final tempCacheSizeProvider = FutureProvider<int>((ref) {
+  return AppUpdater.tempCacheBytes();
 });

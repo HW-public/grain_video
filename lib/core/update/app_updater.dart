@@ -326,4 +326,36 @@ abstract final class AppUpdater {
       // 清理失败不阻塞。
     }
   }
+
+  /// 安装包与临时目录残留（不含图片缓存目录）。
+  static Future<int> tempCacheBytes() async {
+    try {
+      final cache = await getTemporaryDirectory();
+      var total = await apkCacheBytes();
+      await for (final entity in cache.list()) {
+        final name = entity.path.split(Platform.pathSeparator).last;
+        if (name == 'app_image_cache') continue;
+        if (entity is File) {
+          total += await entity.length().catchError((Object _) => 0);
+        }
+      }
+      return total;
+    } on Object {
+      return 0;
+    }
+  }
+
+  /// 清空安装包与临时目录残留（不含图片缓存目录）。
+  static Future<void> clearTempCache() async {
+    try {
+      final cache = await getTemporaryDirectory();
+      await for (final entity in cache.list()) {
+        final name = entity.path.split(Platform.pathSeparator).last;
+        if (name == 'app_image_cache') continue;
+        await entity.delete(recursive: true);
+      }
+    } on Object {
+      // 清理失败不阻塞。
+    }
+  }
 }

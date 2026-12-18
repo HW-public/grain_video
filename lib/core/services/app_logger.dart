@@ -264,6 +264,17 @@ abstract final class AppLogger {
     return buf.toString();
   }
 
+  /// 当前错误日志文件占用（字节）；未初始化或不可读时返回 0。
+  static Future<int> sizeBytes() async {
+    try {
+      final file = _errorFile;
+      if (file == null || !await file.exists()) return 0;
+      return await file.length();
+    } on Object {
+      return 0;
+    }
+  }
+
   /// 清空内存环与错误日志文件。
   static Future<void> clear() async {
     _ring.clear();

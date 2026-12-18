@@ -93,6 +93,60 @@ abstract final class AppTokens {
   /// 启动页版本号文字。
   static const Color splashVersion = Color(0xFFC4BCC9);
 
+  // ---- 缓存清理页（Figma 320:11802） ----
+
+  /// 缓存分类卡片描边 / 行分隔线。
+  static const Color cacheCardBorder = Color(0xFFE4EAE7);
+
+  /// 占比条轨道。
+  static const Color cacheBarTrack = Color(0xFFEFF4F2);
+
+  /// 环形图轨道。
+  static const Color cacheDonutTrack = Color(0xFFEDF3EF);
+
+  /// 智能建议卡底 / 薄荷分类图标底。
+  static const Color cacheMintSoft = Color(0xFFE5F8EF);
+
+  /// 未勾选复选圈描边。
+  static const Color cacheCheckIdle = Color(0xFFC6D2CC);
+
+  static const Color cacheBlue = Color(0xFF5EA8DE);
+  static const Color cacheBlueTile = Color(0xFFEAF4FD);
+  static const Color cacheBlueIcon = Color(0xFF3B82C4);
+  static const Color cacheAmberTile = Color(0xFFFEF5E5);
+  static const Color cacheAmberIcon = Color(0xFFC9821E);
+  static const Color cacheTagText = Color(0xFFCA801A);
+  static const Color cachePurple = Color(0xFF9A8CC4);
+  static const Color cachePurpleTile = Color(0xFFF3F1FA);
+  static const Color cachePurpleIcon = Color(0xFF7A6FA8);
+  static const Color cacheSlate = Color(0xFF7E968C);
+  static const Color cacheSlateTile = Color(0xFFF0F4F2);
+  static const Color cacheSlateIcon = Color(0xFF5F7A70);
+
+  // ---- 升级对话框（Figma 320:13892 / 320:14623） ----
+
+  /// 普通升级卡片描边。
+  static const Color updateCardBorder = Color(0xFFE6EFEA);
+
+  /// 普通升级日志卡底色。
+  static const Color updateNotesBg = Color(0xFFF8FCFA);
+
+  /// 强制更新卡片描边。
+  static const Color updateForceBorder = Color(0xFFF1E6DF);
+
+  /// 强制更新图标底 / 徽标底。
+  static const Color updateForceSoft = Color(0xFFFEF2E6);
+
+  /// 强制更新警示图标色。
+  static const Color updateForceIcon = Color(0xFFD96B4A);
+
+  /// 强制更新徽标文字色。
+  static const Color updateForceTag = Color(0xFFD96A3A);
+
+  /// 强制更新日志卡底色 / 描边。
+  static const Color updateForceNotesBg = Color(0xFFFEFAF7);
+  static const Color updateForceNotesBorder = Color(0xFFF2E8E1);
+
   /// 品牌深绿：启动页品牌名/标语胶囊/特性图标/光环圆点。
   static const Color brandDeep = Color(0xFF1F9E6E);
 

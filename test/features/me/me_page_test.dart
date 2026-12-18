@@ -128,32 +128,40 @@ void main() {
     );
   });
 
-  testWidgets('cache clear page shows image cache row and clear action', (
-    tester,
-  ) async {
-    await tester.pumpWidget(_buildApp(initialLocation: MeRoutes.settingsCache));
-    await tester.pumpAndSettle();
+  testWidgets(
+    'cache clear page matches design and toggles category selection',
+    (tester) async {
+      await tester.pumpWidget(
+        _buildApp(initialLocation: MeRoutes.settingsCache),
+      );
+      await tester.pumpAndSettle();
 
-    expect(find.byType(CacheClearPage), findsOneWidget);
-    expect(
-      find.text(
-        FlutterI18n.translate(
-          tester.element(find.byType(CacheClearPage)),
-          'me.cacheImage',
-        ),
-      ),
-      findsOneWidget,
-    );
-    expect(
-      find.text(
-        FlutterI18n.translate(
-          tester.element(find.byType(CacheClearPage)),
-          'me.cacheClear',
-        ),
-      ),
-      findsNWidgets(2), // 图片缓存 + 安装包缓存 两行各一个清理按钮
-    );
-  });
+      expect(find.byType(CacheClearPage), findsOneWidget);
+      for (final text in [
+        '管理应用缓存，释放本地存储空间',
+        '智能清理建议',
+        '缓存明细',
+        '视频分片缓存',
+        '封面与海报',
+        '播放历史与进度',
+        '建议保留',
+        '运行日志与诊断',
+        '插件与临时文件',
+      ]) {
+        expect(find.text(text), findsOneWidget, reason: text);
+      }
+      expect(find.text('清理所选缓存'), findsOneWidget);
+
+      // 勾选「播放历史与进度」后底部计数从 0 变为 1。
+      expect(find.text('已选 0 项 · 预计释放'), findsOneWidget);
+      await tester.drag(find.byType(ListView), const Offset(0, -140));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('播放历史与进度'));
+      await tester.pumpAndSettle();
+      expect(find.text('已选 1 项 · 预计释放'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
 
   testWidgets('appearance page shows three theme cards with mint selected', (
     tester,

@@ -7,63 +7,355 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/cache/app_image_cache.dart';
 import '../../../core/exceptions/error_text.dart';
 import '../../../core/services/app_logger.dart';
+import '../../../core/settings/app_settings.dart';
 import '../../../core/theme/tokens.dart';
 import '../../../core/update/app_updater.dart';
+import '../../../data/db/repositories.dart';
 import '../providers/me_providers.dart';
 
-/// 设置-缓存清理（Figma 27:213 范式）：环形占比图（按总量分两段：图片缓存/
-/// 安装包缓存）+ 缓存总量大字 + 两条按总量缩放的占比条（各带单行清理）+
-/// 提示 + 底部通栏「清理全部」主按钮。数据源与旧版一致（真实磁盘统计）。
-class CacheClearPage extends ConsumerWidget {
+/// 设置-缓存清理（Figma 320:11802）：
+/// 环形总量卡（含已选占比条）→ 智能清理建议 → 5 类可勾选明细
+/// → 底部「已选汇总 + 清理所选缓存」浮卡。
+/// 封面缓存 / 运行日志 / 安装包与临时残留接真实磁盘统计；
+/// 视频分片仅内存缓冲（磁盘 0 B，不可勾选）；观看历史默认保留，
+/// 手动勾选后需二次确认才会清空数据库记录。
+class CacheClearPage extends ConsumerStatefulWidget {
   const CacheClearPage({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final size = ref.watch(imageCacheSizeProvider);
-    final apkSize = ref.watch(apkCacheSizeProvider);
-    final imageBytes = size.value ?? 0;
-    final apkBytes = apkSize.value ?? 0;
-    final total = imageBytes + apkBytes;
-    final hasSizeError = size.hasError || apkSize.hasError;
-    final cs = Theme.of(context).colorScheme;
+  ConsumerState<CacheClearPage> createState() => _CacheClearPageState();
+}
 
-    // 清理是用户主动动作：失败必须给反馈，不能静默。
-    Future<void> clear(Future<void> Function() action) async {
-      try {
-        await action();
-        ref.invalidate(imageCacheSizeProvider);
-        ref.invalidate(apkCacheSizeProvider);
-      } on Object catch (e) {
-        AppLogger.w('me', 'clear cache failed', e);
-        if (!context.mounted) return;
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text(friendlyError(context, e))));
+class _CacheClearPageState extends ConsumerState<CacheClearPage> {
+  static const _historyIndex = 2;
+
+  final Set<int> _selected = {};
+  bool _selectionTouched = false;
+  bool _cleaning = false;
+
+  void _applySmartSelection(List<int> measuredBytes) {
+    _selected
+      ..clear()
+      ..addAll([
+        for (var i = 0; i < measuredBytes.length; i++)
+          if (measuredBytes[i] > 0) i + 1,
+      ]);
+  }
+
+  Future<void> _cleanSelected(List<_CacheItem> items) async {
+    if (_cleaning || _selected.isEmpty) return;
+    final cleanHistory = _selected.contains(_historyIndex);
+    if (cleanHistory) {
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: Text(
+            FlutterI18n.translate(ctx, 'me.cacheHistoryConfirmTitle'),
+          ),
+          content: Text(
+            FlutterI18n.translate(ctx, 'me.cacheHistoryConfirmHint'),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: Text(FlutterI18n.translate(ctx, 'common.cancel')),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: Text(FlutterI18n.translate(ctx, 'common.confirm')),
+            ),
+          ],
+        ),
+      );
+      if (confirmed != true || !mounted) return;
+    }
+
+    setState(() => _cleaning = true);
+    try {
+      for (final item in items) {
+        if (!_selected.contains(item.index)) continue;
+        switch (item.index) {
+          case 1:
+            await AppImageCache.clear();
+          case _historyIndex:
+            await ref.read(watchHistoryRepositoryProvider).clear();
+          case 3:
+            await AppLogger.clear();
+          case 4:
+            await AppUpdater.clearTempCache();
+        }
+      }
+      ref
+        ..invalidate(imageCacheSizeProvider)
+        ..invalidate(logCacheSizeProvider)
+        ..invalidate(tempCacheSizeProvider);
+      if (cleanHistory) ref.invalidate(watchHistoryListProvider);
+      _selectionTouched = false;
+      _applySmartSelection(const [0, 0, 0]);
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(FlutterI18n.translate(context, 'me.cacheCleared')),
+        ),
+      );
+    } on Object catch (e) {
+      AppLogger.w('me', 'clear cache failed', e);
+      if (!mounted) return;
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(friendlyError(context, e))));
+    } finally {
+      if (mounted) setState(() => _cleaning = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = ref.watch(paletteProvider);
+    final cs = Theme.of(context).colorScheme;
+    final isDark = cs.brightness == Brightness.dark;
+
+    final imageAsync = ref.watch(imageCacheSizeProvider);
+    final logAsync = ref.watch(logCacheSizeProvider);
+    final tempAsync = ref.watch(tempCacheSizeProvider);
+    final imageBytes = imageAsync.value ?? 0;
+    final logBytes = logAsync.value ?? 0;
+    final tempBytes = tempAsync.value ?? 0;
+    final hasSizeError =
+        imageAsync.hasError || logAsync.hasError || tempAsync.hasError;
+
+    final measuredBytes = [imageBytes, logBytes, tempBytes];
+    if (!_selectionTouched) {
+      final expected = {
+        for (var i = 0; i < measuredBytes.length; i++)
+          if (measuredBytes[i] > 0) i + 1,
+      };
+      if (_selected.length != expected.length ||
+          !_selected.containsAll(expected)) {
+        _applySmartSelection(measuredBytes);
       }
     }
+
+    final items = [
+      _CacheItem(
+        index: 0,
+        titleKey: 'me.cacheSegTitle',
+        descKey: 'me.cacheSegDesc',
+        icon: Icons.movie_outlined,
+        color: palette.primary,
+        tileColor: AppTokens.cacheMintSoft,
+        iconColor: AppTokens.brandDeep,
+        bytes: 0,
+        selectable: false,
+      ),
+      _CacheItem(
+        index: 1,
+        titleKey: 'me.cacheImageTitle',
+        descKey: 'me.cacheImageDesc',
+        icon: Icons.image_outlined,
+        color: AppTokens.cacheBlue,
+        tileColor: AppTokens.cacheBlueTile,
+        iconColor: AppTokens.cacheBlueIcon,
+        bytes: imageBytes,
+      ),
+      _CacheItem(
+        index: _historyIndex,
+        titleKey: 'me.cacheHistoryTitle',
+        descKey: 'me.cacheHistoryDesc',
+        icon: Icons.history_rounded,
+        color: palette.secondary,
+        tileColor: AppTokens.cacheAmberTile,
+        iconColor: AppTokens.cacheAmberIcon,
+        bytes: null,
+      ),
+      _CacheItem(
+        index: 3,
+        titleKey: 'me.cacheLogTitle',
+        descKey: 'me.cacheLogDesc',
+        icon: Icons.code_rounded,
+        color: AppTokens.cachePurple,
+        tileColor: AppTokens.cachePurpleTile,
+        iconColor: AppTokens.cachePurpleIcon,
+        bytes: logBytes,
+      ),
+      _CacheItem(
+        index: 4,
+        titleKey: 'me.cacheTempTitle',
+        descKey: 'me.cacheTempDesc',
+        icon: Icons.bolt_rounded,
+        color: AppTokens.cacheSlate,
+        tileColor: AppTokens.cacheSlateTile,
+        iconColor: AppTokens.cacheSlateIcon,
+        bytes: tempBytes,
+      ),
+    ];
+
+    final total = imageBytes + logBytes + tempBytes;
+    final maxCategoryBytes = math.max(
+      1,
+      items.fold<int>(0, (m, e) => math.max(m, e.bytes ?? 0)),
+    );
+    final selectedMeasured = items.fold<int>(
+      0,
+      (sum, e) => sum + (_selected.contains(e.index) ? (e.bytes ?? 0) : 0),
+    );
+    final cardBorder = isDark
+        ? AppTokens.darkDivider
+        : AppTokens.cacheCardBorder;
+    final barTrack = isDark ? AppTokens.darkDivider : AppTokens.cacheBarTrack;
+    final donutTrack = isDark
+        ? AppTokens.darkDivider
+        : AppTokens.cacheDonutTrack;
 
     return Scaffold(
       appBar: AppBar(
         title: Text(FlutterI18n.translate(context, 'me.cacheTitle')),
       ),
       body: ListView(
-        padding: const EdgeInsets.all(AppTokens.space4),
+        padding: const EdgeInsets.fromLTRB(
+          AppTokens.space4,
+          AppTokens.space1,
+          AppTokens.space4,
+          AppTokens.space4,
+        ),
         children: [
+          Text(
+            FlutterI18n.translate(context, 'me.cacheSubtitle'),
+            style: const TextStyle(
+              fontSize: 13,
+              height: 16 / 13,
+              color: AppTokens.textTertiary,
+            ),
+          ),
+          const SizedBox(height: 20),
           if (hasSizeError)
             Padding(
-              padding: const EdgeInsets.only(bottom: AppTokens.space3),
+              padding: const EdgeInsets.only(bottom: AppTokens.space2),
               child: Text(
                 FlutterI18n.translate(context, 'me.cacheReadFailed'),
                 style: TextStyle(fontSize: 12, color: cs.error),
               ),
             ),
-          // 汇总卡：左总量大字 + 右环形图。
+          _OverviewCard(
+            totalBytes: total,
+            selectedBytes: selectedMeasured,
+            categoryCount: items.length,
+            borderColor: cardBorder,
+            trackColor: barTrack,
+            donutTrackColor: donutTrack,
+            primary: palette.primary,
+            segments: [
+              for (final item in items)
+                if ((item.bytes ?? 0) > 0)
+                  (share: item.bytes! / total, color: item.color),
+            ],
+          ),
+          const SizedBox(height: 12),
+          _SmartCard(
+            estimatedBytes: total,
+            backgroundColor: AppTokens.cacheMintSoft,
+          ),
+          const SizedBox(height: 20),
+          Row(
+            children: [
+              Text(
+                FlutterI18n.translate(context, 'me.cacheDetailTitle'),
+                style: const TextStyle(
+                  fontSize: 14,
+                  height: 17 / 14,
+                  fontWeight: FontWeight.w600,
+                  color: AppTokens.textPrimary,
+                ),
+              ),
+              const Spacer(),
+              Text(
+                FlutterI18n.translate(
+                  context,
+                  'me.cacheDetailCount',
+                  translationParams: {
+                    'count': '${items.length}',
+                    'size': formatBytes(total),
+                  },
+                ),
+                style: const TextStyle(
+                  fontSize: 12,
+                  height: 15 / 12,
+                  color: AppTokens.textTertiary,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
           Container(
-            height: 140,
-            padding: const EdgeInsets.symmetric(horizontal: AppTokens.space4),
             decoration: BoxDecoration(
               color: cs.surface,
-              borderRadius: BorderRadius.circular(AppTokens.radiusCard),
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: cardBorder),
+            ),
+            clipBehavior: Clip.antiAlias,
+            child: Column(
+              children: [
+                for (var i = 0; i < items.length; i++) ...[
+                  if (i > 0)
+                    Divider(height: 1, thickness: 1, color: cardBorder),
+                  _CacheRow(
+                    item: items[i],
+                    maxCategoryBytes: maxCategoryBytes,
+                    trackColor: barTrack,
+                    checked: _selected.contains(items[i].index),
+                    onChanged: items[i].selectable
+                        ? (v) => setState(() {
+                            _selectionTouched = true;
+                            if (v) {
+                              _selected.add(items[i].index);
+                            } else {
+                              _selected.remove(items[i].index);
+                            }
+                          })
+                        : null,
+                  ),
+                ],
+              ],
+            ),
+          ),
+          const SizedBox(height: 14),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Padding(
+                padding: EdgeInsets.only(top: 1),
+                child: Icon(
+                  Icons.shield_outlined,
+                  size: 15,
+                  color: AppTokens.textTertiary,
+                ),
+              ),
+              const SizedBox(width: 5),
+              Expanded(
+                child: Text(
+                  FlutterI18n.translate(context, 'me.cacheSafeNote'),
+                  style: const TextStyle(
+                    fontSize: 10.5,
+                    height: 13 / 10.5,
+                    color: AppTokens.textTertiary,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+      bottomNavigationBar: SafeArea(
+        top: false,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 4, 16, 10),
+          child: Container(
+            height: 52,
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            decoration: BoxDecoration(
+              color: cs.surface,
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(color: cardBorder),
             ),
             child: Row(
               children: [
@@ -73,101 +365,68 @@ class CacheClearPage extends ConsumerWidget {
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
                       Text(
-                        FlutterI18n.translate(context, 'me.cacheTotal'),
-                        style: TextStyle(
-                          fontSize: 13,
-                          color: cs.onSurface.withValues(alpha: 0.65),
+                        FlutterI18n.translate(
+                          context,
+                          'me.cacheSelectedSummary',
+                          translationParams: {'count': '${_selected.length}'},
+                        ),
+                        style: const TextStyle(
+                          fontSize: 10.5,
+                          height: 13 / 10.5,
+                          color: AppTokens.textSecondary,
                         ),
                       ),
-                      const SizedBox(height: AppTokens.space1),
                       Text(
-                        total <= 0 ? '0 B' : formatBytes(total),
-                        style: TextStyle(
-                          fontSize: 28,
+                        formatBytes(selectedMeasured),
+                        style: const TextStyle(
+                          fontSize: 16,
+                          height: 19 / 16,
                           fontWeight: FontWeight.w700,
-                          color: cs.primary,
+                          color: AppTokens.brandDeep,
                         ),
                       ),
                     ],
                   ),
                 ),
                 SizedBox(
-                  width: 104,
-                  height: 104,
-                  child: CustomPaint(
-                    painter: _DonutPainter(
-                      shares: [
-                        if (imageBytes > 0)
-                          (share: imageBytes / total, color: cs.primary),
-                        if (apkBytes > 0)
-                          (share: apkBytes / total, color: cs.secondary),
+                  width: 172,
+                  height: 40,
+                  child: FilledButton(
+                    style: FilledButton.styleFrom(
+                      backgroundColor: palette.primary,
+                      foregroundColor: AppTokens.textPrimary,
+                      disabledBackgroundColor: palette.primary.withValues(
+                        alpha: 0.45,
+                      ),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(
+                          AppTokens.radiusButton,
+                        ),
+                      ),
+                    ),
+                    onPressed: _selected.isEmpty || _cleaning
+                        ? null
+                        : () => _cleanSelected(items),
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        const Icon(Icons.delete_outline_rounded, size: 16),
+                        const SizedBox(width: 4),
+                        Text(
+                          FlutterI18n.translate(
+                            context,
+                            'me.cacheCleanSelected',
+                          ),
+                          style: const TextStyle(
+                            fontSize: 14,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
                       ],
-                      trackColor: Theme.of(context).dividerColor,
                     ),
                   ),
                 ),
               ],
-            ),
-          ),
-          const SizedBox(height: AppTokens.space4),
-          // 占比条：轨道宽按总量缩放，标签 + 条 + 值 + 单行清理。
-          _CacheBar(
-            labelKey: 'me.cacheImage',
-            bytes: imageBytes,
-            total: total,
-            fillColor: cs.primary,
-            onClear: () => clear(AppImageCache.clear),
-          ),
-          const SizedBox(height: AppTokens.space3),
-          _CacheBar(
-            labelKey: 'me.apkCache',
-            bytes: apkBytes,
-            total: total,
-            fillColor: cs.secondary,
-            onClear: () => clear(AppUpdater.clearApkCache),
-          ),
-          const SizedBox(height: AppTokens.space4),
-          Text(
-            FlutterI18n.translate(context, 'me.cachePreloadNote'),
-            style: TextStyle(
-              fontSize: 12,
-              color: cs.onSurface.withValues(alpha: 0.45),
-            ),
-          ),
-        ],
-      ),
-      bottomNavigationBar: SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.all(AppTokens.space4),
-          child: FilledButton(
-            style: FilledButton.styleFrom(
-              backgroundColor: cs.primary,
-              minimumSize: const Size.fromHeight(48),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(AppTokens.radiusButton),
-              ),
-            ),
-            onPressed: total <= 0
-                ? null
-                : () async {
-                    await AppImageCache.clear();
-                    await AppUpdater.clearApkCache();
-                    ref
-                      ..invalidate(imageCacheSizeProvider)
-                      ..invalidate(apkCacheSizeProvider);
-                    if (!context.mounted) return;
-                    final messenger = ScaffoldMessenger.of(context);
-                    messenger.showSnackBar(
-                      SnackBar(
-                        content: Text(
-                          FlutterI18n.translate(context, 'me.cacheCleared'),
-                        ),
-                      ),
-                    );
-                  },
-            child: Text(
-              FlutterI18n.translate(context, 'me.cacheClearAll'),
-              style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
             ),
           ),
         ),
@@ -176,94 +435,187 @@ class CacheClearPage extends ConsumerWidget {
   }
 }
 
-/// 占比条行：标签 + 按总量缩放的轨道/填充 + 数值 + 清理按钮。
-class _CacheBar extends StatelessWidget {
-  const _CacheBar({
-    required this.labelKey,
+class _CacheItem {
+  const _CacheItem({
+    required this.index,
+    required this.titleKey,
+    required this.descKey,
+    required this.icon,
+    required this.color,
+    required this.tileColor,
+    required this.iconColor,
     required this.bytes,
-    required this.total,
-    required this.fillColor,
-    required this.onClear,
+    this.selectable = true,
   });
 
-  final String labelKey;
-  final int bytes;
-  final int total;
-  final Color fillColor;
-  final Future<void> Function() onClear;
+  final int index;
+  final String titleKey;
+  final String descKey;
+  final IconData icon;
+  final Color color;
+  final Color tileColor;
+  final Color iconColor;
+
+  /// null 表示非字节统计项（观看历史）。
+  final int? bytes;
+  final bool selectable;
+}
+
+class _OverviewCard extends StatelessWidget {
+  const _OverviewCard({
+    required this.totalBytes,
+    required this.selectedBytes,
+    required this.categoryCount,
+    required this.borderColor,
+    required this.trackColor,
+    required this.donutTrackColor,
+    required this.primary,
+    required this.segments,
+  });
+
+  final int totalBytes;
+  final int selectedBytes;
+  final int categoryCount;
+  final Color borderColor;
+  final Color trackColor;
+  final Color donutTrackColor;
+  final Color primary;
+  final List<({double share, Color color})> segments;
 
   @override
   Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
     return Container(
-      padding: const EdgeInsets.all(AppTokens.space4),
+      height: 156,
       decoration: BoxDecoration(
-        color: cs.surface,
-        borderRadius: BorderRadius.circular(AppTokens.radiusCard),
+        color: Theme.of(context).colorScheme.surface,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: borderColor),
       ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+      padding: const EdgeInsets.fromLTRB(12, 18, 12, 18),
+      child: Row(
         children: [
-          Row(
-            children: [
-              Expanded(
-                child: Text(
-                  FlutterI18n.translate(context, labelKey),
-                  style: TextStyle(
-                    fontSize: 14,
-                    fontWeight: FontWeight.w600,
-                    color: cs.onSurface,
-                  ),
-                ),
-              ),
-              Text(
-                formatBytes(bytes),
-                style: TextStyle(
-                  fontSize: 13,
-                  color: cs.onSurface.withValues(alpha: 0.45),
-                ),
-              ),
-              const SizedBox(width: AppTokens.space2),
-              InkWell(
-                borderRadius: BorderRadius.circular(AppTokens.radiusChip),
-                onTap: bytes <= 0
-                    ? null
-                    : () async {
-                        await onClear();
-                        if (!context.mounted) return;
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          SnackBar(
-                            content: Text(
-                              FlutterI18n.translate(context, 'me.cacheCleared'),
-                            ),
-                          ),
-                        );
-                      },
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: AppTokens.space2,
-                  ),
-                  child: Text(
-                    FlutterI18n.translate(context, 'me.cacheClear'),
-                    style: TextStyle(
-                      fontSize: 13,
-                      color: bytes <= 0
-                          ? cs.onSurface.withValues(alpha: 0.45)
-                          : cs.primary,
+          SizedBox(
+            width: 120,
+            height: 120,
+            child: Stack(
+              alignment: Alignment.center,
+              children: [
+                Positioned.fill(
+                  child: CustomPaint(
+                    painter: _DonutPainter(
+                      shares: segments,
+                      trackColor: donutTrackColor,
                     ),
                   ),
                 ),
-              ),
-            ],
+                Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    SizedBox(
+                      width: 104,
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Text(
+                          formatBytes(totalBytes),
+                          style: const TextStyle(
+                            fontSize: 20,
+                            height: 24 / 20,
+                            fontWeight: FontWeight.w700,
+                            color: AppTokens.brandDeep,
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      FlutterI18n.translate(context, 'me.cacheTotal'),
+                      style: const TextStyle(
+                        fontSize: 11.5,
+                        height: 14 / 11.5,
+                        color: AppTokens.textTertiary,
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
           ),
-          const SizedBox(height: AppTokens.space2),
-          ClipRRect(
-            borderRadius: BorderRadius.circular(2),
-            child: LinearProgressIndicator(
-              value: total <= 0 ? 0 : bytes / total,
-              minHeight: 4,
-              backgroundColor: Theme.of(context).dividerColor,
-              valueColor: AlwaysStoppedAnimation(fillColor),
+          const SizedBox(width: 14),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  FlutterI18n.translate(
+                    context,
+                    'me.cacheOverviewTitle',
+                    translationParams: {'count': '$categoryCount'},
+                  ),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 13.5,
+                    height: 16 / 13.5,
+                    fontWeight: FontWeight.w600,
+                    color: AppTokens.textPrimary,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  FlutterI18n.translate(context, 'me.cacheOverviewDesc'),
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 11,
+                    height: 15 / 11,
+                    color: AppTokens.textSecondary,
+                  ),
+                ),
+                const SizedBox(height: 10),
+                Row(
+                  children: [
+                    Text(
+                      FlutterI18n.translate(context, 'me.cacheSelectedRatio'),
+                      style: const TextStyle(
+                        fontSize: 11,
+                        height: 13 / 11,
+                        fontWeight: FontWeight.w500,
+                        color: AppTokens.textSecondary,
+                      ),
+                    ),
+                    const Spacer(),
+                    Flexible(
+                      child: Text(
+                        FlutterI18n.translate(
+                          context,
+                          'me.cacheSelectedValue',
+                          translationParams: {
+                            'used': formatBytes(selectedBytes),
+                            'total': formatBytes(totalBytes),
+                          },
+                        ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 10.5,
+                          height: 13 / 10.5,
+                          color: AppTokens.textTertiary,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(4),
+                  child: LinearProgressIndicator(
+                    value: totalBytes <= 0 ? 0 : selectedBytes / totalBytes,
+                    minHeight: 8,
+                    backgroundColor: trackColor,
+                    valueColor: AlwaysStoppedAnimation(primary),
+                  ),
+                ),
+              ],
             ),
           ),
         ],
@@ -272,7 +624,260 @@ class _CacheBar extends StatelessWidget {
   }
 }
 
-/// 环形占比图画笔：按 share 依次画弧，剩余留轨道色。
+class _SmartCard extends StatelessWidget {
+  const _SmartCard({
+    required this.estimatedBytes,
+    required this.backgroundColor,
+  });
+
+  final int estimatedBytes;
+  final Color backgroundColor;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      height: 76,
+      padding: const EdgeInsets.symmetric(horizontal: 16),
+      decoration: BoxDecoration(
+        color: backgroundColor,
+        borderRadius: BorderRadius.circular(AppTokens.radiusCard),
+      ),
+      child: Row(
+        children: [
+          Text(
+            FlutterI18n.translate(context, 'me.cacheSmartTitle'),
+            style: const TextStyle(
+              fontSize: 13,
+              height: 16 / 13,
+              fontWeight: FontWeight.w600,
+              color: AppTokens.brandDeep,
+            ),
+          ),
+          const SizedBox(width: 20),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Text(
+                  FlutterI18n.translate(
+                    context,
+                    'me.cacheSmartEstimate',
+                    translationParams: {'size': formatBytes(estimatedBytes)},
+                  ),
+                  style: const TextStyle(
+                    fontSize: 12,
+                    height: 15 / 12,
+                    color: AppTokens.textSecondary,
+                  ),
+                ),
+                const SizedBox(height: 9),
+                Text(
+                  FlutterI18n.translate(context, 'me.cacheSmartHint'),
+                  style: const TextStyle(
+                    fontSize: 10.5,
+                    height: 13 / 10.5,
+                    color: AppTokens.textTertiary,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _CacheRow extends StatelessWidget {
+  const _CacheRow({
+    required this.item,
+    required this.maxCategoryBytes,
+    required this.trackColor,
+    required this.checked,
+    required this.onChanged,
+  });
+
+  final _CacheItem item;
+  final int maxCategoryBytes;
+  final Color trackColor;
+  final bool checked;
+  final ValueChanged<bool>? onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final bytes = item.bytes;
+    final content = SizedBox(
+      height: 64,
+      child: Padding(
+        padding: const EdgeInsets.only(left: 12, right: 14),
+        child: Row(
+          children: [
+            Container(
+              width: 40,
+              height: 40,
+              decoration: BoxDecoration(
+                color: item.tileColor,
+                borderRadius: BorderRadius.circular(11),
+              ),
+              child: Icon(item.icon, size: 20, color: item.iconColor),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Row(
+                    children: [
+                      Flexible(
+                        child: Text(
+                          FlutterI18n.translate(context, item.titleKey),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 13,
+                            height: 16 / 13,
+                            fontWeight: FontWeight.w600,
+                            color: AppTokens.textPrimary,
+                          ),
+                        ),
+                      ),
+                      if (item.index == 2) ...[
+                        const SizedBox(width: 6),
+                        Container(
+                          height: 18,
+                          padding: const EdgeInsets.symmetric(horizontal: 6),
+                          alignment: Alignment.center,
+                          decoration: BoxDecoration(
+                            color: AppTokens.cacheAmberTile,
+                            borderRadius: BorderRadius.circular(6),
+                          ),
+                          child: Text(
+                            FlutterI18n.translate(context, 'me.cacheKeepTag'),
+                            style: const TextStyle(
+                              fontSize: 10,
+                              height: 12 / 10,
+                              fontWeight: FontWeight.w500,
+                              color: AppTokens.cacheTagText,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                  const SizedBox(height: 5),
+                  Text(
+                    FlutterI18n.translate(context, item.descKey),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontSize: 10.5,
+                      height: 13 / 10.5,
+                      color: AppTokens.textTertiary,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(width: 8),
+            SizedBox(
+              width: 84,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Text(
+                    bytes == null ? '—' : formatBytes(bytes),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontSize: 12,
+                      height: 15 / 12,
+                      fontWeight: FontWeight.w600,
+                      color: AppTokens.textPrimary,
+                    ),
+                  ),
+                  const SizedBox(height: 9),
+                  SizedBox(
+                    height: 4,
+                    child: ClipRRect(
+                      borderRadius: BorderRadius.circular(2.5),
+                      child: LinearProgressIndicator(
+                        value: bytes == null || bytes <= 0
+                            ? 0
+                            : bytes / maxCategoryBytes,
+                        minHeight: 4,
+                        backgroundColor: trackColor,
+                        valueColor: AlwaysStoppedAnimation(item.color),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(width: 12),
+            Semantics(
+              label: FlutterI18n.translate(context, item.titleKey),
+              checked: checked,
+              child: SizedBox(
+                width: 22,
+                height: 22,
+                child: CustomPaint(painter: _CheckPainter(checked: checked)),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (onChanged == null) return content;
+    return InkWell(onTap: () => onChanged!(!checked), child: content);
+  }
+}
+
+/// 22×22 圆形复选框：选中为品牌绿实心 + 白色对勾，未选为白底灰绿描边。
+class _CheckPainter extends CustomPainter {
+  const _CheckPainter({required this.checked});
+
+  final bool checked;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final center = size.center(Offset.zero);
+    if (checked) {
+      canvas.drawCircle(center, 8.7, Paint()..color = AppTokens.brandDeep);
+      final path = Path()
+        ..moveTo(center.dx - 3.6, center.dy + 0.2)
+        ..lineTo(center.dx - 1.0, center.dy + 2.8)
+        ..lineTo(center.dx + 3.8, center.dy - 2.6);
+      canvas.drawPath(
+        path,
+        Paint()
+          ..color = AppTokens.surface
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1.4
+          ..strokeCap = StrokeCap.round
+          ..strokeJoin = StrokeJoin.round,
+      );
+    } else {
+      canvas.drawCircle(center, 8.25, Paint()..color = AppTokens.surface);
+      canvas.drawCircle(
+        center,
+        8.25,
+        Paint()
+          ..color = AppTokens.cacheCheckIdle
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1,
+      );
+    }
+  }
+
+  @override
+  bool shouldRepaint(_CheckPainter oldDelegate) =>
+      oldDelegate.checked != checked;
+}
+
+/// 环形占比图画笔：按 share 依次画弧（段间留间隙），剩余留轨道色。
 class _DonutPainter extends CustomPainter {
   const _DonutPainter({required this.shares, required this.trackColor});
 
@@ -282,25 +887,23 @@ class _DonutPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     final center = size.center(Offset.zero);
-    final radius = size.shortestSide / 2;
-    const stroke = 12.0;
-    final rect = Rect.fromCircle(center: center, radius: radius - stroke / 2);
-
-    // 轨道（剩余部分）。
-    canvas.drawArc(
-      rect,
-      0,
-      2 * math.pi,
-      false,
+    const stroke = 10.0;
+    final radius = (size.shortestSide - stroke) / 2 - 7;
+    final rect = Rect.fromCircle(center: center, radius: radius);
+    canvas.drawCircle(
+      center,
+      radius,
       Paint()
         ..color = trackColor
         ..style = PaintingStyle.stroke
         ..strokeWidth = stroke,
     );
-    // 分段（pathLength 思路：从 -90° 起顺时针累计）。
+    if (shares.isEmpty) return;
+
     var start = -math.pi / 2;
+    final gap = shares.length > 1 ? 0.035 : 0.0;
     for (final segment in shares) {
-      final sweep = 2 * math.pi * segment.share;
+      final sweep = math.max(0.0, 2 * math.pi * segment.share - gap);
       canvas.drawArc(
         rect,
         start,
@@ -309,10 +912,9 @@ class _DonutPainter extends CustomPainter {
         Paint()
           ..color = segment.color
           ..style = PaintingStyle.stroke
-          ..strokeWidth = stroke
-          ..strokeCap = StrokeCap.butt,
+          ..strokeWidth = stroke,
       );
-      start += sweep;
+      start += 2 * math.pi * segment.share;
     }
   }
 
