@@ -3,18 +3,38 @@ import 'package:flutter_i18n/flutter_i18n.dart';
 
 import '../services/app_logger.dart';
 import '../settings/app_settings.dart';
+import '../widgets/app_dialog.dart';
 import 'app_updater.dart';
 import 'update_dialog.dart';
+
+/// 手动检查更新进行中状态：跨页面共享，退出关于页再进入仍保持转圈，并阻止并发重复检查。
+final manualUpdateChecking = ValueNotifier<bool>(false);
 
 /// App 升级检查统一入口。
 ///
 /// [silent]=true（启动自动检查）：失败静默、无新版不打扰；
-/// false（关于页手动）：失败/已最新都给 SnackBar 反馈。
+/// false（关于页手动）：失败/已最新都给全局 Toast 反馈。
 Future<void> checkAppUpdate(BuildContext context, {bool silent = false}) async {
-  void feedback(String key) {
-    if (!context.mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(FlutterI18n.translate(context, key))),
+  if (!silent && manualUpdateChecking.value) return;
+  if (!silent) manualUpdateChecking.value = true;
+  try {
+    await _runCheck(context, silent: silent);
+  } finally {
+    if (!silent) manualUpdateChecking.value = false;
+  }
+}
+
+Future<void> _runCheck(BuildContext context, {required bool silent}) async {
+  void feedback(String key, {required bool isError}) {
+    final targetContext =
+        appRootNavigatorKey?.currentState?.overlay?.context ??
+        (context.mounted ? context : null);
+    if (targetContext == null) return;
+    showAppToast(
+      targetContext,
+      FlutterI18n.translate(targetContext, key),
+      icon: isError ? Icons.error_outline : Icons.check_circle_outline,
+      scope: AppToastScope.global,
     );
   }
 
@@ -27,7 +47,7 @@ Future<void> checkAppUpdate(BuildContext context, {bool silent = false}) async {
         'update',
         'no update (release=${release?.tagName ?? 'null'})',
       );
-      if (!silent) feedback('me.aboutUpToDate');
+      if (!silent) feedback('me.aboutUpToDate', isError: false);
       return;
     }
     AppLogger.i(
@@ -39,10 +59,10 @@ Future<void> checkAppUpdate(BuildContext context, {bool silent = false}) async {
       AppLogger.i('update', 'auto-check disabled, skip non-forced prompt');
       return;
     }
-    if (context.mounted) await AppUpdateDialog.show(context, release);
+    await AppUpdateDialog.show(release);
   } on Object catch (e) {
     // L2：静默检查失败仅留痕；手动检查才给用户反馈。
     AppLogger.w('update', 'check update failed', e);
-    if (!silent) feedback('update.checkFailed');
+    if (!silent) feedback('update.checkFailed', isError: true);
   }
 }

@@ -8,6 +8,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../exceptions/error_text.dart';
 import '../services/app_logger.dart';
 import '../theme/tokens.dart';
+import '../widgets/app_dialog.dart';
 import 'app_release.dart';
 import 'app_updater.dart';
 
@@ -21,8 +22,13 @@ class AppUpdateDialog extends StatefulWidget {
 
   final AppRelease release;
 
-  /// 弹出更新弹窗。
-  static Future<void> show(BuildContext context, AppRelease release) {
+  /// 弹出更新弹窗（优先挂根 Navigator；未注入根 key 时回退 [fallbackContext]）。
+  static Future<void> show(
+    AppRelease release, {
+    BuildContext? fallbackContext,
+  }) {
+    final context = appRootNavigatorKey?.currentContext ?? fallbackContext;
+    if (context == null) return Future<void>.value();
     return showDialog<void>(
       context: context,
       barrierDismissible: !release.force,

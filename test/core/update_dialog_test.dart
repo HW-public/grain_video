@@ -58,7 +58,9 @@ void main() {
       await tester.pumpAndSettle();
       final context = tester.element(find.text('触发'));
 
-      unawaited(AppUpdateDialog.show(context, _release(force: false)));
+      unawaited(
+        AppUpdateDialog.show(_release(force: false), fallbackContext: context),
+      );
       await tester.pumpAndSettle();
 
       expect(find.text('发现新版本'), findsOneWidget);
@@ -79,7 +81,9 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byType(AppUpdateDialog), findsNothing);
 
-      unawaited(AppUpdateDialog.show(context, _release(force: false)));
+      unawaited(
+        AppUpdateDialog.show(_release(force: false), fallbackContext: context),
+      );
       await tester.pumpAndSettle();
       await tester.tap(find.byIcon(Icons.close_rounded));
       await tester.pumpAndSettle();
@@ -94,7 +98,9 @@ void main() {
       await tester.pumpAndSettle();
       final context = tester.element(find.text('触发'));
 
-      unawaited(AppUpdateDialog.show(context, _release(force: true)));
+      unawaited(
+        AppUpdateDialog.show(_release(force: true), fallbackContext: context),
+      );
       await tester.pumpAndSettle();
 
       expect(find.text('重要安全更新'), findsOneWidget);
@@ -125,7 +131,6 @@ void main() {
 
       unawaited(
         AppUpdateDialog.show(
-          context,
           AppRelease(
             tagName: 'v1.1.0',
             date: '2026-12-17',
@@ -133,6 +138,7 @@ void main() {
             apkUrl: 'https://example.com/app.apk',
             notes: longNotes,
           ),
+          fallbackContext: context,
         ),
       );
       await tester.pumpAndSettle();
@@ -169,7 +175,6 @@ void main() {
 
       unawaited(
         AppUpdateDialog.show(
-          context,
           AppRelease(
             tagName: 'v1.1.0',
             date: '2026-12-17',
@@ -177,6 +182,7 @@ void main() {
             apkUrl: 'https://example.com/app.apk',
             notes: longNotes,
           ),
+          fallbackContext: context,
         ),
       );
       await tester.pumpAndSettle();

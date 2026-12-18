@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:dio/dio.dart';
+import 'package:flutter/foundation.dart';
 import 'package:open_filex/open_filex.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:path_provider/path_provider.dart';
@@ -143,7 +144,12 @@ abstract final class AppUpdater {
   /// 拉取最新 release（镜像链首个成功者）。
   /// 拉最新 release（镜像链）；仓库尚无发布（404）返回 null——
   /// 那不是失败，是「无更新」。
+  @visibleForTesting
+  static Future<AppRelease?> Function()? debugFetchOverride;
+
   static Future<AppRelease?> fetchLatestRelease() async {
+    final override = debugFetchOverride;
+    if (override != null) return override();
     // 首选 latest.json（不吃 API 配额）；失败再走 API 镜像链。
     final viaJson = await _fetchViaLatestJson();
     if (viaJson != null) return viaJson;

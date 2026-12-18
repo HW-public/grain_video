@@ -39,11 +39,28 @@ class AboutPage extends StatelessWidget {
           const SizedBox(height: AppTokens.space6),
           MeListCard(
             children: [
-              MeListRow(
-                icon: Icons.sync,
-                title: FlutterI18n.translate(context, 'me.aboutCheckUpdate'),
-                subtitle: FlutterI18n.translate(context, 'me.aboutUpToDate'),
-                onTap: () => checkAppUpdate(context),
+              ValueListenableBuilder<bool>(
+                valueListenable: manualUpdateChecking,
+                builder: (context, checking, _) => MeListRow(
+                  key: const Key('about-check-update'),
+                  icon: Icons.sync,
+                  title: FlutterI18n.translate(context, 'me.aboutCheckUpdate'),
+                  subtitle: FlutterI18n.translate(
+                    context,
+                    checking ? 'me.aboutChecking' : 'me.aboutUpToDate',
+                  ),
+                  trailing: checking
+                      ? SizedBox(
+                          width: 16,
+                          height: 16,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: cs.primary,
+                          ),
+                        )
+                      : null,
+                  onTap: () => unawaited(checkAppUpdate(context)),
+                ),
               ),
               MeListRow(
                 icon: Icons.code,

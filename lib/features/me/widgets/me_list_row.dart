@@ -13,6 +13,7 @@ class MeListRow extends StatelessWidget {
     this.subtitle,
     this.onTap,
     this.showChevron = true,
+    this.trailing,
   });
 
   final IconData icon;
@@ -22,6 +23,9 @@ class MeListRow extends StatelessWidget {
 
   /// 是否显示右侧箭头；外链类行（如 GitHub 副文案）可关。
   final bool showChevron;
+
+  /// 自定义右侧尾部（如加载转圈）；提供时替代默认箭头。
+  final Widget? trailing;
 
   @override
   Widget build(BuildContext context) {
@@ -61,7 +65,10 @@ class MeListRow extends StatelessWidget {
                     overflow: TextOverflow.ellipsis,
                   ),
                 ),
-              if (showChevron) ...[
+              if (trailing != null) ...[
+                const SizedBox(width: AppTokens.space1),
+                trailing!,
+              ] else if (showChevron) ...[
                 const SizedBox(width: AppTokens.space1),
                 Icon(
                   Icons.chevron_right,

@@ -107,56 +107,287 @@ Future<bool?> showAppConfirmDialog(
   );
 }
 
-/// 轻提示 Toast（帧 86:247 底部范式）：深色胶囊 + 前置图标，2s 自动消失。
-/// 用于收藏/清理等轻量反馈，替代默认 SnackBar 的直角长条。
+/// 根 Navigator key：由 app 层构建路由时注入，供全局弹窗与全局 Toast 使用。
+GlobalKey<NavigatorState>? appRootNavigatorKey;
+
+/// Toast 显示范围。
+enum AppToastScope {
+  /// 挂当前页面最近的 Overlay：跟随当前页面 / 嵌套 Navigator（默认）。
+  local,
+
+  /// 挂根 Overlay：跨页面或退出原页面后仍显示。
+  global,
+}
+
+/// 全局轻提示 Toast（Figma 317:10153 平板端-全局Toast）：
+/// 深墨绿 #1D2723 胶囊 + 9% 白描边 + 柔和投影 + 语义图标；
+/// 支持右侧快捷操作（撤销/重试/去清理）与底部 3px 进度条变体。
 void showAppToast(
   BuildContext context,
   String message, {
-  IconData icon = Icons.check,
+  IconData icon = Icons.check_circle_outline,
+  AppToastScope scope = AppToastScope.local,
+  String? actionLabel,
+  VoidCallback? onAction,
+  double? progress,
+  Duration duration = const Duration(seconds: 2),
 }) {
-  final overlay = Overlay.of(context);
-  final entry = OverlayEntry(
+  final targetOverlay = switch (scope) {
+    AppToastScope.local => Overlay.of(context),
+    AppToastScope.global =>
+      appRootNavigatorKey?.currentState?.overlay ?? Overlay.of(context),
+  };
+  late final OverlayEntry entry;
+  var removed = false;
+  void dismiss() {
+    if (removed) return;
+    removed = true;
+    entry.remove();
+  }
+
+  entry = OverlayEntry(
     builder: (toastContext) => Positioned(
-      left: 0,
-      right: 0,
-      bottom: MediaQuery.of(toastContext).size.height * 0.18,
+      left: AppTokens.space4,
+      right: AppTokens.space4,
+      bottom: MediaQuery.of(toastContext).size.height * 0.10,
       child: Center(
-        child: _ToastPill(message: message, icon: icon),
+        child: _ToastPill(
+          message: message,
+          icon: icon,
+          actionLabel: actionLabel,
+          progress: progress,
+          onAction: onAction == null
+              ? null
+              : () {
+                  dismiss();
+                  onAction();
+                },
+        ),
       ),
     ),
   );
-  overlay.insert(entry);
-  Future<void>.delayed(const Duration(seconds: 2), entry.remove);
+  targetOverlay.insert(entry);
+  Future<void>.delayed(duration, dismiss);
 }
 
 class _ToastPill extends StatelessWidget {
-  const _ToastPill({required this.message, required this.icon});
+  const _ToastPill({
+    required this.message,
+    required this.icon,
+    this.actionLabel,
+    this.onAction,
+    this.progress,
+  });
 
   final String message;
   final IconData icon;
+  final String? actionLabel;
+  final VoidCallback? onAction;
+  final double? progress;
 
   @override
   Widget build(BuildContext context) {
+    final isError = icon == Icons.error_outline || icon == Icons.error;
+    final isWarn =
+        icon == Icons.info_outline ||
+        icon == Icons.warning_outlined ||
+        icon == Icons.warning_amber_outlined;
+    final isLoading = icon == Icons.sync || icon == Icons.refresh;
+    final isProgress = progress != null;
+    final accent = isError
+        ? AppTokens.toastErrorInk
+        : isWarn
+        ? AppTokens.toastWarnInk
+        : AppTokens.toastMint;
+    final trailing = actionLabel ?? (isProgress ? _percent(progress!) : null);
+
     return Material(
       color: Colors.transparent,
       child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
+        constraints: const BoxConstraints(minHeight: 44, maxWidth: 460),
+        padding: const EdgeInsets.symmetric(
+          horizontal: AppTokens.space4,
+          vertical: AppTokens.space3,
+        ),
         decoration: BoxDecoration(
-          color: const Color(0xFF1F2A26).withValues(alpha: 0.92),
-          borderRadius: BorderRadius.circular(999),
+          color: AppTokens.toastBg,
+          borderRadius: BorderRadius.circular(AppTokens.radiusChip),
+          border: Border.all(color: AppTokens.toastBorder),
+          boxShadow: const [
+            BoxShadow(
+              color: Color(0x331D2723),
+              blurRadius: 16,
+              offset: Offset(0, 6),
+            ),
+          ],
         ),
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(icon, size: 16, color: Colors.white),
-            const SizedBox(width: 8),
-            Text(
-              message,
-              style: const TextStyle(fontSize: 13, color: Colors.white),
+            if (isLoading)
+              SizedBox(
+                width: 15,
+                height: 15,
+                child: CircularProgressIndicator(
+                  strokeWidth: 1.5,
+                  color: accent,
+                ),
+              )
+            else
+              CustomPaint(
+                size: const Size.square(18),
+                painter: _ToastIconPainter(
+                  kind: isProgress
+                      ? _ToastIconKind.download
+                      : isError
+                      ? _ToastIconKind.error
+                      : isWarn
+                      ? _ToastIconKind.warning
+                      : _ToastIconKind.success,
+                  color: accent,
+                  background: isError
+                      ? AppTokens.toastErrorBg
+                      : isWarn
+                      ? AppTokens.toastWarnBg
+                      : AppTokens.toastMint.withValues(alpha: 0.16),
+                ),
+              ),
+            const SizedBox(width: AppTokens.space2),
+            Flexible(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    message,
+                    style: const TextStyle(
+                      fontSize: 13,
+                      height: 1.25,
+                      color: Colors.white,
+                    ),
+                  ),
+                  if (isProgress) ...[
+                    const SizedBox(height: 6),
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(1.5),
+                      child: SizedBox(
+                        width: 160,
+                        height: 3,
+                        child: LinearProgressIndicator(
+                          value: progress!.clamp(0.0, 1.0),
+                          backgroundColor: AppTokens.toastTrack,
+                          valueColor: AlwaysStoppedAnimation(accent),
+                        ),
+                      ),
+                    ),
+                  ],
+                ],
+              ),
             ),
+            if (trailing != null) ...[
+              const SizedBox(width: AppTokens.space3),
+              Container(width: 1, height: 18, color: AppTokens.toastDivider),
+              const SizedBox(width: AppTokens.space2),
+              if (onAction != null)
+                InkWell(
+                  onTap: onAction,
+                  borderRadius: BorderRadius.circular(4),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 2,
+                      vertical: 2,
+                    ),
+                    child: Text(
+                      trailing,
+                      style: const TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w600,
+                        color: AppTokens.toastMint,
+                      ),
+                    ),
+                  ),
+                )
+              else
+                Text(
+                  trailing,
+                  style: const TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w600,
+                    color: AppTokens.toastMint,
+                  ),
+                ),
+            ],
           ],
         ),
       ),
     );
   }
+
+  static String _percent(double value) =>
+      '${(value.clamp(0.0, 1.0) * 100).round()}%';
+}
+
+enum _ToastIconKind { success, error, warning, download }
+
+class _ToastIconPainter extends CustomPainter {
+  const _ToastIconPainter({
+    required this.kind,
+    required this.color,
+    required this.background,
+  });
+
+  final _ToastIconKind kind;
+  final Color color;
+  final Color background;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    canvas.scale(size.width / 18);
+    final stroke = Paint()
+      ..color = color
+      ..style = PaintingStyle.stroke
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round;
+
+    if (kind == _ToastIconKind.download) {
+      stroke.strokeWidth = 1.35;
+      final path = Path()
+        ..moveTo(9, 3.375)
+        ..lineTo(9, 10.5)
+        ..moveTo(11.625, 7.875)
+        ..lineTo(9, 10.5)
+        ..lineTo(6.375, 7.875)
+        ..moveTo(4.125, 13.875)
+        ..lineTo(13.875, 13.875);
+      canvas.drawPath(path, stroke);
+      return;
+    }
+
+    canvas.drawCircle(const Offset(9, 9), 7.125, Paint()..color = background);
+    stroke.strokeWidth = 1.05;
+    canvas.drawCircle(const Offset(9, 9), 7.125, stroke);
+
+    if (kind == _ToastIconKind.success) {
+      stroke.strokeWidth = 1.35;
+      final check = Path()
+        ..moveTo(6.15, 9.225)
+        ..lineTo(8.025, 11.10)
+        ..lineTo(11.85, 7.05);
+      canvas.drawPath(check, stroke);
+    } else {
+      stroke.strokeWidth = 1.5;
+      final mark = Path()
+        ..moveTo(9, 5.85)
+        ..lineTo(9, 9.60)
+        ..moveTo(9, 12.07)
+        ..lineTo(9, 12.23);
+      canvas.drawPath(mark, stroke);
+    }
+  }
+
+  @override
+  bool shouldRepaint(_ToastIconPainter oldDelegate) =>
+      oldDelegate.kind != kind ||
+      oldDelegate.color != color ||
+      oldDelegate.background != background;
 }

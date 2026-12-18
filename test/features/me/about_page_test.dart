@@ -1,0 +1,262 @@
+import 'dart:async';
+
+import 'package:cupertino_ui/cupertino_ui.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_i18n/flutter_i18n.dart';
+import 'package:flutter_localizations/flutter_localizations.dart'
+    show GlobalWidgetsLocalizations;
+import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
+import 'package:grain_video/core/services/app_logger.dart';
+import 'package:grain_video/core/theme/app_theme.dart';
+import 'package:grain_video/core/update/app_release.dart';
+import 'package:grain_video/core/update/app_updater.dart';
+import 'package:grain_video/core/update/update_check.dart';
+import 'package:grain_video/features/me/pages/about_page.dart';
+import 'package:grain_video/features/me/pages/logs_page.dart';
+import 'package:grain_video/features/me/routes.dart';
+import 'package:grain_video/router.dart';
+
+const _packageInfoChannel = MethodChannel(
+  'dev.fluttercommunity.plus/package_info',
+);
+
+Widget _buildApp({String initialLocation = MeRoutes.about}) {
+  final i18nDelegate = FlutterI18nDelegate(
+    translationLoader: FileTranslationLoader(
+      basePath: 'assets/l10n',
+      fallbackFile: 'zh',
+      useCountryCode: false,
+    ),
+  );
+  return MaterialApp.router(
+    theme: AppTheme.light(),
+    routerConfig: buildAppRouter(initialLocation: initialLocation),
+    localizationsDelegates: [
+      i18nDelegate,
+      GlobalMaterialLocalizations.delegate,
+      GlobalWidgetsLocalizations.delegate,
+      GlobalCupertinoLocalizations.delegate,
+    ],
+    supportedLocales: const [Locale('zh')],
+  );
+}
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  final messenger =
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+
+  setUp(() {
+    AppLogger.clear();
+    messenger.setMockMethodCallHandler(_packageInfoChannel, (call) async {
+      if (call.method == 'getAll') {
+        return {
+          'appName': '禾禾影视',
+          'packageName': 'top.wprop.grain_video',
+          'version': '1.4.0',
+          'buildNumber': '9',
+          'buildSignature': '',
+          'installerStore': 'test',
+        };
+      }
+      return null;
+    });
+  });
+
+  tearDown(() {
+    AppUpdater.debugFetchOverride = null;
+    manualUpdateChecking.value = false;
+    messenger.setMockMethodCallHandler(_packageInfoChannel, null);
+  });
+
+  testWidgets(
+    'manual check shows inline spinner, blocks re-tap and toasts result',
+    (tester) async {
+      final completer = Completer<Object?>();
+      var calls = 0;
+      AppUpdater.debugFetchOverride = () {
+        calls++;
+        return completer.future.then((_) => null);
+      };
+
+      await tester.pumpWidget(_buildApp());
+      await tester.pumpAndSettle();
+
+      final row = find.byKey(const Key('about-check-update'));
+      Finder rowText(String text) =>
+          find.descendant(of: row, matching: find.text(text));
+
+      expect(find.byType(AboutPage), findsOneWidget);
+      expect(find.text('检查更新'), findsOneWidget);
+      expect(rowText('已经是最新版本了'), findsOneWidget);
+      expect(find.byType(CircularProgressIndicator), findsNothing);
+
+      await tester.tap(row);
+      await tester.pump();
+
+      expect(calls, 1);
+      expect(rowText('正在检查更新…'), findsOneWidget);
+      expect(rowText('已经是最新版本了'), findsNothing);
+      expect(find.byType(CircularProgressIndicator), findsOneWidget);
+
+      await tester.tap(row);
+      await tester.pump();
+      expect(calls, 1);
+
+      completer.complete(null);
+      await tester.pump();
+      await tester.pump();
+
+      expect(rowText('正在检查更新…'), findsNothing);
+      expect(rowText('已经是最新版本了'), findsOneWidget);
+      expect(find.byType(CircularProgressIndicator), findsNothing);
+      expect(find.text('已经是最新版本了'), findsNWidgets(2));
+
+      await tester.pump(const Duration(seconds: 2));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets('failed manual check resets row and shows error toast', (
+    tester,
+  ) async {
+    final completer = Completer<Object?>();
+    AppUpdater.debugFetchOverride = () => completer.future.then((_) => null);
+
+    await tester.pumpWidget(_buildApp());
+    await tester.pumpAndSettle();
+
+    final row = find.byKey(const Key('about-check-update'));
+    await tester.tap(row);
+    await tester.pump();
+    expect(
+      find.descendant(of: row, matching: find.text('正在检查更新…')),
+      findsOneWidget,
+    );
+
+    completer.completeError(StateError('network down'));
+    await tester.pump();
+    await tester.pump();
+
+    expect(find.text('正在检查更新…'), findsNothing);
+    expect(find.text('已经是最新版本了'), findsOneWidget);
+    expect(find.byType(CircularProgressIndicator), findsNothing);
+    expect(find.text('检查更新失败，请稍后重试'), findsOneWidget);
+
+    await tester.pump(const Duration(seconds: 2));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('leaving about page still shows global update dialog', (
+    tester,
+  ) async {
+    final completer = Completer<AppRelease?>();
+
+    await tester.pumpWidget(_buildApp(initialLocation: MeRoutes.logs));
+    await tester.pumpAndSettle();
+    GoRouter.of(tester.element(find.byType(LogsPage))).push(MeRoutes.about);
+    await tester.pumpAndSettle();
+
+    AppUpdater.debugFetchOverride = () => completer.future;
+    await tester.tap(find.byKey(const Key('about-check-update')));
+    await tester.pump();
+    expect(find.text('正在检查更新…'), findsOneWidget);
+
+    GoRouter.of(tester.element(find.byType(AboutPage))).pop();
+    await tester.pumpAndSettle();
+    expect(find.byType(AboutPage), findsNothing);
+
+    completer.complete(
+      const AppRelease(
+        tagName: 'v9.9.9',
+        notes: '全局弹窗测试',
+        apkUrl: 'https://example.com/app.apk',
+        force: false,
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('发现新版本'), findsOneWidget);
+    expect(find.text('立即更新'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('leaving about page still shows manual check toast', (
+    tester,
+  ) async {
+    final completer = Completer<AppRelease?>();
+
+    await tester.pumpWidget(_buildApp(initialLocation: MeRoutes.logs));
+    await tester.pumpAndSettle();
+    GoRouter.of(tester.element(find.byType(LogsPage))).push(MeRoutes.about);
+    await tester.pumpAndSettle();
+
+    AppUpdater.debugFetchOverride = () => completer.future;
+    await tester.tap(find.byKey(const Key('about-check-update')));
+    await tester.pump();
+
+    GoRouter.of(tester.element(find.byType(AboutPage))).pop();
+    await tester.pumpAndSettle();
+    expect(find.byType(AboutPage), findsNothing);
+    expect(find.text('已经是最新版本了'), findsNothing);
+
+    completer.complete(null);
+    await tester.pump();
+    await tester.pump();
+
+    expect(find.byType(LogsPage), findsOneWidget);
+    expect(find.text('已经是最新版本了'), findsOneWidget);
+
+    await tester.pump(const Duration(seconds: 2));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('re-entering about page keeps pending check loading state', (
+    tester,
+  ) async {
+    final completer = Completer<AppRelease?>();
+    var calls = 0;
+    AppUpdater.debugFetchOverride = () {
+      calls++;
+      return completer.future;
+    };
+
+    await tester.pumpWidget(_buildApp(initialLocation: MeRoutes.logs));
+    await tester.pumpAndSettle();
+    GoRouter.of(tester.element(find.byType(LogsPage))).push(MeRoutes.about);
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const Key('about-check-update')));
+    await tester.pump();
+    expect(calls, 1);
+    expect(find.text('正在检查更新…'), findsOneWidget);
+
+    GoRouter.of(tester.element(find.byType(AboutPage))).pop();
+    await tester.pumpAndSettle();
+    GoRouter.of(tester.element(find.byType(LogsPage))).push(MeRoutes.about);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+
+    expect(find.text('正在检查更新…'), findsOneWidget);
+    expect(find.byType(CircularProgressIndicator), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('about-check-update')));
+    await tester.pump();
+    expect(calls, 1);
+
+    completer.complete(null);
+    await tester.pump();
+    await tester.pump();
+    expect(find.text('正在检查更新…'), findsNothing);
+    expect(find.byType(CircularProgressIndicator), findsNothing);
+
+    await tester.pump(const Duration(seconds: 2));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+  });
+}

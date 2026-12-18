@@ -180,6 +180,7 @@
     "placeholderTitle": "Under construction",
     "aboutTitle": "About",
     "aboutCheckUpdate": "Check for updates",
+    "aboutChecking": "Checking for updates…",
     "aboutUpToDate": "Already up to date",
     "aboutUpToDateToast": "Already up to date",
     "aboutGithub": "GitHub",

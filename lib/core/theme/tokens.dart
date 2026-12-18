@@ -261,6 +261,25 @@ abstract final class AppTokens {
   /// 启动页特性卡描边。
   static const Color brandCardBorder = Color(0xFFE4F1EC);
 
+  // ---- 全局 Toast（Figma 317:10153 平板端-全局Toast） ----
+
+  /// 深墨绿胶囊底、9% 白描边、14% 白分隔线、12% 白进度轨道。
+  static const Color toastBg = Color(0xFF1D2723);
+  static const Color toastBorder = Color(0x17FFFFFF);
+  static const Color toastDivider = Color(0x24FFFFFF);
+  static const Color toastTrack = Color(0x1FFFFFFF);
+
+  /// 成功 / 进度 / 操作按钮薄荷绿。
+  static const Color toastMint = Color(0xFF6DE4B4);
+
+  /// 错误态：浅珊瑚红描边 + 18% 珊瑚红圆底。
+  static const Color toastErrorInk = Color(0xFFF08A78);
+  static const Color toastErrorBg = Color(0x2EE0624C);
+
+  /// 警告态：浅琥珀描边 + 18% 琥珀圆底。
+  static const Color toastWarnInk = Color(0xFFF2C069);
+  static const Color toastWarnBg = Color(0x2EE8A33D);
+
   // ---- 暗夜（规格 07/09 播放器暗夜稿，各主题共用） ----
 
   /// 暗夜页面/视频留黑底。
