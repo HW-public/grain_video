@@ -71,39 +71,11 @@ jobs:
           mv app-x86_64-release.apk "grainVideo-${VERSION}-android-x86_64.apk"
           mv app-release.apk "grainVideo-${VERSION}-android-universal.apk"
 
-      # App 升级检查读 latest.json（/releases/latest/download/ 不吃 API 配额），
-      # force 由 release-notes/<tag>.md 首行 [force] 推导。
-      - name: Write latest.json
-        run: |
-          python3 - <<'PY'
-          import datetime, json, os
-          tag = os.environ['GITHUB_REF_NAME']
-          force = False
-          notes = ''
-          path = f'release-notes/{tag}.md'
-          if os.path.exists(path):
-              text = open(path, encoding='utf-8').read()
-              lines = text.splitlines()
-              if lines and lines[0].strip().startswith('[force]'):
-                  force = True
-                  text = '\n'.join(lines[1:])
-              notes = text.strip()
-          date = datetime.datetime.now(datetime.timezone.utc).date().isoformat()
-          with open('latest.json', 'w', encoding='utf-8') as f:
-              json.dump(
-                  {'tag': tag, 'force': force, 'notes': notes, 'date': date},
-                  f,
-                  ensure_ascii=False,
-              )
-          print(open('latest.json', encoding='utf-8').read()[:300])
-          PY
-
       # 正文由独立工作流 update-release-notes.yml 从 release-notes/<tag>.md
-      # 写入（不重构建）；此处只负责出包与创建 Release。
+      # 写入（不重构建）；客户端直接读 releases/latest API（镜像链 + 本地缓存）。
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           files: |
             build/app/outputs/flutter-apk/grainVideo-*.apk
-            latest.json
           generate_release_notes: true

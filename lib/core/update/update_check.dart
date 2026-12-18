@@ -40,7 +40,7 @@ Future<void> _runCheck(BuildContext context, {required bool silent}) async {
 
   try {
     AppLogger.i('update', 'check update (${silent ? 'silent' : 'manual'})');
-    final release = await AppUpdater.fetchLatestRelease();
+    final release = await AppUpdater.fetchLatestRelease(forceRefresh: !silent);
     // null = 仓库尚无发布，视同已最新。
     if (release == null || !await AppUpdater.isUpdateAvailable(release)) {
       AppLogger.i(

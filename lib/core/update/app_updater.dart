@@ -7,6 +7,7 @@ import 'package:flutter/foundation.dart';
 import 'package:open_filex/open_filex.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:path_provider/path_provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../exceptions/app_exception.dart';
 import '../net/github_mirror.dart';
@@ -37,98 +38,10 @@ abstract final class AppUpdater {
   /// 单次检查请求的总时限（镜像涓流续命时 connect/receive 超时都不触发）。
   static const Duration _requestTimeout = Duration(seconds: 20);
 
-  /// 发版时随 Release 发布的元数据文件（tag + 是否强制）。
-  /// `/releases/latest/download/...` 不消耗 GitHub API 配额，
-  /// 可绕开匿名 API 每小时 60 次的限流（真机 403 实测）。
-  static const _latestJsonUrl =
-      'https://github.com/HW-public/grain_video/releases/latest/download/latest.json';
-
-  static const _releaseDownloadBase =
-      'https://github.com/HW-public/grain_video/releases/download/';
-
-  /// 发布资产命名（与 CI 一致）：grainVideo-{版本号}-android-{架构}.apk。
-  static List<String> _assetNamesFor(String tag) {
-    final version = tag.startsWith('v') ? tag.substring(1) : tag;
-    return [
-      'grainVideo-$version-android-arm64-v8a.apk',
-      'grainVideo-$version-android-armeabi-v7a.apk',
-      'grainVideo-$version-android-x86_64.apk',
-      'grainVideo-$version-android-universal.apk',
-    ];
-  }
-
-  /// 走 latest.json（无 API 配额）；不存在/解析失败返回 null 交由 API 链兜底。
-  static Future<AppRelease?> _fetchViaLatestJson() async {
-    for (final prefix in _mirrorPrefixes) {
-      final host = prefix.isEmpty ? 'github.com' : Uri.parse(prefix).host;
-      try {
-        final res = await _dio
-            .get<String>(
-              prefix + _latestJsonUrl,
-              options: Options(responseType: ResponseType.plain),
-            )
-            .timeout(_requestTimeout);
-        final map = jsonDecode(res.data ?? '') as Map<String, dynamic>;
-        final tag = (map['tag'] as String? ?? '').trim();
-        if (tag.isEmpty) continue;
-        final assets = {
-          for (final name in _assetNamesFor(tag))
-            name: '$_releaseDownloadBase$tag/$name',
-        };
-        final apkUrl = AppRelease.pickApkAsset(assets);
-        if (apkUrl == null) continue;
-        final force = map['force'] == true;
-        // 更新日志与日期随 latest.json 下发（CI 写入），不再依赖 GitHub API。
-        // 旧元数据缺字段时回退 API 取正文/发布日期。
-        var notes = (map['notes'] as String? ?? '').trim();
-        var date = (map['date'] as String? ?? '').trim();
-        if (notes.isEmpty || date.isEmpty) {
-          final details = await _fetchReleaseDetails(tag);
-          if (notes.isEmpty) notes = details.notes;
-          if (date.isEmpty) date = details.date ?? '';
-        }
-        AppLogger.i(
-          'update',
-          'latest.json <- $host tag=$tag force=$force '
-              'notes=${notes.length} date=${date.isEmpty ? '-' : date}',
-        );
-        return AppRelease(
-          tagName: tag,
-          notes: notes,
-          apkUrl: apkUrl,
-          force: force,
-          date: date.isEmpty ? null : date,
-        );
-      } on Object catch (e) {
-        AppLogger.w('update', 'latest.json via $host failed', e);
-      }
-    }
-    return null;
-  }
-
-  /// 兜底：从 GitHub API 取指定 tag 的 Release 正文与发布日期。
-  /// 仅在 latest.json 缺 notes/date 字段（旧元数据）时调用；失败返回空值。
-  static Future<({String notes, String? date})> _fetchReleaseDetails(
-    String tag,
-  ) async {
-    try {
-      final res = await _dio
-          .get<Map<String, dynamic>>(
-            'https://api.github.com/repos/HW-public/grain_video/releases/tags/$tag',
-          )
-          .timeout(_requestTimeout);
-      var body = (res.data?['body'] as String? ?? '').trim();
-      if (body.startsWith('[force]')) body = body.substring(7).trimLeft();
-      final published = (res.data?['published_at'] as String? ?? '').trim();
-      return (
-        notes: body,
-        date: published.length >= 10 ? published.substring(0, 10) : null,
-      );
-    } on Object catch (e) {
-      AppLogger.w('update', 'fetch release details failed', e);
-      return (notes: '', date: null);
-    }
-  }
+  /// 静默检查本地缓存时长：减少冷启动镜像轮询与 GitHub API 限流（60 次/时）。
+  static const Duration _cacheTtl = Duration(hours: 12);
+  static const _cacheAtKey = 'update_latest_at';
+  static const _cacheBodyKey = 'update_latest_body';
 
   /// 已读取的版本号（x.y.z）；未预载时为空串。
   /// 版本唯一来源 = pubspec，禁止在页面里写死常量。
@@ -144,18 +57,54 @@ abstract final class AppUpdater {
     return _cachedVersion;
   }
 
-  /// 拉取最新 release（镜像链首个成功者）。
-  /// 拉最新 release（镜像链）；仓库尚无发布（404）返回 null——
-  /// 那不是失败，是「无更新」。
+  /// 拉取最新 release（镜像链首个成功者，仓库尚无发布返回 null）。
+  /// [forceRefresh]=false 时优先读 12h 内的静默检查缓存（含“无发布”结果）。
   @visibleForTesting
   static Future<AppRelease?> Function()? debugFetchOverride;
 
-  static Future<AppRelease?> fetchLatestRelease() async {
+  static Future<({bool hit, AppRelease? release})> _readCache() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final at = prefs.getInt(_cacheAtKey) ?? 0;
+      final age = DateTime.now().millisecondsSinceEpoch - at;
+      if (age < 0 || age >= _cacheTtl.inMilliseconds) {
+        return (hit: false, release: null);
+      }
+      final body = prefs.getString(_cacheBodyKey) ?? '';
+      if (body.isEmpty) return (hit: false, release: null);
+      if (body == 'null') return (hit: true, release: null);
+      final release = AppRelease.fromGitHubJson(
+        jsonDecode(body) as Map<String, dynamic>,
+      );
+      if (release != null) {
+        AppLogger.i('update', 'latest <- cache tag=${release.tagName}');
+      }
+      return (hit: true, release: release);
+    } on Object {
+      // 无插件（测试环境）/缓存损坏：视为未命中。
+      return (hit: false, release: null);
+    }
+  }
+
+  static Future<void> _writeCache(String body) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setInt(_cacheAtKey, DateTime.now().millisecondsSinceEpoch);
+      await prefs.setString(_cacheBodyKey, body);
+    } on Object {
+      // 持久化失败不影响本次检查结果。
+    }
+  }
+
+  static Future<AppRelease?> fetchLatestRelease({
+    bool forceRefresh = false,
+  }) async {
     final override = debugFetchOverride;
     if (override != null) return override();
-    // 首选 latest.json（不吃 API 配额）；失败再走 API 镜像链。
-    final viaJson = await _fetchViaLatestJson();
-    if (viaJson != null) return viaJson;
+    if (!forceRefresh) {
+      final cached = await _readCache();
+      if (cached.hit) return cached.release;
+    }
     Object? lastError;
     for (final prefix in _mirrorPrefixes) {
       final host = prefix.isEmpty ? 'api.github.com' : Uri.parse(prefix).host;
@@ -166,6 +115,7 @@ abstract final class AppUpdater {
         final release = AppRelease.fromGitHubJson(res.data!);
         if (release != null) {
           AppLogger.i('update', 'latest <- $host tag=${release.tagName}');
+          await _writeCache(jsonEncode(res.data));
           return release;
         }
         // 有响应但挑不出 APK 资产：可能是镜像缓存了残缺数据，继续下一源。
@@ -176,6 +126,7 @@ abstract final class AppUpdater {
         // 只有官方源 404 才代表仓库尚无发布；镜像 404 是路由不支持。
         if (status == 404 && prefix.isEmpty) {
           AppLogger.i('update', 'no release yet (404)');
+          await _writeCache('null');
           return null;
         }
         lastError = e;
