@@ -66,6 +66,7 @@ dev_dependencies:
   flutter_test:
     sdk: flutter
   flutter_lints: ^5.0.0
+  url_launcher_platform_interface: ^2.3.2 # 反馈页测试指定 MethodChannel 实现
   drift_dev: 2.29.0 # drift 代码生成（版本须与 drift 运行库 2.29.x 配对）
   build_runner: 2.7.1 # 代码生成执行器（build 3.x 线，与 drift_dev 2.29 匹配）
   flutter_launcher_icons: ^0.14.3 # 启动器图标生成（改图标后跑 dart run flutter_launcher_icons）

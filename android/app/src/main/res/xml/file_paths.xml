@@ -2,4 +2,6 @@
 <paths>
     <!-- 自升级 APK 下载目录（getCacheDir()/apk_updates） -->
     <cache-path name="apk_updates" path="apk_updates/" />
+    <!-- 问题反馈截图（getCacheDir()/feedback_shots，剪贴板粘贴上传用） -->
+    <cache-path name="feedback_shots" path="feedback_shots/" />
 </paths>

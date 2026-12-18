@@ -193,6 +193,43 @@ abstract final class AppTokens {
   /// 详情页「保留声明」提示图标。
   static const Color licenseNoticeAmber = Color(0xFFE4A23A);
 
+  // ---- 问题反馈页（Figma 320:15470） ----
+
+  /// 诊断信息卡底 / 上传加号托底 / 选中类型行底。
+  static const Color feedbackDiagBg = Color(0xFFE5F8EF);
+
+  /// 诊断信息标题 / 选中类型标题 / 勾选圆 / 加号描边。
+  static const Color feedbackMintInk = Color(0xFF1F9E6E);
+
+  /// 诊断开关关闭态轨道。
+  static const Color feedbackToggleOff = Color(0xFFC6D2CC);
+
+  /// 表单白卡描边 / 输入框描边 / 底部分隔线。
+  static const Color feedbackCardBorder = Color(0xFFE4EAE7);
+
+  /// 表单卡片底。
+  static const Color feedbackCardBg = Color(0xFFFFFFFF);
+
+  /// 输入框 / 未选中类型行底。
+  static const Color feedbackFieldBg = Color(0xFFF8FBFA);
+
+  /// 上传框底。
+  static const Color feedbackUploadBg = Color(0xFFFAFCFB);
+
+  /// 上传框虚线描边。
+  static const Color feedbackDashBorder = Color(0xFFCBD8D1);
+
+  /// 类型图标托底：Bug 浅粉、功能浅黄、界面浅蓝、其他浅灰绿。
+  static const Color feedbackTileBug = Color(0xFFFDF0ED);
+  static const Color feedbackTileFeature = Color(0xFFFEF7E6);
+  static const Color feedbackTileUi = Color(0xFFEDF4FE);
+  static const Color feedbackTileOther = Color(0xFFEFF4F2);
+
+  /// 类型图标描边：功能琥珀、界面蓝、其他紫。
+  static const Color feedbackAmberInk = Color(0xFFC9821E);
+  static const Color feedbackBlueInk = Color(0xFF3B82C4);
+  static const Color feedbackPurpleInk = Color(0xFF7A6FA8);
+
   /// 品牌深绿：启动页品牌名/标语胶囊/特性图标/光环圆点。
   static const Color brandDeep = Color(0xFF1F9E6E);
 
