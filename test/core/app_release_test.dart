@@ -3,9 +3,10 @@ import 'package:grain_video/core/update/app_release.dart';
 
 void main() {
   const apks = {
-    'app-armeabi-v7a-release.apk': 'u/v7a',
-    'app-arm64-v8a-release.apk': 'u/arm64',
-    'app-x86_64-release.apk': 'u/x64',
+    'grainVideo-1.2.0-android-armeabi-v7a.apk': 'u/v7a',
+    'grainVideo-1.2.0-android-arm64-v8a.apk': 'u/arm64',
+    'grainVideo-1.2.0-android-x86_64.apk': 'u/x64',
+    'grainVideo-1.2.0-android-universal.apk': 'u/all',
   };
 
   group('AppRelease.pickApkAsset（split-per-abi 资产选择）', () {
@@ -15,13 +16,25 @@ void main() {
       expect(AppRelease.pickApkAsset(apks, abiTag: 'armeabi-v7a'), 'u/v7a');
     });
 
-    test('ABI 无匹配（如 x86 模拟器只有三 abi 包）：arm64 兜底', () {
+    test('ABI 无匹配（如 x86 模拟器）：arm64 兜底', () {
       expect(AppRelease.pickApkAsset(apks, abiTag: 'x86'), 'u/arm64');
     });
 
-    test('单 universal 包（历史 release）：任意返回', () {
+    test('无 arm64 时优先 universal 包', () {
       expect(
-        AppRelease.pickApkAsset({'app-release.apk': 'u/all'}, abiTag: 'x86_64'),
+        AppRelease.pickApkAsset({
+          'grainVideo-1.2.0-android-x86_64.apk': 'u/x64',
+          'grainVideo-1.2.0-android-universal.apk': 'u/all',
+        }, abiTag: 'x86'),
+        'u/all',
+      );
+    });
+
+    test('单 universal 包：任意返回', () {
+      expect(
+        AppRelease.pickApkAsset({
+          'grainVideo-1.2.0-android-universal.apk': 'u/all',
+        }, abiTag: 'x86_64'),
         'u/all',
       );
     });

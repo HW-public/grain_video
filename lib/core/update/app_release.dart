@@ -71,18 +71,25 @@ class AppRelease {
     _ => null,
   };
 
-  /// 从 APK 资产表挑当前设备的包：ABI 精确匹配 → arm64 兜底 → 任意。
+  /// 从 APK 资产表挑当前设备的包：ABI 精确匹配 → arm64 兜底 → universal → 任意。
   /// [abiTag] 测试注入用，缺省取设备 ABI。
   static String? pickApkAsset(Map<String, String> apks, {String? abiTag}) {
     if (apks.isEmpty) return null;
     final tag = abiTag ?? deviceAbiTag();
+    bool matchesAbi(String name, String abi) =>
+        name.contains('-$abi-') || name.endsWith('-$abi.apk');
     if (tag != null) {
       for (final e in apks.entries) {
-        if (e.key.contains('-$tag-')) return e.value;
+        if (matchesAbi(e.key, tag)) return e.value;
       }
     }
     for (final e in apks.entries) {
-      if (e.key.contains('-arm64-v8a-')) return e.value;
+      if (matchesAbi(e.key, 'arm64-v8a')) return e.value;
+    }
+    for (final e in apks.entries) {
+      if (e.key.contains('universal') || e.key == 'app-release.apk') {
+        return e.value;
+      }
     }
     return apks.values.first;
   }

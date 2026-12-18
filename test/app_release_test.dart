@@ -7,7 +7,10 @@ void main() {
       'tag_name': 'v1.1.0',
       'body': body,
       'assets': [
-        {'name': 'app-release.apk', 'browser_download_url': 'https://x/a.apk'},
+        {
+          'name': 'grainVideo-1.1.0-android-universal.apk',
+          'browser_download_url': 'https://x/a.apk',
+        },
         {'name': 'notes.txt', 'browser_download_url': 'https://x/n.txt'},
       ],
     };

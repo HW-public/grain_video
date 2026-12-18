@@ -46,13 +46,16 @@ abstract final class AppUpdater {
   static const _releaseDownloadBase =
       'https://github.com/HW-public/grain_video/releases/download/';
 
-  /// 发布资产固定命名（与 CI 产物一致），用于按设备 ABI 拼下载地址。
-  static const _assetNames = [
-    'app-arm64-v8a-release.apk',
-    'app-armeabi-v7a-release.apk',
-    'app-x86_64-release.apk',
-    'app-release.apk',
-  ];
+  /// 发布资产命名（与 CI 一致）：grainVideo-{版本号}-android-{架构}.apk。
+  static List<String> _assetNamesFor(String tag) {
+    final version = tag.startsWith('v') ? tag.substring(1) : tag;
+    return [
+      'grainVideo-$version-android-arm64-v8a.apk',
+      'grainVideo-$version-android-armeabi-v7a.apk',
+      'grainVideo-$version-android-x86_64.apk',
+      'grainVideo-$version-android-universal.apk',
+    ];
+  }
 
   /// 走 latest.json（无 API 配额）；不存在/解析失败返回 null 交由 API 链兜底。
   static Future<AppRelease?> _fetchViaLatestJson() async {
@@ -69,7 +72,7 @@ abstract final class AppUpdater {
         final tag = (map['tag'] as String? ?? '').trim();
         if (tag.isEmpty) continue;
         final assets = {
-          for (final name in _assetNames)
+          for (final name in _assetNamesFor(tag))
             name: '$_releaseDownloadBase$tag/$name',
         };
         final apkUrl = AppRelease.pickApkAsset(assets);

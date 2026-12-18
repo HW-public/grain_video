@@ -61,6 +61,16 @@ jobs:
       # universal 兜底包：不知道选哪个 ABI 的用户无脑下这个（全兼容，体积大）。
       - run: flutter build apk --release
 
+      # 统一产物命名：grainVideo-{版本号}-android-{架构}.apk（版本号去掉 v 前缀）。
+      - name: Rename APK artifacts
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          cd build/app/outputs/flutter-apk
+          mv app-arm64-v8a-release.apk "grainVideo-${VERSION}-android-arm64-v8a.apk"
+          mv app-armeabi-v7a-release.apk "grainVideo-${VERSION}-android-armeabi-v7a.apk"
+          mv app-x86_64-release.apk "grainVideo-${VERSION}-android-x86_64.apk"
+          mv app-release.apk "grainVideo-${VERSION}-android-universal.apk"
+
       # App 升级检查读 latest.json（/releases/latest/download/ 不吃 API 配额），
       # force 由 release-notes/<tag>.md 首行 [force] 推导。
       - name: Write latest.json
@@ -94,7 +104,6 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           files: |
-            build/app/outputs/flutter-apk/app-*-release.apk
-            build/app/outputs/flutter-apk/app-release.apk
+            build/app/outputs/flutter-apk/grainVideo-*.apk
             latest.json
           generate_release_notes: true
