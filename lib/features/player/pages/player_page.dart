@@ -741,7 +741,7 @@ class _PortraitBodyState extends ConsumerState<_PortraitBody> {
     super.dispose();
   }
 
-  /// 首次出选集/换集后自动定位当前集。4 列网格每行 40+10=50px，
+  /// 首次出选集/换集后自动定位当前集。4 列网格每行 48+10=58px，
   /// 先按行高跳到附近（只构建视口内格子），再 ensureVisible 精确对齐。
   void _scheduleCurrentAlignment(PlayerViewState state) {
     final index = state.currentEpIndex;
@@ -775,7 +775,7 @@ class _PortraitBodyState extends ConsumerState<_PortraitBody> {
                 1 -
                 localIndex
           : localIndex;
-      final target = ((displayIndex ~/ 4) * 50.0)
+      final target = ((displayIndex ~/ 4) * SliverEpisodeGrid.rowStride)
           .clamp(0.0, _scroll.position.maxScrollExtent)
           .toDouble();
       _scroll.jumpTo(target);

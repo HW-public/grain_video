@@ -55,8 +55,8 @@ void main() {
     // 懒加载：跳转前当前格不应被提前构建。
     expect(find.byKey(currentCellKey), findsNothing);
 
-    // 4 列网格：179 位于第 44 行（0 基），行高 40 + 间距 10 = 50。
-    controller.jumpTo((179 ~/ 4) * 50.0);
+    // 4 列网格：179 位于第 44 行（0 基），行高 + 间距 = SliverEpisodeGrid.rowStride。
+    controller.jumpTo((179 ~/ 4) * SliverEpisodeGrid.rowStride);
     await tester.pump();
     final cellContext = currentCellKey.currentContext;
     expect(cellContext, isNotNull, reason: '跳到附近后当前格已被懒构建');
@@ -76,9 +76,54 @@ void main() {
     expect(tapped, current);
   });
 
-  test('集数标签：空标题回退两位集数，纯数字补零', () {
+  test('集数标签：空标题回退两位集数，纯数字补零，长文案保留原文', () {
     expect(SliverEpisodeGrid.episodeLabel('', 0), '01');
     expect(SliverEpisodeGrid.episodeLabel('12', 11), '12');
     expect(SliverEpisodeGrid.episodeLabel('第3集', 2), '第3集');
+    expect(
+      SliverEpisodeGrid.episodeLabel('第20251018期 先导片上', 0),
+      '第20251018期 先导片上',
+    );
+  });
+
+  testWidgets('长集数文案保留原文并以两行小字号展示', (tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: CustomScrollView(
+            slivers: [
+              SliverPadding(
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                sliver: SliverEpisodeGrid(
+                  package: 'test',
+                  titles: const ['第20251018期 先导片上', '第20251019期 加更下'],
+                  urls: const ['ep-1', 'ep-2'],
+                  currentIndex: 0,
+                  progressOf: (_) => 0,
+                  onTap: (_) {},
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+
+    final text = tester.widget<Text>(find.text('第20251018期 先导片上'));
+    expect(text.maxLines, 2);
+    expect(text.style?.fontSize, 11);
+    expect(text.overflow, TextOverflow.ellipsis);
+    expect(
+      tester.getSize(find.text('第20251018期 先导片上')).height,
+      greaterThan(20),
+    );
+    expect(
+      tester.getSize(find.widgetWithText(InkWell, '第20251018期 先导片上')).height,
+      48,
+    );
   });
 }

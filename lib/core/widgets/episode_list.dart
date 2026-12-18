@@ -19,8 +19,8 @@ int episodeGroupEnd(int groupStart, int totalCount) {
   return (start + episodeGroupSize).clamp(start, totalCount);
 }
 
-/// 竖屏选集 4 列网格（Figma 320:13366）：40px 高圆角格，当前集浅绿描边 +
-/// 播放指示条，底部薄荷短条表示观看进度，右上角标表示已入队下载。
+/// 竖屏选集 4 列网格（Figma 320:13366）：圆角格，当前集浅绿描边 +
+/// 左上角播放指示条，底部薄荷短条表示观看进度，右上角标表示已入队下载。
 ///
 /// 必须走 Sliver：252 集时逐格全部构建会卡死主线程（真机抓到
 /// Skipped 935 frames），SliverGrid.builder 只构建视口内的格子。
@@ -54,6 +54,11 @@ class SliverEpisodeGrid extends StatelessWidget {
   /// 第 i 集的观看进度（0~1，无记录返回 0）。
   final double Function(int index) progressOf;
 
+  /// 格子高度：长文案（如综艺日期+期名）可换两行完整展示。
+  static const double cellHeight = 48;
+  static const double cellSpacing = 10;
+  static const double rowStride = cellHeight + cellSpacing;
+
   static String episodeLabel(String title, int index) {
     final t = title.trim();
     if (t.isEmpty) return '${index + 1}'.padLeft(2, '0');
@@ -66,9 +71,9 @@ class SliverEpisodeGrid extends StatelessWidget {
     return SliverGrid.builder(
       gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
         crossAxisCount: 4,
-        mainAxisSpacing: 10,
+        mainAxisSpacing: cellSpacing,
         crossAxisSpacing: 10,
-        mainAxisExtent: 40,
+        mainAxisExtent: cellHeight,
       ),
       itemCount: urls.length,
       itemBuilder: (context, i) {
@@ -131,35 +136,30 @@ class _EpisodeCell extends StatelessWidget {
               child: Stack(
                 alignment: Alignment.center,
                 children: [
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      if (selected) ...[
-                        const _PlayingBarsIcon(),
-                        const SizedBox(width: 4),
-                      ],
-                      Flexible(
-                        child: Text(
-                          label,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontSize: selected ? 13.5 : 13,
-                            fontWeight: selected
-                                ? FontWeight.w700
-                                : FontWeight.w500,
-                            color: selected
-                                ? AppTokens.brandDeep
-                                : AppTokens.textSecondary,
-                          ),
-                        ),
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(5, 6, 5, 8),
+                    child: Text(
+                      label,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        fontSize: label.length > 6
+                            ? 11
+                            : (selected ? 13.5 : 13),
+                        height: 1.15,
+                        fontWeight: selected
+                            ? FontWeight.w700
+                            : FontWeight.w500,
+                        color: selected
+                            ? AppTokens.brandDeep
+                            : AppTokens.textSecondary,
                       ),
-                    ],
+                    ),
                   ),
                   if (watched)
                     Positioned(
-                      bottom: 7.5,
+                      bottom: 5,
                       child: Container(
                         width: 16,
                         height: 2.5,
@@ -169,13 +169,19 @@ class _EpisodeCell extends StatelessWidget {
                         ),
                       ),
                     ),
+                  if (selected)
+                    const Positioned(
+                      top: 4,
+                      left: 5,
+                      child: _PlayingBarsIcon(size: 10),
+                    ),
                   if (downloaded)
                     const Positioned(
-                      top: 3,
+                      top: 4,
                       right: 5,
                       child: Icon(
                         Icons.download_outlined,
-                        size: 11,
+                        size: 10,
                         color: AppTokens.brandDeep,
                       ),
                     ),
@@ -189,14 +195,16 @@ class _EpisodeCell extends StatelessWidget {
   }
 }
 
-/// 当前集左侧三根高低错落的播放指示条（Figma 320:13444）。
+/// 当前集左上角三根高低错落的播放指示条（Figma 320:13444）。
 class _PlayingBarsIcon extends StatelessWidget {
-  const _PlayingBarsIcon();
+  const _PlayingBarsIcon({this.size = 12});
+
+  final double size;
 
   @override
   Widget build(BuildContext context) {
     return CustomPaint(
-      size: const Size(12, 12),
+      size: Size.square(size),
       painter: _PlayingBarsPainter(color: AppTokens.brandDeep),
     );
   }

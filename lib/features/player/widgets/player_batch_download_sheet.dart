@@ -8,6 +8,7 @@ import '../../../core/exceptions/error_text.dart';
 import '../../../core/services/download_gateway.dart';
 import '../../../core/theme/tokens.dart';
 import '../../../core/widgets/app_dialog.dart';
+import '../../../core/widgets/episode_list.dart';
 import '../../../extension/models.dart';
 import '../providers/player_providers.dart';
 import 'player_ep_sheet.dart';
@@ -155,18 +156,18 @@ class _BatchDownloadBodyState extends State<_BatchDownloadBody> {
                   shrinkWrap: true,
                   gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
                     crossAxisCount: 4,
-                    mainAxisSpacing: 10,
+                    mainAxisSpacing: SliverEpisodeGrid.cellSpacing,
                     crossAxisSpacing: 10,
-                    mainAxisExtent: 40,
+                    mainAxisExtent: SliverEpisodeGrid.cellHeight,
                   ),
                   itemCount: widget.episodes.length,
                   itemBuilder: (context, i) {
                     final enqueued = _enqueued(i);
                     final selected = _selected.contains(i);
-                    final ep = widget.episodes[i];
-                    final label = ep.title.trim().isEmpty
-                        ? '${i + 1}'.padLeft(2, '0')
-                        : ep.title;
+                    final label = SliverEpisodeGrid.episodeLabel(
+                      widget.episodes[i].title,
+                      i,
+                    );
                     return Material(
                       color: Colors.transparent,
                       child: InkWell(
@@ -194,10 +195,12 @@ class _BatchDownloadBodyState extends State<_BatchDownloadBody> {
                                 ),
                                 child: Text(
                                   label,
-                                  maxLines: 1,
+                                  maxLines: 2,
                                   overflow: TextOverflow.ellipsis,
+                                  textAlign: TextAlign.center,
                                   style: TextStyle(
-                                    fontSize: 13,
+                                    fontSize: label.length > 6 ? 11 : 13,
+                                    height: 1.15,
                                     fontWeight: selected
                                         ? FontWeight.w700
                                         : FontWeight.w500,
