@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:drift/native.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
@@ -8,6 +10,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:grain_video/core/theme/app_theme.dart';
 import 'package:grain_video/data/db/database.dart';
 import 'package:grain_video/data/db/repositories.dart';
+import 'package:grain_video/features/me/data/license_entries.dart';
 import 'package:grain_video/features/me/pages/license_detail_page.dart';
 import 'package:grain_video/features/me/pages/licenses_page.dart';
 import 'package:grain_video/features/me/routes.dart';
@@ -58,10 +61,11 @@ void main() {
     expect(find.byType(LicensesPage), findsOneWidget);
     expect(find.text('开源许可'), findsOneWidget);
     expect(find.text('本应用基于以下优秀的开源项目构建，感谢所有贡献者。'), findsOneWidget);
-    expect(find.text('共 12 个开源组件'), findsOneWidget);
+    expect(find.text('共 36 个开源组件'), findsOneWidget);
     expect(find.text('基于 Flutter 生态构建，感谢开源社区贡献者'), findsOneWidget);
-    expect(find.text('MIT ×7'), findsOneWidget);
-    expect(find.text('BSD ×5'), findsOneWidget);
+    expect(find.text('MIT ×20'), findsOneWidget);
+    expect(find.text('BSD ×15'), findsOneWidget);
+    expect(find.text('Apache ×1'), findsOneWidget);
 
     // 列表行：名称 + 说明 + 许可证徽标。
     await tester.scrollUntilVisible(
@@ -78,8 +82,28 @@ void main() {
       120,
       scrollable: find.byType(Scrollable).first,
     );
+    expect(find.text('flutter_local_notifications'), findsOneWidget);
     expect(find.text('点击组件可查看许可证全文 · 第三方组件版权归原作者所有'), findsOneWidget);
     expect(tester.takeException(), isNull);
+  });
+
+  test('all direct dependencies are listed with a resolvable description', () {
+    final pubspec = File('pubspec.yaml').readAsStringSync();
+    final depsBlock = RegExp(
+      r'^dependencies:\n((?:[ \t]+.*\n|\n)*?)(?=^\S)',
+      multiLine: true,
+    ).firstMatch(pubspec)!.group(1)!;
+    final direct = {
+      for (final m in RegExp(
+        r'^  ([a-z][a-z0-9_]*):',
+        multiLine: true,
+      ).allMatches(depsBlock))
+        m.group(1)!,
+    };
+    final listed = {for (final e in LicenseEntries.all) e.id};
+    expect(listed, direct);
+    expect(LicenseEntries.all, hasLength(36));
+    expect(LicenseEntries.byId('dio')?.license, 'MIT');
   });
 
   testWidgets('tapping a component opens detail with metadata and full text', (

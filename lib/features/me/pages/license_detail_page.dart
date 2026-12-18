@@ -223,15 +223,18 @@ class _ComponentCard extends StatelessWidget {
                           child: Row(
                             children: [
                               Flexible(
-                                child: Text(
-                                  entry.name,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(
-                                    fontSize: 18,
-                                    height: 22 / 18,
-                                    fontWeight: FontWeight.w700,
-                                    color: AppTokens.textPrimary,
+                                child: FittedBox(
+                                  fit: BoxFit.scaleDown,
+                                  alignment: Alignment.centerLeft,
+                                  child: Text(
+                                    entry.name,
+                                    maxLines: 1,
+                                    style: const TextStyle(
+                                      fontSize: 18,
+                                      height: 22 / 18,
+                                      fontWeight: FontWeight.w700,
+                                      color: AppTokens.textPrimary,
+                                    ),
                                   ),
                                 ),
                               ),
@@ -322,15 +325,17 @@ class _ComponentCard extends StatelessWidget {
               ),
             ],
           ),
-          const SizedBox(height: 12),
-          Text(
-            entry.copyright,
-            style: const TextStyle(
-              fontSize: 11,
-              height: 13 / 11,
-              color: AppTokens.textSecondary,
+          if (entry.copyright.isNotEmpty) ...[
+            const SizedBox(height: 12),
+            Text(
+              entry.copyright,
+              style: const TextStyle(
+                fontSize: 11,
+                height: 13 / 11,
+                color: AppTokens.textSecondary,
+              ),
             ),
-          ),
+          ],
         ],
       ),
     );

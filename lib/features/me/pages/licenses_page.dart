@@ -171,18 +171,24 @@ class _FamilyPill extends StatelessWidget {
         borderRadius: BorderRadius.circular(14),
       ),
       child: Center(
-        child: Text(
-          FlutterI18n.translate(
-            context,
-            'me.licenseFamilyCount',
-            translationParams: {'family': family, 'count': '$count'},
-          ),
-          maxLines: 1,
-          style: TextStyle(
-            fontSize: 10.5,
-            height: 13 / 10.5,
-            fontWeight: FontWeight.w600,
-            color: colors.ink,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 6),
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Text(
+              FlutterI18n.translate(
+                context,
+                'me.licenseFamilyCount',
+                translationParams: {'family': family, 'count': '$count'},
+              ),
+              maxLines: 1,
+              style: TextStyle(
+                fontSize: 10.5,
+                height: 13 / 10.5,
+                fontWeight: FontWeight.w600,
+                color: colors.ink,
+              ),
+            ),
           ),
         ),
       ),

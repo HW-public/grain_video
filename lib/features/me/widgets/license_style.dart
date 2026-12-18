@@ -43,6 +43,8 @@ import '../data/license_entries.dart';
         bg: AppTokens.licenseAmberTile,
         ink: AppTokens.licenseTagAmberInk,
       );
+    case 'Apache':
+      return (bg: AppTokens.licensePurpleTile, ink: AppTokens.licensePurpleInk);
     default:
       return (bg: AppTokens.licenseSlateTile, ink: AppTokens.licenseSlateInk);
   }
