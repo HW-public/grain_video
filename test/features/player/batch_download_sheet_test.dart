@@ -171,4 +171,46 @@ void main() {
     expect(enqueued.map((e) => e['ep']), ['ep-1', 'ep-3']);
     await tester.pump(const Duration(seconds: 3));
   });
+
+  testWidgets('53 集批量下载弹层在 360x800 竖屏下不溢出且底部按钮可见', (tester) async {
+    tester.view.physicalSize = const Size(360, 800);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    await tester.pumpWidget(
+      _wrap(
+        Builder(
+          builder: (context) => TextButton(
+            onPressed: () => showPlayerBatchDownloadSheet(context),
+            child: const Text('open'),
+          ),
+        ),
+        [
+          playerControllerProvider.overrideWith(
+            () => _FakeReadyController(
+              PlayerViewState(
+                args: const PlayerArgs(
+                  src: 'pkg.test',
+                  bangumi: 'bg-1',
+                  title: '测试',
+                ),
+                episodes: [
+                  for (var i = 0; i < 53; i++)
+                    Episode(title: '第20251018期 先导片上 $i', url: 'ep-$i'),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('open'));
+    await tester.pumpAndSettle();
+
+    expect(tester.takeException(), isNull);
+    expect(find.text('批量下载选集'), findsOneWidget);
+    expect(find.text('加入下载 (0)'), findsOneWidget);
+    expect(tester.getBottomLeft(find.text('加入下载 (0)')).dy, lessThan(800));
+  });
 }
