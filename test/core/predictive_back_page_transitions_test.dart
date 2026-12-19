@@ -113,6 +113,23 @@ void main() {
     expect(transformsOf(pageBKey), isEmpty);
     expect(find.byKey(pageBKey), findsOneWidget);
 
+    // 右缘滑动时向屏幕左侧跟手位移
+    await sendBackEvent('startBackGesture', const {
+      'touchOffset': [1075.0, 300.0],
+      'progress': 0.0,
+      'swipeEdge': 1,
+    });
+    await sendBackEvent('updateBackGestureProgress', const {
+      'touchOffset': [960.0, 300.0],
+      'progress': 0.4,
+      'swipeEdge': 1,
+    });
+    await tester.pump();
+    expect(translateXOf(pageBKey), lessThan(0.0));
+    await sendBackEvent('cancelBackGesture');
+    await tester.pumpAndSettle();
+    expect(transformsOf(pageBKey), isEmpty);
+
     // 提交后当前页出栈
     await sendBackEvent('startBackGesture', const {
       'touchOffset': [5.0, 300.0],
@@ -183,5 +200,69 @@ void main() {
     await sendBackEvent('commitBackGesture');
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('second')), findsNothing);
+  });
+
+  testWidgets('快速甩动立即松手时缩放连续且不突变透明度', (tester) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+
+    const pageBKey = ValueKey('fast_flick_page');
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.light(),
+        home: Builder(
+          builder: (context) => Scaffold(
+            body: TextButton(
+              onPressed: () => Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (_) =>
+                      const Scaffold(key: pageBKey, body: SizedBox.expand()),
+                ),
+              ),
+              child: const Text('push'),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('push'));
+    await tester.pumpAndSettle();
+
+    double scaleOfPageB() => tester
+        .widgetList<Transform>(
+          find.ancestor(
+            of: find.byKey(pageBKey),
+            matching: find.byType(Transform),
+          ),
+        )
+        .first
+        .transform
+        .storage[0];
+
+    await sendBackEvent('startBackGesture', const {
+      'touchOffset': [5.0, 300.0],
+      'progress': 0.0,
+      'swipeEdge': 0,
+    });
+    await sendBackEvent('updateBackGestureProgress', const {
+      'touchOffset': [660.0, 300.0],
+      'progress': 0.55,
+      'swipeEdge': 0,
+    });
+    await tester.pump();
+    final duringDragScale = scaleOfPageB();
+    expect(duringDragScale, closeTo(1.0 - 0.06 * 0.55, 1e-6));
+
+    // 不经过中间帧直接松手提交
+    await sendBackEvent('commitBackGesture');
+    await tester.pump();
+    expect(scaleOfPageB(), closeTo(duringDragScale, 1e-6));
+    expect(
+      find.ancestor(of: find.byKey(pageBKey), matching: find.byType(Opacity)),
+      findsNothing,
+    );
+
+    await tester.pumpAndSettle();
+    expect(find.byKey(pageBKey), findsNothing);
   });
 }

@@ -1,10 +1,11 @@
-import 'dart:ui' show clampDouble;
+import 'dart:ui' show clampDouble, lerpDouble;
 
-import 'package:flutter/services.dart' show PredictiveBackEvent;
+import 'package:flutter/services.dart' show PredictiveBackEvent, SwipeEdge;
 import 'package:material_ui/material_ui.dart';
 
-/// Android 预测性返回转场：边缘滑动时当前页跟手位移并以中心缩小、展开圆角，
-/// 底层页暗色遮罩随滑动淡出；松手未过阈值回弹，过阈值收掉当前页。
+/// Android 预测性返回转场：当前页以卡片形式浮起（线性跟手缩放至 0.94、
+/// 顺滑动方向轻移 4% 屏宽、展开 24dp 圆角与柔和投影），底层页由 0.97 同步
+/// 归位至 1.0 并淡出暗色遮罩；松手后按 180ms 减速曲线从当前进度无缝收尾或回弹。
 ///
 /// 直接监听 [WidgetsBindingObserver] 的返回手势事件，避免不同 Flutter 版本下
 /// 内置转场对手势进度与屏幕圆角读取不一致导致的效果缺失。
@@ -12,7 +13,10 @@ class AppPredictiveBackPageTransitionsBuilder extends PageTransitionsBuilder {
   const AppPredictiveBackPageTransitionsBuilder();
 
   @override
-  Duration get transitionDuration => const Duration(milliseconds: 300);
+  Duration get transitionDuration => const Duration(milliseconds: 240);
+
+  @override
+  Duration get reverseTransitionDuration => const Duration(milliseconds: 200);
 
   @override
   Widget buildTransitions<T>(
@@ -51,8 +55,17 @@ class _AppPredictiveBackTransition extends StatefulWidget {
 
 class _AppPredictiveBackTransitionState
     extends State<_AppPredictiveBackTransition>
-    with WidgetsBindingObserver {
+    with WidgetsBindingObserver, SingleTickerProviderStateMixin {
+  static const _releaseDuration = Duration(milliseconds: 180);
+
+  late final AnimationController _releaseController;
+  late final CurvedAnimation _releaseCurve;
+
   bool _gestureActive = false;
+  bool _backGestureInFlight = false;
+  bool _releaseCommitted = false;
+  double _releaseStartT = 0.0;
+  double _swipeDirection = 1.0;
 
   bool get _enabled => widget.route.isCurrent && widget.route.popGestureEnabled;
 
@@ -60,10 +73,28 @@ class _AppPredictiveBackTransitionState
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    _releaseController = AnimationController(
+      vsync: this,
+      duration: _releaseDuration,
+    );
+    _releaseCurve = CurvedAnimation(
+      parent: _releaseController,
+      curve: Curves.easeOutCubic,
+    );
+    _releaseController.addStatusListener(_handleReleaseStatus);
+  }
+
+  void _handleReleaseStatus(AnimationStatus status) {
+    if (status == AnimationStatus.completed && !_releaseCommitted && mounted) {
+      setState(() => _backGestureInFlight = false);
+    }
   }
 
   @override
   void dispose() {
+    _releaseController.removeStatusListener(_handleReleaseStatus);
+    _releaseCurve.dispose();
+    _releaseController.dispose();
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
@@ -71,7 +102,12 @@ class _AppPredictiveBackTransitionState
   @override
   bool handleStartBackGesture(PredictiveBackEvent backEvent) {
     if (backEvent.isButtonEvent || !_enabled) return false;
-    setState(() => _gestureActive = true);
+    _releaseController.stop();
+    setState(() {
+      _swipeDirection = backEvent.swipeEdge == SwipeEdge.right ? -1.0 : 1.0;
+      _gestureActive = true;
+      _backGestureInFlight = true;
+    });
     widget.route.handleStartBackGesture(progress: 1 - backEvent.progress);
     return true;
   }
@@ -87,68 +123,120 @@ class _AppPredictiveBackTransitionState
   @override
   void handleCancelBackGesture() {
     if (!_gestureActive) return;
-    setState(() => _gestureActive = false);
+    _beginRelease(commit: false);
     widget.route.handleCancelBackGesture();
   }
 
   @override
   void handleCommitBackGesture() {
     if (!_gestureActive) return;
-    setState(() => _gestureActive = false);
+    _beginRelease(commit: true);
     widget.route.handleCommitBackGesture();
+  }
+
+  void _beginRelease({required bool commit}) {
+    // 松手帧从手指当前进度接管，避免直接切到路由曲线或突变透明度造成跳变。
+    final currentT = clampDouble(1.0 - widget.animation.value, 0.0, 1.0);
+    setState(() {
+      _gestureActive = false;
+      _releaseCommitted = commit;
+      _releaseStartT = currentT;
+    });
+    _releaseController.forward(from: 0.0);
   }
 
   @override
   Widget build(BuildContext context) {
     final routeAnim = widget.animation;
     final secondaryAnim = widget.secondaryAnimation;
-    if (!_gestureActive && routeAnim.value >= 1.0) {
-      return FadeForwardsPageTransitionsBuilder().buildTransitions(
-        widget.route,
-        context,
-        routeAnim,
-        secondaryAnim,
-        _withScrim(widget.child, secondaryAnim),
-      );
-    }
+    final motionEnabled = !MediaQuery.disableAnimationsOf(context);
 
-    return AnimatedBuilder(
-      animation: routeAnim,
-      builder: (context, child) {
-        final t = clampDouble(1.0 - routeAnim.value, 0.0, 1.0);
-        final eased = Curves.easeOutCubic.transform(t);
-        final scale = 1.0 - 0.08 * eased;
-        final radius = 28.0 * eased;
-        final dx = MediaQuery.widthOf(context) * 0.12 * eased;
-        return Transform.translate(
-          offset: Offset(dx, 0),
-          child: Transform.scale(
-            scale: scale,
+    if (motionEnabled && (_backGestureInFlight || routeAnim.value < 1.0)) {
+      return AnimatedBuilder(
+        animation: Listenable.merge([routeAnim, _releaseCurve]),
+        builder: (context, child) {
+          final t = _gestureActive
+              ? clampDouble(1.0 - routeAnim.value, 0.0, 1.0)
+              : _backGestureInFlight
+              ? lerpDouble(
+                  _releaseStartT,
+                  _releaseCommitted ? 1.0 : 0.0,
+                  _releaseCurve.value,
+                )!
+              : clampDouble(1.0 - routeAnim.value, 0.0, 1.0);
+          if (t <= 0.0) return child!;
+
+          final width = MediaQuery.widthOf(context);
+          final scale = 1.0 - 0.06 * t;
+          final radius = 24.0 * t;
+          final dx = _swipeDirection * width * 0.04 * t;
+          final opacity = _backGestureInFlight
+              ? 1.0
+              : clampDouble(routeAnim.value * 2.0, 0.0, 1.0);
+
+          Widget card = DecoratedBox(
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(radius),
+              boxShadow: [
+                BoxShadow(
+                  color: Colors.black.withValues(alpha: 0.16 * t),
+                  blurRadius: 28,
+                  offset: const Offset(0, 4),
+                ),
+              ],
+            ),
             child: ClipRRect(
               borderRadius: BorderRadius.circular(radius),
               child: child,
             ),
-          ),
-        );
-      },
-      child: _withScrim(widget.child, secondaryAnim),
-    );
+          );
+          card = Transform.translate(
+            offset: Offset(dx, 0),
+            child: Transform.scale(scale: scale, child: card),
+          );
+          if (opacity < 1.0) {
+            card = Opacity(opacity: opacity, child: card);
+          }
+          return card;
+        },
+        child: _buildUnderlyingLayer(context, secondaryAnim),
+      );
+    }
+
+    return _buildUnderlyingLayer(context, secondaryAnim);
   }
 
-  Widget _withScrim(Widget child, Animation<double> secondaryAnim) {
+  /// 底层页随覆盖程度做 0.97→1.0 景深缩放，并叠加轻微暗色遮罩。
+  Widget _buildUnderlyingLayer(
+    BuildContext context,
+    Animation<double> secondaryAnim,
+  ) {
+    final motionEnabled = !MediaQuery.disableAnimationsOf(context);
     return AnimatedBuilder(
       animation: secondaryAnim,
-      child: child,
+      child: widget.child,
       builder: (context, child) {
-        final opacity = clampDouble(0.32 * secondaryAnim.value, 0.0, 1.0);
-        if (opacity <= 0.001) return child!;
+        final covered = clampDouble(secondaryAnim.value, 0.0, 1.0);
+        if (covered <= 0.001) return child!;
+
+        final scrim = ColoredBox(
+          color: Colors.black.withValues(alpha: 0.16 * covered),
+        );
+        if (!motionEnabled) {
+          return Stack(
+            fit: StackFit.passthrough,
+            children: [
+              child!,
+              Positioned.fill(child: scrim),
+            ],
+          );
+        }
+
         return Stack(
           fit: StackFit.passthrough,
           children: [
-            child!,
-            Positioned.fill(
-              child: ColoredBox(color: Colors.black.withValues(alpha: opacity)),
-            ),
+            Transform.scale(scale: 1.0 - 0.03 * covered, child: child),
+            Positioned.fill(child: scrim),
           ],
         );
       },
