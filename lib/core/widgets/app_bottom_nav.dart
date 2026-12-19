@@ -118,7 +118,7 @@ class _NavItem extends StatelessWidget {
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
                 Transform.scale(
-                  scale: 1 + 0.1 * Curves.easeOutBack.transform(t),
+                  scale: 1 + 0.1 * t,
                   child: Icon(
                     icon,
                     size: 22,
