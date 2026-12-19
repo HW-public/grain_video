@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/exceptions/error_text.dart';
 import '../../../core/services/app_logger.dart';
 import '../../../core/theme/tokens.dart';
+import '../../../core/widgets/app_dialog.dart';
 import '../../../core/widgets/async_view.dart';
 import '../../../extension/plugin_manager.dart';
 import '../../../extension/plugin_updater.dart';
@@ -38,7 +39,6 @@ class _ExtensionsRepoPageState extends ConsumerState<ExtensionsRepoPage> {
 
   Future<void> _install(PluginRelease release) async {
     final controller = ref.read(extensionsControllerProvider);
-    final messenger = ScaffoldMessenger.of(context);
     final installedPrefix = FlutterI18n.translate(
       context,
       'extensions.installed',
@@ -51,6 +51,7 @@ class _ExtensionsRepoPageState extends ConsumerState<ExtensionsRepoPage> {
     // 使用 context（use_build_context_synchronously）。
     String errorText(Object e) => friendlyError(context, e);
     String message;
+    var failed = false;
     try {
       await controller.install(release);
       // 不 invalidate 任何 provider：清单与已安装状态都不变（安装本身已在
@@ -67,12 +68,15 @@ class _ExtensionsRepoPageState extends ConsumerState<ExtensionsRepoPage> {
           '$installedPrefix: '
           '${PluginUpdater.displayVersion(release.version)}';
     } catch (e) {
-      message = '$failedPrefix: ${context.mounted ? errorText(e) : e}';
+      failed = true;
+      message = '$failedPrefix: ${errorText(e)}';
     }
-    if (!context.mounted) return;
-    messenger
-      ..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(content: Text(message)));
+    if (!mounted) return;
+    showAppToast(
+      context,
+      message,
+      icon: failed ? Icons.error_outline : Icons.check_circle_outline,
+    );
   }
 
   /// 下拉刷新：重拉清单并重算待更新表（安装状态随 pluginManagerProvider 走）。

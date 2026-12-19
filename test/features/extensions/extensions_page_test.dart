@@ -74,5 +74,9 @@ void main() {
       ),
       findsOneWidget,
     );
+    // 离线测试环境下进页静默检查更新失败会弹 toast，等 2s 自动消失的
+    // 计时器走完，避免测试结束时还有挂起的 Timer。
+    await tester.pump(const Duration(seconds: 2));
+    await tester.pumpAndSettle();
   });
 }

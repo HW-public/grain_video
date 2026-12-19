@@ -8,6 +8,7 @@ import 'package:go_router/go_router.dart';
 import '../../../core/exceptions/error_text.dart';
 import '../../../core/services/app_logger.dart' hide LogEntry;
 import '../../../core/theme/tokens.dart';
+import '../../../core/widgets/app_dialog.dart';
 import '../../../core/widgets/async_view.dart';
 import '../../../core/widgets/swipe_delete_tile.dart';
 import '../../../extension/plugin_manager.dart';
@@ -34,9 +35,8 @@ class _ExtensionsPageState extends ConsumerState<ExtensionsPage> {
     // 进入页面静默检查一次更新，供行内药丸/可更新状态展示。
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
-      // 跨 await 提前捕获 messenger 与文案，失败给非阻断提示（离线时
+      // 跨 await 提前捕获文案，失败给非阻断提示（离线时
       // 用户进页至少知道「检查更新失败」，不是零反馈）。
-      final messenger = ScaffoldMessenger.of(context);
       final failedText = FlutterI18n.translate(
         context,
         'extensions.checkUpdatesFailed',
@@ -45,9 +45,7 @@ class _ExtensionsPageState extends ConsumerState<ExtensionsPage> {
       unawaited(() async {
         final ok = await updates.refresh();
         if (ok || !mounted) return;
-        messenger
-          ..hideCurrentSnackBar()
-          ..showSnackBar(SnackBar(content: Text(failedText)));
+        showAppToast(context, failedText, icon: Icons.error_outline);
       }());
     });
   }
@@ -298,7 +296,6 @@ class _ExtensionsPageState extends ConsumerState<ExtensionsPage> {
 
   /// 重新扫描安装目录 + 静默检查更新，并按 `lastLoadFailures` 反馈结果。
   Future<void> _reloadAll(BuildContext context) async {
-    final messenger = ScaffoldMessenger.of(context);
     final reloadedText = FlutterI18n.translate(context, 'extensions.reloaded');
     final controller = ref.read(extensionsControllerProvider);
     // 跨 await 的文案：提前捕获翻译函数，避免 async gap 用 context。
@@ -308,23 +305,32 @@ class _ExtensionsPageState extends ConsumerState<ExtensionsPage> {
       translationParams: {'count': '$count'},
     );
     String errorText(Object e) => friendlyError(context, e);
+    var failed = 0;
+    var isError = false;
     String message;
     try {
       await controller.reload();
       // 更新检查失败不阻断扫描结果提示（离线时仍要看到「已重新扫描」）。
       await ref.read(pendingUpdatesProvider.notifier).refresh();
-      if (!mounted) return;
-      final failed = ref.read(pluginManagerProvider.notifier).lastLoadFailures;
+      if (!context.mounted) return;
+      failed = ref.read(pluginManagerProvider.notifier).lastLoadFailures;
       message = failed > 0 ? partialText(failed) : reloadedText;
     } on Object catch (e) {
       AppLogger.w('extensions', 'reload failed', e);
-      if (!mounted) return;
+      if (!context.mounted) return;
+      isError = true;
       message = errorText(e);
     }
-    if (!mounted) return;
-    messenger
-      ..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(content: Text(message)));
+    if (!context.mounted) return;
+    showAppToast(
+      context,
+      message,
+      icon: isError
+          ? Icons.error_outline
+          : failed > 0
+          ? Icons.info_outline
+          : Icons.check_circle_outline,
+    );
   }
 
   Future<void> _run(
@@ -341,14 +347,16 @@ class _ExtensionsPageState extends ConsumerState<ExtensionsPage> {
     } on Object catch (e) {
       AppLogger.w('extensions', 'action failed ($prefix)', e);
       if (!context.mounted) return;
-      _toast(context, '$prefix: ${errorText(e)}');
+      _toast(context, '$prefix: ${errorText(e)}', error: true);
     }
   }
 
-  void _toast(BuildContext context, String message) {
+  void _toast(BuildContext context, String message, {bool error = false}) {
     if (!context.mounted) return;
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(content: Text(message)));
+    showAppToast(
+      context,
+      message,
+      icon: error ? Icons.error_outline : Icons.check_circle_outline,
+    );
   }
 }
