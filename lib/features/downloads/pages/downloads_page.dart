@@ -8,6 +8,7 @@ import '../../../data/db/database.dart';
 import '../../../core/routes.dart';
 import '../../../core/theme/tokens.dart';
 import '../../../core/exceptions/error_text.dart';
+import '../../../core/widgets/app_dialog.dart';
 import '../../../core/widgets/async_view.dart';
 import '../../../core/widgets/adaptive_cover.dart';
 import '../../../core/widgets/hero_cover.dart';
@@ -36,7 +37,6 @@ class _DownloadsPageState extends ConsumerState<DownloadsPage> {
     super.initState();
     if (widget.enqueueQuery['enqueue'] == '1') {
       WidgetsBinding.instance.addPostFrameCallback((_) async {
-        final messenger = ScaffoldMessenger.of(context);
         // 异步前取好文案，catch 里不再跨 gap 用 context。
         final failedPrefix = FlutterI18n.translate(
           context,
@@ -47,14 +47,13 @@ class _DownloadsPageState extends ConsumerState<DownloadsPage> {
               .read(downloadManagerProvider.notifier)
               .enqueueFromQuery(widget.enqueueQuery);
         } catch (e) {
-          messenger.showSnackBar(
-            SnackBar(
-              content: Text(
-                '$failedPrefix: '
-                '${mounted ? friendlyError(context, e) : e}',
-              ),
-            ),
-          );
+          if (mounted) {
+            showAppToast(
+              context,
+              '$failedPrefix: ${friendlyError(context, e)}',
+              icon: Icons.error_outline,
+            );
+          }
         }
         // 清掉入队参数，避免回退重放。
         if (mounted) context.replace(AppRoutes.downloads);

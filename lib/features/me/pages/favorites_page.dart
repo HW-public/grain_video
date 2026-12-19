@@ -8,6 +8,7 @@ import '../../../core/routes.dart';
 import '../../../core/services/app_logger.dart';
 import '../../../core/theme/tokens.dart';
 import '../../../core/widgets/adaptive_cover.dart';
+import '../../../core/widgets/app_dialog.dart';
 import '../../../core/widgets/hero_cover.dart';
 import '../../../core/widgets/async_view.dart';
 import '../../../core/widgets/skeleton.dart';
@@ -56,9 +57,11 @@ class _FavoritesPageState extends ConsumerState<FavoritesPage> {
     } on Object catch (e) {
       AppLogger.w('me', 'remove favorites failed', e);
       if (!mounted) return;
-      ScaffoldMessenger.of(
+      showAppToast(
         context,
-      ).showSnackBar(SnackBar(content: Text(friendlyError(context, e))));
+        friendlyError(context, e),
+        icon: Icons.error_outline,
+      );
     }
   }
 
@@ -177,8 +180,10 @@ class _FavoritesPageState extends ConsumerState<FavoritesPage> {
                   } on Object catch (e) {
                     AppLogger.w('me', 'remove favorite failed', e);
                     if (!context.mounted) return;
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(content: Text(friendlyError(context, e))),
+                    showAppToast(
+                      context,
+                      friendlyError(context, e),
+                      icon: Icons.error_outline,
                     );
                   }
                 },

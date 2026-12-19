@@ -409,7 +409,6 @@ class _AppUpdateDialogState extends State<AppUpdateDialog> {
   }
 
   Future<void> _downloadAndInstall() async {
-    final messenger = ScaffoldMessenger.of(context);
     try {
       AppLogger.i('update', 'tap install ${widget.release.tagName}');
       setState(() => _progress = 0);
@@ -423,16 +422,21 @@ class _AppUpdateDialogState extends State<AppUpdateDialog> {
       final result = await AppUpdater.installApk(apk);
       AppLogger.i('update', 'installer ${result.type.name}: ${result.message}');
       if (result.type != ResultType.done) {
-        messenger.showSnackBar(
-          SnackBar(content: Text('安装失败：${result.message}')),
+        if (!mounted) return;
+        showAppToast(
+          context,
+          '安装失败：${result.message}',
+          icon: Icons.error_outline,
         );
       }
     } on Object catch (e) {
       AppLogger.e('update', 'download/install failed', e);
       if (mounted) {
         setState(() => _progress = null);
-        messenger.showSnackBar(
-          SnackBar(content: Text(friendlyError(context, e))),
+        showAppToast(
+          context,
+          friendlyError(context, e),
+          icon: Icons.error_outline,
         );
       }
     }

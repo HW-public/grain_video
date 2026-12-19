@@ -10,6 +10,7 @@ import '../../../core/services/app_logger.dart';
 import '../../../core/settings/app_settings.dart';
 import '../../../core/theme/tokens.dart';
 import '../../../core/update/app_updater.dart';
+import '../../../core/widgets/app_dialog.dart';
 import '../../../data/db/repositories.dart';
 import '../providers/me_providers.dart';
 
@@ -93,17 +94,19 @@ class _CacheClearPageState extends ConsumerState<CacheClearPage> {
       _selectionTouched = false;
       _applySmartSelection(const [0, 0, 0]);
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(FlutterI18n.translate(context, 'me.cacheCleared')),
-        ),
+      showAppToast(
+        context,
+        FlutterI18n.translate(context, 'me.cacheCleared'),
+        icon: Icons.check_circle_outline,
       );
     } on Object catch (e) {
       AppLogger.w('me', 'clear cache failed', e);
       if (!mounted) return;
-      ScaffoldMessenger.of(
+      showAppToast(
         context,
-      ).showSnackBar(SnackBar(content: Text(friendlyError(context, e))));
+        friendlyError(context, e),
+        icon: Icons.error_outline,
+      );
     } finally {
       if (mounted) setState(() => _cleaning = false);
     }

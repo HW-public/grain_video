@@ -8,6 +8,7 @@ import '../../../core/exceptions/error_text.dart';
 import '../../../core/services/download_gateway.dart';
 import '../../../core/settings/app_settings.dart';
 import '../../../core/theme/tokens.dart';
+import '../../../core/widgets/app_dialog.dart';
 import '../../../extension/models.dart';
 import '../providers/player_providers.dart';
 
@@ -386,13 +387,12 @@ class _EnqueueDownloadIconState extends State<_EnqueueDownloadIcon> {
   Future<void> _tap() async {
     if (_busy || _done) return;
     final enqueue = DownloadGateway.enqueue;
-    final messenger = ScaffoldMessenger.of(context);
     final failedPrefix = FlutterI18n.translate(
       context,
       'downloads.enqueueFailed',
     );
     if (enqueue == null) {
-      messenger.showSnackBar(SnackBar(content: Text(failedPrefix)));
+      showAppToast(context, failedPrefix, icon: Icons.error_outline);
       return;
     }
     setState(() => _busy = true);
@@ -409,8 +409,10 @@ class _EnqueueDownloadIconState extends State<_EnqueueDownloadIcon> {
     } catch (e) {
       if (!mounted) return;
       setState(() => _busy = false);
-      messenger.showSnackBar(
-        SnackBar(content: Text('$failedPrefix: ${friendlyError(context, e)}')),
+      showAppToast(
+        context,
+        '$failedPrefix: ${friendlyError(context, e)}',
+        icon: Icons.error_outline,
       );
     }
   }
