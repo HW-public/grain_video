@@ -56,7 +56,8 @@ jobs:
 
       # split-per-abi：每个 ABI 一个包（用户下载量近减半）；
       # 升级器按设备 ABI 挑资产（AppRelease.pickApkAsset）。
-      - run: flutter build apk --release --split-per-abi
+      # grain_engine 自 v1.1.0 起不提供 armeabi-v7a，仅构建 arm64 与 x86_64。
+      - run: flutter build apk --release --split-per-abi --target-platform=android-arm64,android-x64
 
       # universal 兜底包：不知道选哪个 ABI 的用户无脑下这个（全兼容，体积大）。
       - run: flutter build apk --release
@@ -67,7 +68,6 @@ jobs:
           VERSION="${GITHUB_REF_NAME#v}"
           cd build/app/outputs/flutter-apk
           mv app-arm64-v8a-release.apk "grainVideo-${VERSION}-android-arm64-v8a.apk"
-          mv app-armeabi-v7a-release.apk "grainVideo-${VERSION}-android-armeabi-v7a.apk"
           mv app-x86_64-release.apk "grainVideo-${VERSION}-android-x86_64.apk"
           mv app-release.apk "grainVideo-${VERSION}-android-universal.apk"
 

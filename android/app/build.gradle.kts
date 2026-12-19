@@ -40,8 +40,12 @@ android {
         // （wasmi 后端已决策不做，构建脚本对该 ABI 退出码 2）。
         // 不打进 APK 可避免 32 位设备装上后 libgrain_wasm_dart.so
         // 缺失导致插件全部装载失败。
-        ndk {
-            abiFilters += listOf("arm64-v8a", "x86_64")
+        // --split-per-abi 由 Flutter 插件自行管理 ABI，此时设置 ndk.abiFilters
+        // 会与 AGP splits 冲突，故仅在非分包构建时显式声明。
+        if (project.findProperty("split-per-abi")?.toString()?.toBoolean() != true) {
+            ndk {
+                abiFilters += listOf("arm64-v8a", "x86_64")
+            }
         }
     }
 
