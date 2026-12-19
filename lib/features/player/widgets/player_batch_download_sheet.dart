@@ -102,6 +102,8 @@ class _BatchDownloadBodyState extends State<_BatchDownloadBody> {
             )
           : friendlyError(context, lastError!),
       icon: ok ? Icons.check_circle_outline : Icons.error_outline,
+      // 成功后会立刻 pop 弹层：Toast 要挂在根 Overlay 上继续显示。
+      scope: ok ? AppToastScope.global : AppToastScope.local,
     );
     if (ok) {
       Navigator.of(context).pop();

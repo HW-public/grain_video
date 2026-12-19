@@ -422,23 +422,28 @@ class _AppUpdateDialogState extends State<AppUpdateDialog> {
       final result = await AppUpdater.installApk(apk);
       AppLogger.i('update', 'installer ${result.type.name}: ${result.message}');
       if (result.type != ResultType.done) {
-        if (!mounted) return;
+        // 弹窗已 pop，失败提示要挂在根 Overlay 上继续显示。
+        final target = appRootNavigatorKey?.currentState?.overlay?.context;
+        if (target == null || !target.mounted) return;
         showAppToast(
-          context,
+          target,
           '安装失败：${result.message}',
           icon: Icons.error_outline,
+          scope: AppToastScope.global,
         );
       }
     } on Object catch (e) {
       AppLogger.e('update', 'download/install failed', e);
-      if (mounted) {
-        setState(() => _progress = null);
-        showAppToast(
-          context,
-          friendlyError(context, e),
-          icon: Icons.error_outline,
-        );
-      }
+      if (!mounted) return;
+      setState(() => _progress = null);
+      final target = appRootNavigatorKey?.currentState?.overlay?.context;
+      if (target == null || !target.mounted) return;
+      showAppToast(
+        target,
+        friendlyError(target, e),
+        icon: Icons.error_outline,
+        scope: AppToastScope.global,
+      );
     }
   }
 }

@@ -112,10 +112,10 @@ GlobalKey<NavigatorState>? appRootNavigatorKey;
 
 /// Toast 显示范围。
 enum AppToastScope {
-  /// 挂当前页面最近的 Overlay：跟随当前页面 / 嵌套 Navigator（默认）。
+  /// 挂当前页面最近的 Overlay，并随触发它的路由退出而立即收起（默认）。
   local,
 
-  /// 挂根 Overlay：跨页面或退出原页面后仍显示。
+  /// 挂根 Overlay：跨页面或退出原页面后仍显示（需调用方显式指定）。
   global,
 }
 
@@ -132,6 +132,7 @@ void showAppToast(
   double? progress,
   Duration duration = const Duration(seconds: 2),
 }) {
+  final route = scope == AppToastScope.local ? ModalRoute.of(context) : null;
   final targetOverlay = switch (scope) {
     AppToastScope.local => Overlay.of(context),
     AppToastScope.global =>
@@ -167,6 +168,7 @@ void showAppToast(
     ),
   );
   targetOverlay.insert(entry);
+  if (route != null) route.popped.then((_) => dismiss());
   Future<void>.delayed(duration, dismiss);
 }
 

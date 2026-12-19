@@ -185,4 +185,80 @@ void main() {
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets(
+    'local toast dismisses when its page route pops; global survives',
+    (tester) async {
+      final rootKey = GlobalKey<NavigatorState>();
+      appRootNavigatorKey = rootKey;
+      addTearDown(() => appRootNavigatorKey = null);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          navigatorKey: rootKey,
+          home: Scaffold(
+            body: Builder(
+              builder: (context) => FilledButton(
+                onPressed: () => Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (pageContext) => Scaffold(
+                      body: Column(
+                        children: [
+                          FilledButton(
+                            onPressed: () => showAppToast(pageContext, '局部提示'),
+                            child: const Text('发局部'),
+                          ),
+                          FilledButton(
+                            onPressed: () => showAppToast(
+                              pageContext,
+                              '全局提示',
+                              scope: AppToastScope.global,
+                            ),
+                            child: const Text('发全局'),
+                          ),
+                          FilledButton(
+                            onPressed: () => Navigator.of(pageContext).pop(),
+                            child: const Text('返回'),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+                child: const Text('打开'),
+              ),
+            ),
+          ),
+        ),
+      );
+
+      Future<void> openPage() async {
+        await tester.tap(find.text('打开'));
+        await tester.pumpAndSettle();
+      }
+
+      await openPage();
+      await tester.tap(find.text('发局部'));
+      await tester.pump();
+      expect(find.text('局部提示'), findsOneWidget);
+
+      await tester.tap(find.text('返回'));
+      await tester.pumpAndSettle();
+      expect(find.text('局部提示'), findsNothing);
+
+      await openPage();
+      await tester.tap(find.text('发全局'));
+      await tester.pump();
+      expect(find.text('全局提示'), findsOneWidget);
+
+      await tester.tap(find.text('返回'));
+      await tester.pumpAndSettle();
+      expect(find.text('全局提示'), findsOneWidget);
+
+      await tester.pump(const Duration(seconds: 2));
+      await tester.pumpAndSettle();
+      expect(find.text('全局提示'), findsNothing);
+      expect(tester.takeException(), isNull);
+    },
+  );
 }

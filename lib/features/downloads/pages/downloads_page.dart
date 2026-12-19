@@ -52,6 +52,8 @@ class _DownloadsPageState extends ConsumerState<DownloadsPage> {
               context,
               '$failedPrefix: ${friendlyError(context, e)}',
               icon: Icons.error_outline,
+              // 随后会 replace 掉当前路由，提示要跨页继续显示。
+              scope: AppToastScope.global,
             );
           }
         }
