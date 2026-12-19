@@ -225,8 +225,6 @@
     "cacheSmartHint": "自动排除重要数据",
     "cacheDetailTitle": "缓存明细",
     "cacheDetailCount": "共 {count} 项 · {size}",
-    "cacheSegTitle": "视频分片缓存",
-    "cacheSegDesc": "内存缓冲随播放自动释放，无磁盘残留",
     "cacheImageTitle": "封面与海报",
     "cacheImageDesc": "列表页、详情页与人物图片缓存",
     "cacheHistoryTitle": "播放历史与进度",

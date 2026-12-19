@@ -15,10 +15,10 @@ import '../../../data/db/repositories.dart';
 import '../providers/me_providers.dart';
 
 /// 设置-缓存清理（Figma 320:11802）：
-/// 环形总量卡（含已选占比条）→ 智能清理建议 → 5 类可勾选明细
+/// 环形总量卡（含已选占比条）→ 智能清理建议 → 4 类可勾选明细
 /// → 底部「已选汇总 + 清理所选缓存」浮卡。
-/// 封面缓存 / 运行日志 / 安装包与临时残留接真实磁盘统计；
-/// 视频分片仅内存缓冲（磁盘 0 B，不可勾选）；观看历史默认保留，
+/// 封面缓存 / 运行日志 / 安装包与临时残留 / 观看历史记录接真实统计；
+/// 智能清理只勾选磁盘缓存，观看历史默认保留，
 /// 手动勾选后需二次确认才会清空数据库记录。
 class CacheClearPage extends ConsumerStatefulWidget {
   const CacheClearPage({super.key});
@@ -28,18 +28,21 @@ class CacheClearPage extends ConsumerStatefulWidget {
 }
 
 class _CacheClearPageState extends ConsumerState<CacheClearPage> {
-  static const _historyIndex = 2;
+  static const _imageIndex = 0;
+  static const _historyIndex = 1;
+  static const _logIndex = 2;
+  static const _tempIndex = 3;
 
   final Set<int> _selected = {};
   bool _selectionTouched = false;
   bool _cleaning = false;
 
-  void _applySmartSelection(List<int> measuredBytes) {
+  void _applySmartSelection(List<({int index, int bytes})> measured) {
     _selected
       ..clear()
       ..addAll([
-        for (var i = 0; i < measuredBytes.length; i++)
-          if (measuredBytes[i] > 0) i + 1,
+        for (final e in measured)
+          if (e.bytes > 0) e.index,
       ]);
   }
 
@@ -76,13 +79,13 @@ class _CacheClearPageState extends ConsumerState<CacheClearPage> {
       for (final item in items) {
         if (!_selected.contains(item.index)) continue;
         switch (item.index) {
-          case 1:
+          case _imageIndex:
             await AppImageCache.clear();
           case _historyIndex:
             await ref.read(watchHistoryRepositoryProvider).clear();
-          case 3:
+          case _logIndex:
             await AppLogger.clear();
-          case 4:
+          case _tempIndex:
             await AppUpdater.clearTempCache();
         }
       }
@@ -90,9 +93,13 @@ class _CacheClearPageState extends ConsumerState<CacheClearPage> {
         ..invalidate(imageCacheSizeProvider)
         ..invalidate(logCacheSizeProvider)
         ..invalidate(tempCacheSizeProvider);
-      if (cleanHistory) ref.invalidate(watchHistoryListProvider);
+      if (cleanHistory) {
+        ref
+          ..invalidate(historyCacheSizeProvider)
+          ..invalidate(watchHistoryListProvider);
+      }
       _selectionTouched = false;
-      _applySmartSelection(const [0, 0, 0]);
+      _applySmartSelection(const []);
       if (!mounted) return;
       showAppToast(
         context,
@@ -119,40 +126,38 @@ class _CacheClearPageState extends ConsumerState<CacheClearPage> {
     final isDark = cs.brightness == Brightness.dark;
 
     final imageAsync = ref.watch(imageCacheSizeProvider);
+    final historyAsync = ref.watch(historyCacheSizeProvider);
     final logAsync = ref.watch(logCacheSizeProvider);
     final tempAsync = ref.watch(tempCacheSizeProvider);
     final imageBytes = imageAsync.value ?? 0;
+    final historyBytes = historyAsync.value ?? 0;
     final logBytes = logAsync.value ?? 0;
     final tempBytes = tempAsync.value ?? 0;
     final hasSizeError =
-        imageAsync.hasError || logAsync.hasError || tempAsync.hasError;
+        imageAsync.hasError ||
+        historyAsync.hasError ||
+        logAsync.hasError ||
+        tempAsync.hasError;
 
-    final measuredBytes = [imageBytes, logBytes, tempBytes];
+    final measured = [
+      (index: _imageIndex, bytes: imageBytes),
+      (index: _logIndex, bytes: logBytes),
+      (index: _tempIndex, bytes: tempBytes),
+    ];
     if (!_selectionTouched) {
       final expected = {
-        for (var i = 0; i < measuredBytes.length; i++)
-          if (measuredBytes[i] > 0) i + 1,
+        for (final e in measured)
+          if (e.bytes > 0) e.index,
       };
       if (_selected.length != expected.length ||
           !_selected.containsAll(expected)) {
-        _applySmartSelection(measuredBytes);
+        _applySmartSelection(measured);
       }
     }
 
     final items = [
       _CacheItem(
-        index: 0,
-        titleKey: 'me.cacheSegTitle',
-        descKey: 'me.cacheSegDesc',
-        icon: Icons.movie_outlined,
-        color: palette.primary,
-        tileColor: AppTokens.cacheMintSoft,
-        iconColor: AppTokens.brandDeep,
-        bytes: 0,
-        selectable: false,
-      ),
-      _CacheItem(
-        index: 1,
+        index: _imageIndex,
         titleKey: 'me.cacheImageTitle',
         descKey: 'me.cacheImageDesc',
         icon: Icons.image_outlined,
@@ -169,10 +174,10 @@ class _CacheClearPageState extends ConsumerState<CacheClearPage> {
         color: palette.secondary,
         tileColor: AppTokens.cacheAmberTile,
         iconColor: AppTokens.cacheAmberIcon,
-        bytes: null,
+        bytes: historyBytes,
       ),
       _CacheItem(
-        index: 3,
+        index: _logIndex,
         titleKey: 'me.cacheLogTitle',
         descKey: 'me.cacheLogDesc',
         icon: Icons.code_rounded,
@@ -182,7 +187,7 @@ class _CacheClearPageState extends ConsumerState<CacheClearPage> {
         bytes: logBytes,
       ),
       _CacheItem(
-        index: 4,
+        index: _tempIndex,
         titleKey: 'me.cacheTempTitle',
         descKey: 'me.cacheTempDesc',
         icon: Icons.bolt_rounded,
@@ -193,14 +198,15 @@ class _CacheClearPageState extends ConsumerState<CacheClearPage> {
       ),
     ];
 
-    final total = imageBytes + logBytes + tempBytes;
+    final total = imageBytes + historyBytes + logBytes + tempBytes;
+    final cleanableTotal = imageBytes + logBytes + tempBytes;
     final maxCategoryBytes = math.max(
       1,
-      items.fold<int>(0, (m, e) => math.max(m, e.bytes ?? 0)),
+      items.fold<int>(0, (m, e) => math.max(m, e.bytes)),
     );
     final selectedMeasured = items.fold<int>(
       0,
-      (sum, e) => sum + (_selected.contains(e.index) ? (e.bytes ?? 0) : 0),
+      (sum, e) => sum + (_selected.contains(e.index) ? e.bytes : 0),
     );
     final cardBorder = isDark
         ? AppTokens.darkDivider
@@ -249,13 +255,13 @@ class _CacheClearPageState extends ConsumerState<CacheClearPage> {
             primary: palette.primary,
             segments: [
               for (final item in items)
-                if ((item.bytes ?? 0) > 0)
-                  (share: item.bytes! / total, color: item.color),
+                if (item.bytes > 0)
+                  (share: item.bytes / total, color: item.color),
             ],
           ),
           const SizedBox(height: 12),
           _SmartCard(
-            estimatedBytes: total,
+            estimatedBytes: cleanableTotal,
             backgroundColor: AppTokens.cacheMintSoft,
           ),
           const SizedBox(height: 20),
@@ -306,16 +312,14 @@ class _CacheClearPageState extends ConsumerState<CacheClearPage> {
                     maxCategoryBytes: maxCategoryBytes,
                     trackColor: barTrack,
                     checked: _selected.contains(items[i].index),
-                    onChanged: items[i].selectable
-                        ? (v) => setState(() {
-                            _selectionTouched = true;
-                            if (v) {
-                              _selected.add(items[i].index);
-                            } else {
-                              _selected.remove(items[i].index);
-                            }
-                          })
-                        : null,
+                    onChanged: (v) => setState(() {
+                      _selectionTouched = true;
+                      if (v) {
+                        _selected.add(items[i].index);
+                      } else {
+                        _selected.remove(items[i].index);
+                      }
+                    }),
                   ),
                 ],
               ],
@@ -448,7 +452,6 @@ class _CacheItem {
     required this.tileColor,
     required this.iconColor,
     required this.bytes,
-    this.selectable = true,
   });
 
   final int index;
@@ -458,10 +461,7 @@ class _CacheItem {
   final Color color;
   final Color tileColor;
   final Color iconColor;
-
-  /// null 表示非字节统计项（观看历史）。
-  final int? bytes;
-  final bool selectable;
+  final int bytes;
 }
 
 class _OverviewCard extends StatelessWidget {
@@ -746,7 +746,7 @@ class _CacheRow extends StatelessWidget {
                           ),
                         ),
                       ),
-                      if (item.index == 2) ...[
+                      if (item.index == _CacheClearPageState._historyIndex) ...[
                         const SizedBox(width: 6),
                         Container(
                           height: 18,
@@ -791,7 +791,7 @@ class _CacheRow extends StatelessWidget {
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
                   Text(
-                    bytes == null ? '—' : formatBytes(bytes),
+                    formatBytes(bytes),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: const TextStyle(
@@ -807,9 +807,7 @@ class _CacheRow extends StatelessWidget {
                     child: ClipRRect(
                       borderRadius: BorderRadius.circular(2.5),
                       child: LinearProgressIndicator(
-                        value: bytes == null || bytes <= 0
-                            ? 0
-                            : bytes / maxCategoryBytes,
+                        value: bytes <= 0 ? 0 : bytes / maxCategoryBytes,
                         minHeight: 4,
                         backgroundColor: trackColor,
                         valueColor: AlwaysStoppedAnimation(item.color),

@@ -225,8 +225,6 @@
     "cacheSmartHint": "Important data excluded",
     "cacheDetailTitle": "Cache details",
     "cacheDetailCount": "{count} items · {size}",
-    "cacheSegTitle": "Video segments",
-    "cacheSegDesc": "In-memory buffer, released automatically",
     "cacheImageTitle": "Covers & posters",
     "cacheImageDesc": "List, detail and cast image cache",
     "cacheHistoryTitle": "Watch history",
