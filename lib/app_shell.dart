@@ -124,8 +124,8 @@ class _HeHeAppShellState extends State<HeHeAppShell> {
     }
 
     return Scaffold(
-      // 页面底交给主题 scaffoldBackgroundColor（亮=pageBg / 暗=darkBg）。
-      // 边到边：内容避开状态栏，底部导航避开系统手势条。
+      // 悬浮胶囊底导：让页面内容延伸到导航条后面，不垫整条通栏底色。
+      extendBody: true,
       body: body,
       bottomNavigationBar: SafeArea(
         top: false,

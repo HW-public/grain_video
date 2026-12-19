@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:material_ui/material_ui.dart';
 
 /// 共享底部导航：悬浮胶囊栏 + 滑动选中底托（首页 / 搜索 / 我的）。
@@ -15,6 +17,9 @@ class AppBottomNav extends StatelessWidget {
   final int currentIndex;
   final ValueChanged<int> onSelect;
 
+  /// 栏高 64 + 底部悬浮间距 8：页面开启 extendBody 时用于预留底部滚动空间。
+  static const totalHeight = 72.0;
+
   static const _icons = [
     Icons.home_outlined,
     Icons.search,
@@ -26,67 +31,70 @@ class AppBottomNav extends StatelessWidget {
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     final isDark = cs.brightness == Brightness.dark;
+    final slotWidth = math.min(
+      96.0,
+      (MediaQuery.sizeOf(context).width - 32) / _icons.length,
+    );
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-      child: Container(
-        height: 64,
-        decoration: BoxDecoration(
-          color: cs.surface,
-          borderRadius: BorderRadius.circular(24),
-          border: Border.all(color: cs.onSurface.withValues(alpha: 0.06)),
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withValues(alpha: isDark ? 0.24 : 0.08),
-              blurRadius: 16,
-              offset: const Offset(0, 4),
-            ),
-          ],
-        ),
-        clipBehavior: Clip.antiAlias,
-        child: LayoutBuilder(
-          builder: (context, constraints) {
-            final slotWidth = constraints.maxWidth / _icons.length;
-            final pillWidth = slotWidth - 12;
-            return TweenAnimationBuilder<double>(
-              tween: Tween(end: currentIndex.toDouble()),
-              duration: const Duration(milliseconds: 300),
-              curve: Curves.easeInOutCubic,
-              builder: (context, index, _) {
-                return Stack(
-                  children: [
-                    Positioned(
-                      key: const ValueKey('bottom-nav-indicator'),
-                      left: index * slotWidth + (slotWidth - pillWidth) / 2,
-                      top: 6,
-                      bottom: 6,
-                      width: pillWidth,
-                      child: DecoratedBox(
-                        decoration: BoxDecoration(
-                          color: cs.primary.withValues(
-                            alpha: isDark ? 0.24 : 0.14,
-                          ),
-                          borderRadius: BorderRadius.circular(16),
+      child: Center(
+        heightFactor: 1,
+        child: Container(
+          width: slotWidth * _icons.length,
+          height: 64,
+          decoration: BoxDecoration(
+            color: cs.surface,
+            borderRadius: BorderRadius.circular(24),
+            boxShadow: [
+              BoxShadow(
+                color: Colors.black.withValues(alpha: isDark ? 0.24 : 0.08),
+                blurRadius: 16,
+                offset: const Offset(0, 4),
+              ),
+            ],
+          ),
+          clipBehavior: Clip.antiAlias,
+          child: TweenAnimationBuilder<double>(
+            tween: Tween(end: currentIndex.toDouble()),
+            duration: const Duration(milliseconds: 300),
+            curve: Curves.easeInOutCubic,
+            builder: (context, index, _) {
+              return Stack(
+                fit: StackFit.expand,
+                children: [
+                  Positioned(
+                    key: const ValueKey('bottom-nav-indicator'),
+                    left: index * slotWidth + 6,
+                    top: 6,
+                    bottom: 6,
+                    width: slotWidth - 12,
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        color: cs.primary.withValues(
+                          alpha: isDark ? 0.24 : 0.14,
                         ),
+                        borderRadius: BorderRadius.circular(16),
                       ),
                     ),
-                    Row(
-                      children: [
-                        for (var i = 0; i < _icons.length; i++)
-                          Expanded(
-                            child: _NavItem(
-                              icon: _icons[i],
-                              label: _labels[i],
-                              selected: i == currentIndex,
-                              onTap: () => onSelect(i),
-                            ),
+                  ),
+                  Row(
+                    children: [
+                      for (var i = 0; i < _icons.length; i++)
+                        SizedBox(
+                          width: slotWidth,
+                          child: _NavItem(
+                            icon: _icons[i],
+                            label: _labels[i],
+                            selected: i == currentIndex,
+                            onTap: () => onSelect(i),
                           ),
-                      ],
-                    ),
-                  ],
-                );
-              },
-            );
-          },
+                        ),
+                    ],
+                  ),
+                ],
+              );
+            },
+          ),
         ),
       ),
     );

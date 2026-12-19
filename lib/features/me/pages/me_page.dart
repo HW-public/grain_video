@@ -9,6 +9,7 @@ import '../../../core/services/download_gateway.dart';
 import '../../../core/settings/app_settings.dart';
 import '../../../core/theme/tokens.dart';
 import '../../../core/update/app_updater.dart';
+import '../../../core/widgets/app_bottom_nav.dart';
 import '../../../core/cache/app_image_cache.dart';
 import '../../../extension/plugin_manager.dart';
 import '../providers/me_providers.dart';
@@ -33,12 +34,12 @@ class MePage extends ConsumerWidget {
         // 平板上单列设置列表铺满 1024 会很散，收在可读宽度内居中。
         child: ContentBounds(
           child: ListView(
-            // 帧：头像 y60 = 状态栏 44 + 16；左右 16。
+            // 帧：头像 y60 = 状态栏 44 + 16；左右 16；底部预留悬浮导航高度。
             padding: const EdgeInsets.fromLTRB(
               AppTokens.space4,
               AppTokens.space4,
               AppTokens.space4,
-              AppTokens.space4,
+              AppBottomNav.totalHeight,
             ),
             children: [
               const _Header(),

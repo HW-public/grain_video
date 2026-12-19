@@ -8,6 +8,7 @@ import '../../../core/layout/breakpoints.dart';
 import '../../../core/routes.dart';
 import '../../../core/search_intent.dart';
 import '../../../core/theme/tokens.dart';
+import '../../../core/widgets/app_bottom_nav.dart';
 import '../../../core/widgets/app_dialog.dart';
 import '../../../core/widgets/app_tab_scope.dart';
 import '../../../core/widgets/async_view.dart';
@@ -118,6 +119,7 @@ class _SearchPageState extends ConsumerState<SearchPage> {
                   ? const _HistoryView(scrollable: true)
                   : _ResultStateView(keyword: keyword),
             ),
+            const SizedBox(height: AppBottomNav.totalHeight),
           ],
         ),
       ),

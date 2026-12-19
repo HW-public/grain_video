@@ -70,6 +70,7 @@ void main() {
       );
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 400));
+      await tester.pump(const Duration(milliseconds: 100));
       expect(
         tester.getCenter(indicator).dx,
         moreOrLessEquals(tester.getCenter(find.text(label)).dx, epsilon: 0.5),
@@ -89,6 +90,7 @@ void main() {
 
   testWidgets('各宽度下首页网格都无溢出', (tester) async {
     for (final size in const [
+      Size(320, 568), // 窄屏小屏
       Size(390, 844), // 手机
       Size(768, 1024), // 平板竖屏
       Size(1024, 768), // 平板横屏
