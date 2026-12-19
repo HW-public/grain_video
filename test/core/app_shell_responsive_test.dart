@@ -56,30 +56,27 @@ void main() {
     expect(labelLike('追番列表', 'Following'), findsNothing);
   });
 
-  testWidgets('底导滑动底托随 tab 切换移动', (tester) async {
+  testWidgets('底导滑动底托随 tab 切换移动且与槽位居中', (tester) async {
     await pumpAt(tester, const Size(390, 844));
-    AnimatedAlign align = tester.widget<AnimatedAlign>(
-      find.descendant(
-        of: find.byType(AppBottomNav),
-        matching: find.byType(AnimatedAlign),
-      ),
-    );
-    expect(align.alignment, const Alignment(-1, 0));
+    final indicator = find.byKey(const ValueKey('bottom-nav-indicator'));
+    expect(indicator, findsOneWidget);
 
-    await tester.tap(
-      find.descendant(of: find.byType(AppBottomNav), matching: find.text('我的')),
-    );
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 400));
-
-    align = tester.widget<AnimatedAlign>(
-      find.descendant(
-        of: find.byType(AppBottomNav),
-        matching: find.byType(AnimatedAlign),
-      ),
-    );
-    expect(align.alignment, const Alignment(1, 0));
-    expect(tester.takeException(), isNull);
+    for (final label in ['首页', '搜索', '我的', '首页']) {
+      await tester.tap(
+        find.descendant(
+          of: find.byType(AppBottomNav),
+          matching: find.text(label),
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(
+        tester.getCenter(indicator).dx,
+        moreOrLessEquals(tester.getCenter(find.text(label)).dx, epsilon: 0.5),
+        reason: '$label 底托应与槽位居中',
+      );
+      expect(tester.takeException(), isNull);
+    }
   });
 
   testWidgets('桌面 1440 展开品牌信息的 Rail', (tester) async {

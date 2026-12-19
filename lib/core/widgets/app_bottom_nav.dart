@@ -46,38 +46,45 @@ class AppBottomNav extends StatelessWidget {
         child: LayoutBuilder(
           builder: (context, constraints) {
             final slotWidth = constraints.maxWidth / _icons.length;
-            return Stack(
-              children: [
-                AnimatedAlign(
-                  duration: const Duration(milliseconds: 300),
-                  curve: Curves.easeInOutCubic,
-                  alignment: Alignment(
-                    -1 + 2 * currentIndex / (_icons.length - 1),
-                    0,
-                  ),
-                  child: Container(
-                    width: slotWidth * 0.74,
-                    height: constraints.maxHeight - 12,
-                    decoration: BoxDecoration(
-                      color: cs.primary.withValues(alpha: isDark ? 0.24 : 0.14),
-                      borderRadius: BorderRadius.circular(16),
-                    ),
-                  ),
-                ),
-                Row(
+            final pillWidth = slotWidth * 0.74;
+            return TweenAnimationBuilder<double>(
+              tween: Tween(end: currentIndex.toDouble()),
+              duration: const Duration(milliseconds: 300),
+              curve: Curves.easeInOutCubic,
+              builder: (context, index, _) {
+                return Stack(
                   children: [
-                    for (var i = 0; i < _icons.length; i++)
-                      Expanded(
-                        child: _NavItem(
-                          icon: _icons[i],
-                          label: _labels[i],
-                          selected: i == currentIndex,
-                          onTap: () => onSelect(i),
+                    Positioned(
+                      key: const ValueKey('bottom-nav-indicator'),
+                      left: index * slotWidth + (slotWidth - pillWidth) / 2,
+                      top: 6,
+                      bottom: 6,
+                      width: pillWidth,
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          color: cs.primary.withValues(
+                            alpha: isDark ? 0.24 : 0.14,
+                          ),
+                          borderRadius: BorderRadius.circular(16),
                         ),
                       ),
+                    ),
+                    Row(
+                      children: [
+                        for (var i = 0; i < _icons.length; i++)
+                          Expanded(
+                            child: _NavItem(
+                              icon: _icons[i],
+                              label: _labels[i],
+                              selected: i == currentIndex,
+                              onTap: () => onSelect(i),
+                            ),
+                          ),
+                      ],
+                    ),
                   ],
-                ),
-              ],
+                );
+              },
             );
           },
         ),
