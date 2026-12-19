@@ -1,5 +1,6 @@
 import 'package:go_router/go_router.dart';
 
+import '../../core/nav/material_go_route.dart';
 import '../../core/routes.dart';
 import 'pages/home_page.dart';
 
@@ -9,5 +10,8 @@ abstract final class HomeRoutes {
 }
 
 final List<RouteBase> homeRoutes = [
-  GoRoute(path: HomeRoutes.page, builder: (context, state) => const HomePage()),
+  MaterialGoRoute(
+    path: HomeRoutes.page,
+    builder: (context, state) => const HomePage(),
+  ),
 ];

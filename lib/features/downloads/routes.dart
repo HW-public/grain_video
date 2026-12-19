@@ -1,5 +1,6 @@
 import 'package:go_router/go_router.dart';
 
+import '../../core/nav/material_go_route.dart';
 import '../../core/routes.dart';
 import 'pages/downloads_page.dart';
 
@@ -9,7 +10,7 @@ abstract final class DownloadsRoutes {
 }
 
 final List<RouteBase> downloadsRoutes = [
-  GoRoute(
+  MaterialGoRoute(
     path: DownloadsRoutes.page,
     builder: (context, state) =>
         DownloadsPage(enqueueQuery: state.uri.queryParameters),

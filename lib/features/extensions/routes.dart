@@ -1,5 +1,6 @@
 import 'package:go_router/go_router.dart';
 
+import '../../core/nav/material_go_route.dart';
 import 'pages/extensions_page.dart';
 import 'pages/extensions_repo_page.dart';
 
@@ -10,11 +11,11 @@ abstract final class ExtensionsRoutes {
 }
 
 final List<RouteBase> extensionsRoutes = [
-  GoRoute(
+  MaterialGoRoute(
     path: ExtensionsRoutes.page,
     builder: (context, state) => const ExtensionsPage(),
   ),
-  GoRoute(
+  MaterialGoRoute(
     path: ExtensionsRoutes.repo,
     builder: (context, state) => const ExtensionsRepoPage(),
   ),

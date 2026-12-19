@@ -1,6 +1,8 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
+import 'package:grain_video/core/nav/material_go_route.dart';
 import 'package:grain_video/core/theme/app_theme.dart';
 import 'package:grain_video/core/theme/predictive_back_page_transitions.dart';
 import 'package:material_ui/material_ui.dart';
@@ -126,5 +128,60 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byKey(pageBKey), findsNothing);
     expect(find.byKey(pageAKey), findsOneWidget);
+  });
+
+  testWidgets('material_ui 应用下 MaterialGoRoute 挂载跟手返回转场', (tester) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+
+    final router = GoRouter(
+      routes: [
+        MaterialGoRoute(
+          path: '/',
+          builder: (context, state) => Scaffold(
+            body: TextButton(
+              onPressed: () => context.push('/second'),
+              child: const Text('push'),
+            ),
+          ),
+        ),
+        MaterialGoRoute(
+          path: '/second',
+          builder: (context, state) =>
+              const Scaffold(key: ValueKey('second'), body: SizedBox.expand()),
+        ),
+      ],
+    );
+
+    await tester.pumpWidget(
+      MaterialApp.router(theme: AppTheme.light(), routerConfig: router),
+    );
+    await tester.tap(find.text('push'));
+    await tester.pumpAndSettle();
+
+    await sendBackEvent('startBackGesture', const {
+      'touchOffset': [5.0, 300.0],
+      'progress': 0.0,
+      'swipeEdge': 0,
+    });
+    await sendBackEvent('updateBackGestureProgress', const {
+      'touchOffset': [120.0, 300.0],
+      'progress': 0.4,
+      'swipeEdge': 0,
+    });
+    await tester.pump();
+
+    final transforms = tester.widgetList<Transform>(
+      find.ancestor(
+        of: find.byKey(const ValueKey('second')),
+        matching: find.byType(Transform),
+      ),
+    );
+    expect(transforms, isNotEmpty);
+    expect(transforms.first.transform.storage[0], lessThan(1.0));
+
+    await sendBackEvent('commitBackGesture');
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('second')), findsNothing);
   });
 }

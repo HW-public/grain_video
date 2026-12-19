@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_i18n/flutter_i18n.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../core/nav/material_go_route.dart';
 import '../../core/routes.dart';
 import 'pages/about_page.dart';
 import 'pages/appearance_page.dart';
@@ -37,45 +38,51 @@ abstract final class MeRoutes {
 
 /// 一级「我的」页（壳内分支，挂底部导航）。
 final List<RouteBase> meRoutes = [
-  GoRoute(path: MeRoutes.page, builder: (context, state) => const MePage()),
+  MaterialGoRoute(
+    path: MeRoutes.page,
+    builder: (context, state) => const MePage(),
+  ),
 ];
 
 /// 「我的」全部二级页（壳外压栈，无底部导航，与扩展管理一致）。
 final List<RouteBase> meSubRoutes = [
-  GoRoute(
+  MaterialGoRoute(
     path: MeRoutes.history,
     builder: (context, state) => const WatchHistoryPage(),
   ),
-  GoRoute(
+  MaterialGoRoute(
     path: MeRoutes.favorites,
     builder: (context, state) => const FavoritesPage(),
   ),
-  GoRoute(
+  MaterialGoRoute(
     path: MeRoutes.follows,
     builder: (context, state) => const FollowsPage(),
   ),
-  GoRoute(
+  MaterialGoRoute(
     path: MeRoutes.settingsAppearance,
     builder: (context, state) => const AppearancePage(),
   ),
-  GoRoute(
+  MaterialGoRoute(
     path: MeRoutes.settingsProxy,
     builder: (context, state) => const NetworkProxyPage(),
   ),
-  GoRoute(
+  MaterialGoRoute(
     path: MeRoutes.settingsCache,
     builder: (context, state) => const CacheClearPage(),
   ),
-  GoRoute(path: MeRoutes.about, builder: (context, state) => const AboutPage()),
-  GoRoute(
+  MaterialGoRoute(
+    path: MeRoutes.about,
+    builder: (context, state) => const AboutPage(),
+  ),
+  MaterialGoRoute(
     path: MeRoutes.feedback,
     builder: (context, state) => const FeedbackPage(),
   ),
-  GoRoute(
+  MaterialGoRoute(
     path: MeRoutes.licenses,
     builder: (context, state) => const LicensesPage(),
   ),
-  GoRoute(
+  MaterialGoRoute(
     path: '${MeRoutes.licenses}/:id',
     builder: (context, state) {
       final entry = LicenseEntries.byId(state.pathParameters['id'] ?? '');
@@ -90,5 +97,8 @@ final List<RouteBase> meSubRoutes = [
       return LicenseDetailPage(entry: entry);
     },
   ),
-  GoRoute(path: MeRoutes.logs, builder: (context, state) => const LogsPage()),
+  MaterialGoRoute(
+    path: MeRoutes.logs,
+    builder: (context, state) => const LogsPage(),
+  ),
 ];

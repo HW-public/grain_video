@@ -41,26 +41,32 @@ GoRouter buildAppRouter({String? initialLocation}) {
       ...onboardingRoutes,
     ],
     // 未匹配/深链失效时不落到 go_router 默认错误屏：给主题化提示 + 回首页。
-    errorBuilder: (context, state) => Scaffold(
-      body: Center(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(
-              Icons.error_outline,
-              size: 48,
-              color: Theme.of(
-                context,
-              ).colorScheme.onSurface.withValues(alpha: 0.6),
-            ),
-            const SizedBox(height: 12),
-            Text(FlutterI18n.translate(context, 'error.unknown')),
-            const SizedBox(height: 12),
-            FilledButton(
-              onPressed: () => context.go('/'),
-              child: Text(FlutterI18n.translate(context, 'common.backHome')),
-            ),
-          ],
+    errorPageBuilder: (context, state) => MaterialPage<void>(
+      key: state.pageKey,
+      name: state.name,
+      arguments: state.extra,
+      restorationId: state.pageKey.value,
+      child: Scaffold(
+        body: Center(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                Icons.error_outline,
+                size: 48,
+                color: Theme.of(
+                  context,
+                ).colorScheme.onSurface.withValues(alpha: 0.6),
+              ),
+              const SizedBox(height: 12),
+              Text(FlutterI18n.translate(context, 'error.unknown')),
+              const SizedBox(height: 12),
+              FilledButton(
+                onPressed: () => context.go('/'),
+                child: Text(FlutterI18n.translate(context, 'common.backHome')),
+              ),
+            ],
+          ),
         ),
       ),
     ),

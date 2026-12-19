@@ -1,5 +1,6 @@
 import 'package:go_router/go_router.dart';
 
+import '../../core/nav/material_go_route.dart';
 import '../../core/routes.dart';
 import 'pages/search_page.dart';
 import 'pages/source_page.dart';
@@ -10,7 +11,7 @@ abstract final class SearchRoutes {
 }
 
 final List<RouteBase> searchRoutes = [
-  GoRoute(
+  MaterialGoRoute(
     path: SearchRoutes.page,
     builder: (context, state) => const SearchPage(),
   ),
@@ -18,7 +19,7 @@ final List<RouteBase> searchRoutes = [
 
 /// 源主页（单插件「最新 + 搜索」一体）：外壳顶层压栈二级页（?src=插件 package）。
 final List<RouteBase> sourceRoutes = [
-  GoRoute(
+  MaterialGoRoute(
     path: AppRoutes.source,
     builder: (context, state) =>
         SourcePage(package: state.uri.queryParameters['src'] ?? ''),
