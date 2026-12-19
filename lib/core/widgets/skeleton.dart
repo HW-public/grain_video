@@ -244,13 +244,13 @@ class SkeletonBangumiGrid extends StatelessWidget {
                               const SizedBox(height: 6),
                               SkeletonBox(
                                 width: cardWidth * 0.7,
-                                height: 14,
+                                height: 18,
                                 radius: 4,
                               ),
-                              const SizedBox(height: 4),
+                              const SizedBox(height: 2),
                               SkeletonBox(
                                 width: cardWidth * 0.4,
-                                height: 11,
+                                height: 15,
                                 radius: 4,
                               ),
                             ],
