@@ -46,7 +46,7 @@ class AppBottomNav extends StatelessWidget {
         child: LayoutBuilder(
           builder: (context, constraints) {
             final slotWidth = constraints.maxWidth / _icons.length;
-            final pillWidth = slotWidth * 0.74;
+            final pillWidth = slotWidth - 12;
             return TweenAnimationBuilder<double>(
               tween: Tween(end: currentIndex.toDouble()),
               duration: const Duration(milliseconds: 300),
