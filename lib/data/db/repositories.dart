@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:drift/drift.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -9,6 +11,19 @@ final databaseProvider = Provider<AppDatabase>((ref) {
   ref.onDispose(db.close);
   return db;
 });
+
+/// 表写入/删除时自动失效当前 provider：播放器在 player feature 内写库，
+/// 不能跨 feature 反向 invalidate「我的」provider，改由数据层广播变更。
+void refreshOnTableUpdates(Ref ref, Stream<void> updates) {
+  var disposed = false;
+  final sub = updates.listen((_) {
+    if (!disposed) ref.invalidateSelf();
+  });
+  ref.onDispose(() {
+    disposed = true;
+    sub.cancel();
+  });
+}
 
 /// 观看历史仓库。
 class WatchHistoryRepository {
@@ -100,6 +115,28 @@ class WatchHistoryRepository {
 
   /// 清空全部观看历史。
   Future<void> clear() => _db.delete(_db.watchHistories).go();
+
+  /// 历史表变更通知（进度落库、删除、清空都会触发）。
+  Stream<void> watchUpdates() => _db
+      .tableUpdates(TableUpdateQuery.onTable(_db.watchHistories))
+      .map((_) {});
+
+  /// 历史记录估算占用字节：6 个文本列 UTF-8 长度 + 4 个 8 字节数值/时间列。
+  Future<int> sizeBytes() async {
+    final rows = await _db.select(_db.watchHistories).get();
+    var total = 0;
+    for (final r in rows) {
+      total +=
+          32 +
+          utf8.encode(r.sourcePackage).length +
+          utf8.encode(r.bangumiUrl).length +
+          utf8.encode(r.title).length +
+          utf8.encode(r.cover).length +
+          utf8.encode(r.episodeUrl).length +
+          utf8.encode(r.episodeTitle).length;
+    }
+    return total;
+  }
 }
 
 /// 搜索历史仓库：keyword 去重置顶，最多保留 [recent] 的 limit 条。
@@ -166,6 +203,10 @@ class FavoritesRepository {
             .getSingleOrNull();
     return row != null;
   }
+
+  /// 收藏表变更通知（收藏/取消收藏/删除都会触发）。
+  Stream<void> watchUpdates() =>
+      _db.tableUpdates(TableUpdateQuery.onTable(_db.favorites)).map((_) {});
 
   /// 切换收藏状态，返回切换后的状态（true=已收藏）。
   ///

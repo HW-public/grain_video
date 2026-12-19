@@ -155,4 +155,45 @@ void main() {
     );
     expect((await follows.find('p', 'u'))!.currentEpisode, 5);
   });
+
+  test('观看历史体积随写入、覆盖与清空变化', () async {
+    expect(await history.sizeBytes(), 0);
+
+    await history.saveProgress(
+      sourcePackage: 'pkg',
+      bangumiUrl: 'https://example.com/1',
+      title: '番剧',
+      cover: 'https://example.com/1.jpg',
+      episodeUrl: 'ep-1',
+      episodeTitle: '第1集',
+      positionMs: 1000,
+      durationMs: 2000,
+    );
+    final single = await history.sizeBytes();
+    expect(single, greaterThan(0));
+
+    // 同集覆盖不重复累计。
+    await history.saveProgress(
+      sourcePackage: 'pkg',
+      bangumiUrl: 'https://example.com/1',
+      title: '番剧',
+      cover: 'https://example.com/1.jpg',
+      episodeUrl: 'ep-1',
+      episodeTitle: '第1集',
+      positionMs: 1500,
+      durationMs: 2000,
+    );
+    expect(await history.sizeBytes(), single);
+
+    await history.saveProgress(
+      sourcePackage: 'pkg',
+      bangumiUrl: 'https://example.com/1',
+      title: '番剧',
+      episodeUrl: 'ep-2',
+    );
+    expect(await history.sizeBytes(), greaterThan(single));
+
+    await history.clear();
+    expect(await history.sizeBytes(), 0);
+  });
 }

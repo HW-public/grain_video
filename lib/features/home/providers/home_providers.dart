@@ -15,9 +15,9 @@ import '../../../extension/plugin_manager.dart';
 /// 按已安装插件过滤：源卸载后条目播不了，不应再占 hero 位。
 final recentWatchProvider = FutureProvider<List<WatchHistory>>((ref) async {
   final installed = ref.watch(installedPluginPackagesProvider);
-  return ref
-      .watch(watchHistoryRepositoryProvider)
-      .recent(limit: 20, sourcePackages: installed);
+  final repo = ref.watch(watchHistoryRepositoryProvider);
+  refreshOnTableUpdates(ref, repo.watchUpdates());
+  return repo.recent(limit: 20, sourcePackages: installed);
 });
 
 /// 追番列表（首页「追更提醒」数据源）。常驻缓存，同上。

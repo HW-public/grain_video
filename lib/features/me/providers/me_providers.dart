@@ -18,9 +18,9 @@ class WatchHistoryListNotifier extends AsyncNotifier<List<WatchHistory>> {
   @override
   Future<List<WatchHistory>> build() {
     final installed = ref.watch(installedPluginPackagesProvider);
-    return ref
-        .watch(watchHistoryRepositoryProvider)
-        .recent(sourcePackages: installed);
+    final repo = ref.watch(watchHistoryRepositoryProvider);
+    refreshOnTableUpdates(ref, repo.watchUpdates());
+    return repo.recent(sourcePackages: installed);
   }
 
   /// 乐观删除：UI 立即移除，数据库后台落盘。
@@ -54,7 +54,9 @@ final watchHistoryListProvider =
 
 final favoritesListProvider = FutureProvider<List<Favorite>>((ref) {
   final installed = ref.watch(installedPluginPackagesProvider);
-  return ref.watch(favoritesRepositoryProvider).list(sourcePackages: installed);
+  final repo = ref.watch(favoritesRepositoryProvider);
+  refreshOnTableUpdates(ref, repo.watchUpdates());
+  return repo.list(sourcePackages: installed);
 });
 
 final followsListProvider = FutureProvider<List<Follow>>((ref) {
@@ -80,4 +82,11 @@ final logCacheSizeProvider = FutureProvider<int>((ref) {
 /// 安装包与临时目录残留（不含图片缓存，字节）。
 final tempCacheSizeProvider = FutureProvider<int>((ref) {
   return AppUpdater.tempCacheBytes();
+});
+
+/// 观看历史与断点进度占用（字节），随历史表写入/清理自动重算。
+final historyCacheSizeProvider = FutureProvider<int>((ref) {
+  final repo = ref.watch(watchHistoryRepositoryProvider);
+  refreshOnTableUpdates(ref, repo.watchUpdates());
+  return repo.sizeBytes();
 });
