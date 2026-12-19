@@ -70,6 +70,8 @@ jobs:
           files: |
             build/app/outputs/flutter-apk/grainVideo-*.apk
           generate_release_notes: true
+          # 含 "-" 的 tag 视为预发布，不参与 releases/latest 选取。
+          prerelease: ${{ contains(github.ref_name, '-') }}
 
       # Release 创建后若仓库内有 release-notes/<tag>.md 则覆盖正文；
       # 首行 [force] 由 App 侧识别为强制更新。
