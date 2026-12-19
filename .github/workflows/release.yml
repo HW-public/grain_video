@@ -70,3 +70,16 @@ jobs:
           files: |
             build/app/outputs/flutter-apk/grainVideo-*.apk
           generate_release_notes: true
+
+      # Release 创建后若仓库内有 release-notes/<tag>.md 则覆盖正文；
+      # 首行 [force] 由 App 侧识别为强制更新。
+      - name: Apply release notes
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          FILE="release-notes/${{ github.ref_name }}.md"
+          if [ -f "$FILE" ]; then
+            gh release edit "${{ github.ref_name }}" --notes-file "$FILE"
+          else
+            echo "no $FILE, keep generated notes"
+          fi
