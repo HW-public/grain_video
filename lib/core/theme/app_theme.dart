@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import 'predictive_back_page_transitions.dart';
 import 'tokens.dart';
 
 /// 亮/暗两套 ThemeData，按主题色板 [AppPalette] 生成。
@@ -8,6 +9,12 @@ import 'tokens.dart';
 /// 保证端上颜色与设计稿逐值一致。
 /// Typography 用 Material 3 默认字号体系，不在此覆盖。
 abstract final class AppTheme {
+  static const _pageTransitionsTheme = PageTransitionsTheme(
+    builders: {
+      TargetPlatform.android: AppPredictiveBackPageTransitionsBuilder(),
+    },
+  );
+
   /// 亮色主题。不传 [palette] 时用默认（薄荷绿）。
   static ThemeData light([AppPalette palette = AppTokens.defaultPalette]) {
     final colorScheme = ColorScheme(
@@ -31,6 +38,7 @@ abstract final class AppTheme {
       colorScheme: colorScheme,
       scaffoldBackgroundColor: palette.pageBg,
       dividerColor: AppTokens.divider,
+      pageTransitionsTheme: _pageTransitionsTheme,
       appBarTheme: AppBarTheme(
         backgroundColor: palette.pageBg,
         foregroundColor: AppTokens.textPrimary,
@@ -59,6 +67,7 @@ abstract final class AppTheme {
       colorScheme: colorScheme,
       scaffoldBackgroundColor: AppTokens.darkBg,
       dividerColor: AppTokens.darkDivider,
+      pageTransitionsTheme: _pageTransitionsTheme,
       appBarTheme: const AppBarTheme(
         backgroundColor: AppTokens.darkBg,
         foregroundColor: Color(0xFFEFF5F1),

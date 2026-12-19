@@ -1,0 +1,130 @@
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:grain_video/core/theme/app_theme.dart';
+import 'package:grain_video/core/theme/predictive_back_page_transitions.dart';
+import 'package:material_ui/material_ui.dart';
+
+void main() {
+  final binding = TestWidgetsFlutterBinding.ensureInitialized();
+
+  Future<void> sendBackEvent(String method, [Map<String, dynamic>? args]) {
+    final message = const StandardMethodCodec().encodeMethodCall(
+      MethodCall(method, args),
+    );
+    return binding.defaultBinaryMessenger.handlePlatformMessage(
+      'flutter/backgesture',
+      message,
+      (ByteData? _) {},
+    );
+  }
+
+  test('亮色与暗色主题均为 Android 注册预测性返回转场', () {
+    for (final theme in [AppTheme.light(), AppTheme.dark()]) {
+      expect(
+        theme.pageTransitionsTheme.builders[TargetPlatform.android],
+        const AppPredictiveBackPageTransitionsBuilder(),
+      );
+    }
+  });
+
+  testWidgets('跟手滑动驱动缩放位移与圆角，取消回弹、提交出栈', (tester) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+
+    const pageAKey = ValueKey('page_a');
+    const pageBKey = ValueKey('page_b');
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.light(),
+        home: Builder(
+          builder: (context) => Scaffold(
+            key: pageAKey,
+            body: TextButton(
+              onPressed: () => Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (_) =>
+                      const Scaffold(key: pageBKey, body: SizedBox.expand()),
+                ),
+              ),
+              child: const Text('push'),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    await tester.tap(find.text('push'));
+    await tester.pumpAndSettle();
+
+    Iterable<Transform> transformsOf(Key pageKey) =>
+        tester.widgetList<Transform>(
+          find.ancestor(
+            of: find.byKey(pageKey),
+            matching: find.byType(Transform),
+          ),
+        );
+    Transform scaleOf(Key pageKey) =>
+        transformsOf(pageKey).firstWhere((t) => t.transform.storage[0] < 1.0);
+    double translateXOf(Key pageKey) =>
+        transformsOf(pageKey).elementAt(1).transform.getTranslation().x;
+    double scaleOfValue(Key pageKey) => scaleOf(pageKey).transform.storage[0];
+    ClipRRect clipOf(Key pageKey) => tester.widget<ClipRRect>(
+      find.ancestor(of: find.byKey(pageKey), matching: find.byType(ClipRRect)),
+    );
+
+    expect(transformsOf(pageBKey), isEmpty);
+
+    // 系统返回键不进入跟手缩放
+    await sendBackEvent('startBackGesture', const {
+      'touchOffset': null,
+      'progress': 0.0,
+      'swipeEdge': 0,
+    });
+    await tester.pump();
+    expect(transformsOf(pageBKey), isEmpty);
+
+    await sendBackEvent('startBackGesture', const {
+      'touchOffset': [5.0, 300.0],
+      'progress': 0.0,
+      'swipeEdge': 0,
+    });
+    await sendBackEvent('updateBackGestureProgress', const {
+      'touchOffset': [120.0, 300.0],
+      'progress': 0.4,
+      'swipeEdge': 0,
+    });
+    await tester.pump();
+
+    final screenWidth =
+        tester.view.physicalSize.width / tester.view.devicePixelRatio;
+    expect(translateXOf(pageBKey), greaterThan(0.0));
+    expect(translateXOf(pageBKey), lessThan(screenWidth * 0.12));
+    expect(scaleOfValue(pageBKey), lessThan(1.0));
+    expect(scaleOfValue(pageBKey), greaterThanOrEqualTo(0.92));
+    expect(clipOf(pageBKey).borderRadius, isNot(BorderRadius.zero));
+
+    // 取消后回到原状
+    await sendBackEvent('cancelBackGesture');
+    await tester.pumpAndSettle();
+    expect(transformsOf(pageBKey), isEmpty);
+    expect(find.byKey(pageBKey), findsOneWidget);
+
+    // 提交后当前页出栈
+    await sendBackEvent('startBackGesture', const {
+      'touchOffset': [5.0, 300.0],
+      'progress': 0.0,
+      'swipeEdge': 0,
+    });
+    await sendBackEvent('updateBackGestureProgress', const {
+      'touchOffset': [300.0, 300.0],
+      'progress': 0.9,
+      'swipeEdge': 0,
+    });
+    await sendBackEvent('commitBackGesture');
+    await tester.pumpAndSettle();
+    expect(find.byKey(pageBKey), findsNothing);
+    expect(find.byKey(pageAKey), findsOneWidget);
+  });
+}
