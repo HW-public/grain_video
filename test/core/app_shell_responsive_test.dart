@@ -56,6 +56,32 @@ void main() {
     expect(labelLike('追番列表', 'Following'), findsNothing);
   });
 
+  testWidgets('底导滑动底托随 tab 切换移动', (tester) async {
+    await pumpAt(tester, const Size(390, 844));
+    AnimatedAlign align = tester.widget<AnimatedAlign>(
+      find.descendant(
+        of: find.byType(AppBottomNav),
+        matching: find.byType(AnimatedAlign),
+      ),
+    );
+    expect(align.alignment, const Alignment(-1, 0));
+
+    await tester.tap(
+      find.descendant(of: find.byType(AppBottomNav), matching: find.text('我的')),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+
+    align = tester.widget<AnimatedAlign>(
+      find.descendant(
+        of: find.byType(AppBottomNav),
+        matching: find.byType(AnimatedAlign),
+      ),
+    );
+    expect(align.alignment, const Alignment(1, 0));
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('桌面 1440 展开品牌信息的 Rail', (tester) async {
     await pumpAt(tester, const Size(1440, 900));
     expect(find.byType(AppSideRail), findsOneWidget);

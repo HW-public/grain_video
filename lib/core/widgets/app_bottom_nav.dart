@@ -1,12 +1,10 @@
 import 'package:material_ui/material_ui.dart';
 
-/// 共享底部导航（设计稿「底部导航」帧 5:67）：首页 / 搜索 / 我的。
+/// 共享底部导航：悬浮胶囊栏 + 滑动选中底托（首页 / 搜索 / 我的）。
 ///
 /// 由 [HeHeAppShell] 统一挂载（三 tab 共用单个，切换不重建），
 /// 切 tab 回调走 [onSelect]（shell 转 goBranch）。
-/// 帧规格：栏高56（用户拍板，帧原值72） 白底 顶部1px divider；图标20 激活主色/未选textSecondary；
-/// 标签11 激活textPrimary 600/未选textSecondary 400；激活无背景 pill。
-/// 图标与标签间距为用户拍板（2026-11-20）调近至 4（帧为 10）。
+/// 选中底托随 [currentIndex] 在槽位间滑动，图标与文字同步变色回弹。
 class AppBottomNav extends StatelessWidget {
   const AppBottomNav({
     super.key,
@@ -26,40 +24,69 @@ class AppBottomNav extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        // 顶部 1px 分隔线（跟随主题 dividerColor）。
-        Divider(height: 1, color: Theme.of(context).dividerColor),
-        SizedBox(
-          // 栏高为用户拍板（2026-11-20）：56，帧原值 72。
-          height: 56,
-          child: Row(
-            children: [
-              for (var i = 0; i < _icons.length; i++)
-                Expanded(
-                  child: _NavItem(
-                    icon: _icons[i],
-                    label: _labels[i],
-                    selected: i == currentIndex,
-                    onTap: () => onSelect(i),
+    final cs = Theme.of(context).colorScheme;
+    final isDark = cs.brightness == Brightness.dark;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+      child: Container(
+        height: 64,
+        decoration: BoxDecoration(
+          color: cs.surface,
+          borderRadius: BorderRadius.circular(24),
+          border: Border.all(color: cs.onSurface.withValues(alpha: 0.06)),
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withValues(alpha: isDark ? 0.24 : 0.08),
+              blurRadius: 16,
+              offset: const Offset(0, 4),
+            ),
+          ],
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final slotWidth = constraints.maxWidth / _icons.length;
+            return Stack(
+              children: [
+                AnimatedAlign(
+                  duration: const Duration(milliseconds: 300),
+                  curve: Curves.easeInOutCubic,
+                  alignment: Alignment(
+                    -1 + 2 * currentIndex / (_icons.length - 1),
+                    0,
+                  ),
+                  child: Container(
+                    width: slotWidth * 0.74,
+                    height: constraints.maxHeight - 12,
+                    decoration: BoxDecoration(
+                      color: cs.primary.withValues(alpha: isDark ? 0.24 : 0.14),
+                      borderRadius: BorderRadius.circular(16),
+                    ),
                   ),
                 ),
-            ],
-          ),
+                Row(
+                  children: [
+                    for (var i = 0; i < _icons.length; i++)
+                      Expanded(
+                        child: _NavItem(
+                          icon: _icons[i],
+                          label: _labels[i],
+                          selected: i == currentIndex,
+                          onTap: () => onSelect(i),
+                        ),
+                      ),
+                  ],
+                ),
+              ],
+            );
+          },
         ),
-      ],
+      ),
     );
   }
 }
 
-/// 单个导航项：图标 20 在上、标签 11 在下，间距 4；整列可点。
-///
-/// 切换动画（用户拍板 2026-11-23，原瞬时切换太生硬）：
-/// 交接编排——旧激活项 150ms 快速淡出退场（easeIn），
-/// 新激活项 300ms 弹簧入场（easeOutBack 回弹）：
-/// - icon/标签颜色渐变；icon 1.0→1.15 回弹放大（退场侧缩回）；
-/// - 标签字重 400↔600 连续插值。帧约束激活无背景 pill，不加滑块。
+/// 单个导航项：图标 22 在上、标签 11 在下；整列可点，选中时图标轻微回弹放大。
 class _NavItem extends StatelessWidget {
   const _NavItem({
     required this.icon,
@@ -76,49 +103,46 @@ class _NavItem extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
-    return InkWell(
-      onTap: onTap,
-      child: TweenAnimationBuilder<double>(
-        tween: Tween(end: selected ? 1 : 0),
-        // 方向感知：入场弹簧 300ms，退场快淡 150ms。
-        duration: Duration(milliseconds: selected ? 300 : 150),
-        curve: selected ? Curves.easeOut : Curves.easeIn,
-        builder: (context, t, _) {
-          final iconColor = Color.lerp(
-            cs.onSurface.withValues(alpha: 0.65),
-            cs.primary,
-            t,
-          )!;
-          final labelColor = Color.lerp(
-            cs.onSurface.withValues(alpha: 0.65),
-            cs.onSurface,
-            t,
-          )!;
-          // 回弹：选中时 icon 放大 15% 并带回弹曲线。
-          final scale = 1 + 0.15 * Curves.easeOutBack.transform(t);
-          return Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Transform.scale(
-                scale: scale,
-                child: Icon(icon, size: 20, color: iconColor),
-              ),
-              const SizedBox(height: 4),
-              Text(
-                label,
-                style: TextStyle(
-                  fontSize: 11,
-                  fontWeight: FontWeight.lerp(
-                    FontWeight.w400,
-                    FontWeight.w600,
-                    t,
+    final idle = cs.onSurface.withValues(alpha: 0.72);
+    return Material(
+      type: MaterialType.transparency,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(16),
+        child: TweenAnimationBuilder<double>(
+          tween: Tween(end: selected ? 1 : 0),
+          duration: Duration(milliseconds: selected ? 300 : 180),
+          curve: selected ? Curves.easeOutBack : Curves.easeIn,
+          builder: (context, t, _) {
+            return Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Transform.scale(
+                  scale: 1 + 0.1 * Curves.easeOutBack.transform(t),
+                  child: Icon(
+                    icon,
+                    size: 22,
+                    color: Color.lerp(idle, cs.primary, t),
                   ),
-                  color: labelColor,
                 ),
-              ),
-            ],
-          );
-        },
+                const SizedBox(height: 3),
+                Text(
+                  label,
+                  style: TextStyle(
+                    fontSize: 11,
+                    height: 1.1,
+                    fontWeight: FontWeight.lerp(
+                      FontWeight.w400,
+                      FontWeight.w600,
+                      t,
+                    ),
+                    color: Color.lerp(idle, cs.primary, t),
+                  ),
+                ),
+              ],
+            );
+          },
+        ),
       ),
     );
   }
