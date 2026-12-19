@@ -15,8 +15,9 @@ import 'app_updater.dart';
 /// 更新弹窗（Figma 320:13892 关于-升级对话框 / 320:14623 关于-强制更新对话框）：
 /// - 普通版：圆形箭头图标 + 标题 + 版本胶囊/日期 + 「更新内容」分类标签卡
 ///   + 薄荷绿「立即更新」+「稍后提醒」。
-/// - 强制版：圆形警示图标 + 「重要安全更新」徽标 + 说明 + 红点日志卡
-///   + 珊瑚红「立即更新至 vX.Y.Z」+「查看帮助」，禁止返回/点外部关闭。
+/// - 强制版：圆形警示图标 + 「重要安全更新」徽标 + 标题 + 版本胶囊/日期
+///   + 「更新内容」分类标签卡 + 珊瑚红「立即更新至 vX.Y.Z」+「查看帮助」，
+///   禁止返回/点外部关闭。
 class AppUpdateDialog extends StatefulWidget {
   const AppUpdateDialog({super.key, required this.release});
 
@@ -56,7 +57,16 @@ class _AppUpdateDialogState extends State<AppUpdateDialog> {
     );
   }
 
-  List<_NoteBlock> get _noteBlocks => _parseNotes(widget.release.notes);
+  List<_NoteBlock> _noteBlocks(BuildContext context) {
+    final blocks = _parseNotes(widget.release.notes);
+    final title = FlutterI18n.translate(context, 'update.notesTitle');
+    if (blocks.isNotEmpty &&
+        blocks.first.heading &&
+        blocks.first.text == title) {
+      return blocks.sublist(1);
+    }
+    return blocks;
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -64,7 +74,7 @@ class _AppUpdateDialogState extends State<AppUpdateDialog> {
     final force = release.force;
     final downloading = _progress != null;
     final cs = Theme.of(context).colorScheme;
-    final blocks = _noteBlocks;
+    final blocks = _noteBlocks(context);
     final current = _currentVersion.isEmpty ? '—' : _currentVersion;
 
     return PopScope(
@@ -100,19 +110,18 @@ class _AppUpdateDialogState extends State<AppUpdateDialog> {
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         if (force)
-                          ..._buildForceHeader(current)
+                          ..._buildForceHeader(release)
                         else
                           ..._buildNormalHeader(release),
                         if (blocks.isNotEmpty) ...[
                           const SizedBox(height: 14),
                           Flexible(
-                            child: force
-                                ? _ForceNotesCard(blocks: blocks)
-                                : _NormalNotesCard(
-                                    blocks: blocks,
-                                    current: current,
-                                    latest: release.version,
-                                  ),
+                            child: _NotesCard(
+                              blocks: blocks,
+                              current: current,
+                              latest: release.version,
+                              force: force,
+                            ),
                           ),
                         ],
                         if (downloading) ...[
@@ -328,7 +337,7 @@ class _AppUpdateDialogState extends State<AppUpdateDialog> {
     ];
   }
 
-  List<Widget> _buildForceHeader(String current) {
+  List<Widget> _buildForceHeader(AppRelease release) {
     return [
       const Center(
         child: SizedBox.square(
@@ -377,21 +386,45 @@ class _AppUpdateDialogState extends State<AppUpdateDialog> {
           color: AppTokens.textPrimary,
         ),
       ),
-      const SizedBox(height: 8),
-      Text(
-        FlutterI18n.translate(
-          context,
-          'update.forceDesc',
-          translationParams: {
-            'current': current,
-            'latest': widget.release.version,
-          },
-        ),
-        textAlign: TextAlign.center,
-        style: const TextStyle(
-          fontSize: 11.5,
-          height: 16 / 11.5,
-          color: AppTokens.textSecondary,
+      const SizedBox(height: 9),
+      Center(
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              height: 22,
+              padding: const EdgeInsets.symmetric(horizontal: 10),
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                color: AppTokens.updateForceSoft,
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: Text(
+                'v${release.version}',
+                style: const TextStyle(
+                  fontSize: 11.5,
+                  height: 14 / 11.5,
+                  fontWeight: FontWeight.w600,
+                  color: AppTokens.updateForceTag,
+                ),
+              ),
+            ),
+            if (release.date != null) ...[
+              const SizedBox(width: 8),
+              Flexible(
+                child: Text(
+                  release.date!,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 11,
+                    height: 13 / 11,
+                    color: AppTokens.textTertiary,
+                  ),
+                ),
+              ),
+            ],
+          ],
         ),
       ),
     ];
@@ -485,16 +518,18 @@ class _ProgressBar extends StatelessWidget {
   }
 }
 
-class _NormalNotesCard extends StatelessWidget {
-  const _NormalNotesCard({
+class _NotesCard extends StatelessWidget {
+  const _NotesCard({
     required this.blocks,
     required this.current,
     required this.latest,
+    required this.force,
   });
 
   final List<_NoteBlock> blocks;
   final String current;
   final String latest;
+  final bool force;
 
   @override
   Widget build(BuildContext context) {
@@ -502,9 +537,13 @@ class _NormalNotesCard extends StatelessWidget {
       width: double.infinity,
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
-        color: AppTokens.updateNotesBg,
+        color: force ? AppTokens.updateForceNotesBg : AppTokens.updateNotesBg,
         borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: AppTokens.cacheCardBorder),
+        border: Border.all(
+          color: force
+              ? AppTokens.updateForceNotesBorder
+              : AppTokens.cacheCardBorder,
+        ),
       ),
       child: Column(
         mainAxisSize: MainAxisSize.min,
@@ -549,7 +588,7 @@ class _NormalNotesCard extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   for (var i = 0; i < blocks.length; i++)
-                    _NormalNoteRow(block: blocks[i], first: i == 0),
+                    _NoteRow(block: blocks[i], first: i == 0),
                 ],
               ),
             ),
@@ -560,8 +599,8 @@ class _NormalNotesCard extends StatelessWidget {
   }
 }
 
-class _NormalNoteRow extends StatelessWidget {
-  const _NormalNoteRow({required this.block, required this.first});
+class _NoteRow extends StatelessWidget {
+  const _NoteRow({required this.block, required this.first});
 
   final _NoteBlock block;
   final bool first;
@@ -588,36 +627,7 @@ class _NormalNoteRow extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           if (tag != null) ...[
-            Container(
-              height: 18,
-              padding: const EdgeInsets.symmetric(horizontal: 6),
-              alignment: Alignment.center,
-              decoration: BoxDecoration(
-                color: switch (tag) {
-                  _NoteTag.feat => AppTokens.cacheMintSoft,
-                  _NoteTag.improve => AppTokens.cacheBlueTile,
-                  _NoteTag.fix => AppTokens.cacheAmberTile,
-                },
-                borderRadius: BorderRadius.circular(5),
-              ),
-              child: Text(
-                FlutterI18n.translate(context, switch (tag) {
-                  _NoteTag.feat => 'update.tagFeat',
-                  _NoteTag.improve => 'update.tagImprove',
-                  _NoteTag.fix => 'update.tagFix',
-                }),
-                style: TextStyle(
-                  fontSize: 10,
-                  height: 12 / 10,
-                  fontWeight: FontWeight.w600,
-                  color: switch (tag) {
-                    _NoteTag.feat => AppTokens.brandDeep,
-                    _NoteTag.improve => AppTokens.cacheBlueIcon,
-                    _NoteTag.fix => AppTokens.cacheTagText,
-                  },
-                ),
-              ),
-            ),
+            _NoteTagChip(tag: tag),
             const SizedBox(width: 8),
           ],
           Expanded(
@@ -639,77 +649,42 @@ class _NormalNoteRow extends StatelessWidget {
   }
 }
 
-class _ForceNotesCard extends StatelessWidget {
-  const _ForceNotesCard({required this.blocks});
+class _NoteTagChip extends StatelessWidget {
+  const _NoteTagChip({required this.tag});
 
-  final List<_NoteBlock> blocks;
+  final _NoteTag tag;
 
   @override
   Widget build(BuildContext context) {
     return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.all(14),
+      height: 18,
+      padding: const EdgeInsets.symmetric(horizontal: 6),
+      alignment: Alignment.center,
       decoration: BoxDecoration(
-        color: AppTokens.updateForceNotesBg,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: AppTokens.updateForceNotesBorder),
+        color: switch (tag) {
+          _NoteTag.feat => AppTokens.cacheMintSoft,
+          _NoteTag.improve => AppTokens.cacheBlueTile,
+          _NoteTag.fix => AppTokens.cacheAmberTile,
+        },
+        borderRadius: BorderRadius.circular(5),
       ),
-      child: SingleChildScrollView(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            for (var i = 0; i < blocks.length; i++) ...[
-              if (i > 0) const SizedBox(height: 10),
-              _ForceNoteRow(block: blocks[i]),
-            ],
-          ],
+      child: Text(
+        FlutterI18n.translate(context, switch (tag) {
+          _NoteTag.feat => 'update.tagFeat',
+          _NoteTag.improve => 'update.tagImprove',
+          _NoteTag.fix => 'update.tagFix',
+        }),
+        style: TextStyle(
+          fontSize: 10,
+          height: 12 / 10,
+          fontWeight: FontWeight.w600,
+          color: switch (tag) {
+            _NoteTag.feat => AppTokens.brandDeep,
+            _NoteTag.improve => AppTokens.cacheBlueIcon,
+            _NoteTag.fix => AppTokens.cacheTagText,
+          },
         ),
       ),
-    );
-  }
-}
-
-class _ForceNoteRow extends StatelessWidget {
-  const _ForceNoteRow({required this.block});
-
-  final _NoteBlock block;
-
-  @override
-  Widget build(BuildContext context) {
-    if (block.heading) {
-      return Text(
-        block.text,
-        style: const TextStyle(
-          fontSize: 12.5,
-          fontWeight: FontWeight.w700,
-          color: AppTokens.textPrimary,
-        ),
-      );
-    }
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        const Padding(
-          padding: EdgeInsets.only(top: 5, left: 2, right: 10),
-          child: DecoratedBox(
-            decoration: BoxDecoration(
-              color: AppTokens.danger,
-              shape: BoxShape.circle,
-            ),
-            child: SizedBox.square(dimension: 6),
-          ),
-        ),
-        Expanded(
-          child: Text(
-            block.text,
-            style: const TextStyle(
-              fontSize: 11.5,
-              height: 15 / 11.5,
-              color: AppTokens.textSecondary,
-            ),
-          ),
-        ),
-      ],
     );
   }
 }

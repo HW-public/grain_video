@@ -105,9 +105,14 @@ void main() {
 
       expect(find.text('重要安全更新'), findsOneWidget);
       expect(find.text('需要更新后继续使用'), findsOneWidget);
-      expect(find.textContaining('请升级至 v1.1.0 后继续使用'), findsOneWidget);
+      expect(find.text('v1.1.0'), findsOneWidget);
+      expect(find.text('更新内容'), findsOneWidget);
+      expect(find.text('v— → v1.1.0'), findsOneWidget);
       expect(find.text('立即更新至 v1.1.0'), findsOneWidget);
       expect(find.text('更新遇到问题？查看帮助'), findsOneWidget);
+      expect(find.text('新功能'), findsOneWidget);
+      expect(find.text('优化'), findsOneWidget);
+      expect(find.text('修复'), findsOneWidget);
       expect(find.byIcon(Icons.close_rounded), findsNothing);
       expect(find.text('稍后提醒'), findsNothing);
       expect(tester.takeException(), isNull);
