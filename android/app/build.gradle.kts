@@ -77,6 +77,20 @@ android {
         }
     }
 
+    // release APK 直接输出正式命名：grainVideo-{版本号}-android-{架构|universal}.apk
+    applicationVariants.all {
+        val variant = this
+        if (variant.buildType.name == "release") {
+            variant.outputs.forEach { output ->
+                val apkOutput = output as com.android.build.gradle.api.ApkVariantOutput
+                val stem = apkOutput.outputFileName.removeSuffix(".apk")
+                val abi = stem.removePrefix("app-").removeSuffix("-release")
+                val target = if (abi != stem && abi != "release") abi else "universal"
+                apkOutput.outputFileName = "grainVideo-${variant.versionName}-android-$target.apk"
+            }
+        }
+    }
+
     // Android 15+ 16KB 页大小合规：原生库以未压缩 + 16KB 页对齐方式打包。
     // 同时排除不受支持的 32 位 ARM 原生库：grain_engine v1.1.0 起不再提供
     // armeabi-v7a（wasmi 后端已决策不做），Flutter Gradle 插件会在
@@ -95,4 +109,22 @@ flutter {
 
 dependencies {
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")
+}
+
+// Flutter 的 copyFlutterApksRelease 会按固定规则把 APK 复制为 app-<abi>-release.apk，
+// 构建完成后在 flutter-apk/ 下同步生成正式命名的副本，省去手动改名。
+tasks.configureEach {
+    if (name == "assembleRelease") {
+        doLast {
+            val dir = layout.buildDirectory.dir("outputs/flutter-apk").get().asFile
+            val version = flutter.versionName
+            dir.listFiles()?.forEach { file ->
+                val match = Regex("app(?:-([a-z0-9_-]+))?-release\\.apk").matchEntire(file.name)
+                if (match != null) {
+                    val abi = match.groupValues[1].ifEmpty { "universal" }
+                    file.copyTo(File(dir, "grainVideo-$version-android-$abi.apk"), overwrite = true)
+                }
+            }
+        }
+    }
 }
