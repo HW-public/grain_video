@@ -80,6 +80,40 @@ void main() {
     }
   });
 
+  testWidgets('底导切换时旧底托收缩淡出、新底托放大淡入', (tester) async {
+    await pumpAt(tester, const Size(390, 844));
+    final incoming = find.byKey(const ValueKey('bottom-nav-indicator'));
+    final outgoing = find.byKey(
+      const ValueKey('bottom-nav-indicator-outgoing'),
+    );
+    expect(outgoing, findsNothing);
+
+    await tester.tap(
+      find.descendant(of: find.byType(AppBottomNav), matching: find.text('我的')),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 60));
+    expect(outgoing, findsOneWidget);
+    expect(incoming, findsOneWidget);
+    // 中途：旧底托 scaleX 收缩、新底托 scaleX 尚未长满。
+    double scaleXOf(Finder pill) => tester
+        .widget<Transform>(
+          find.descendant(of: pill, matching: find.byType(Transform)),
+        )
+        .transform
+        .storage[0];
+    expect(scaleXOf(outgoing), lessThan(1.0));
+    expect(scaleXOf(incoming), greaterThan(0.0));
+    expect(scaleXOf(incoming), lessThan(1.0));
+    expect(
+      tester.getCenter(incoming).dx,
+      greaterThan(tester.getCenter(outgoing).dx),
+    );
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(outgoing, findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('桌面 1440 展开品牌信息的 Rail', (tester) async {
     await pumpAt(tester, const Size(1440, 900));
     expect(find.byType(AppSideRail), findsOneWidget);
