@@ -6,6 +6,7 @@ import 'package:go_router/go_router.dart';
 import '../../../core/cache/app_image_cache.dart';
 import '../../../data/db/database.dart';
 import '../../../core/routes.dart';
+import '../../../core/services/app_logger.dart';
 import '../../../core/theme/tokens.dart';
 import '../../../core/exceptions/error_text.dart';
 import '../../../core/widgets/app_dialog.dart';
@@ -31,6 +32,14 @@ class DownloadsPage extends ConsumerStatefulWidget {
 
 class _DownloadsPageState extends ConsumerState<DownloadsPage> {
   var _tab = 0;
+
+  Future<void> _refresh() async {
+    try {
+      await ref.read(downloadManagerProvider.notifier).refresh();
+    } on Object catch (e) {
+      AppLogger.w('download', 'refresh failed', e);
+    }
+  }
 
   @override
   void initState() {
@@ -90,121 +99,137 @@ class _DownloadsPageState extends ConsumerState<DownloadsPage> {
       appBar: AppBar(
         title: Text(FlutterI18n.translate(context, 'downloads.title')),
       ),
-      body: items.isEmpty
-          ? EmptyState(
-              icon: Icons.download_outlined,
-              message: FlutterI18n.translate(context, 'downloads.empty'),
-            )
-          : ListView(
-              padding: const EdgeInsets.fromLTRB(
-                AppTokens.space4,
-                AppTokens.space2,
-                AppTokens.space4,
-                AppTokens.space6,
-              ),
-              children: [
-                // 汇总卡（帧 98:12~16）。
-                Container(
-                  height: 64,
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: AppTokens.space4,
-                  ),
-                  decoration: BoxDecoration(
-                    color: cs.primary.withValues(alpha: 0.15),
-                    borderRadius: BorderRadius.circular(AppTokens.radiusCard),
-                  ),
-                  child: Row(
-                    children: [
-                      Icon(Icons.download_outlined, color: cs.primary),
-                      const SizedBox(width: AppTokens.space3),
-                      Expanded(
-                        child: Column(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              '${FlutterI18n.translate(context, 'downloads.summarySize')} '
-                              '${formatBytes(totalBytes)}',
-                              style: TextStyle(
-                                fontSize: 14,
-                                fontWeight: FontWeight.w700,
-                                color: cs.primary,
-                              ),
-                            ),
-                            const SizedBox(height: 2),
-                            Text(
-                              FlutterI18n.translate(
-                                context,
-                                'downloads.summaryCount',
-                                translationParams: {
-                                  'count': '${items.length}',
-                                  'downloading': '$downloading',
-                                },
-                              ),
-                              style: TextStyle(
-                                fontSize: 12,
-                                color: cs.onSurface.withValues(alpha: 0.65),
-                              ),
-                            ),
-                          ],
-                        ),
+      body: RefreshIndicator(
+        color: cs.primary,
+        onRefresh: _refresh,
+        child: items.isEmpty
+            ? CustomScrollView(
+                physics: const AlwaysScrollableScrollPhysics(),
+                slivers: [
+                  SliverFillRemaining(
+                    hasScrollBody: false,
+                    child: EmptyState(
+                      icon: Icons.download_outlined,
+                      message: FlutterI18n.translate(
+                        context,
+                        'downloads.empty',
                       ),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: AppTokens.space3),
-                // 三态分段（帧 98:17~21）。
-                Container(
-                  height: 36,
-                  decoration: BoxDecoration(
-                    color: cs.onSurface.withValues(alpha: 0.05),
-                    borderRadius: BorderRadius.circular(10),
-                  ),
-                  padding: const EdgeInsets.all(3),
-                  child: Row(
-                    children: [
-                      _segButton(
-                        0,
-                        FlutterI18n.translate(
-                          context,
-                          'downloads.segAll',
-                          translationParams: {'count': '${items.length}'},
-                        ),
-                      ),
-                      _segButton(
-                        1,
-                        FlutterI18n.translate(
-                          context,
-                          'downloads.segActive',
-                          translationParams: {'count': '$downloading'},
-                        ),
-                      ),
-                      _segButton(
-                        2,
-                        FlutterI18n.translate(
-                          context,
-                          'downloads.segDone',
-                          translationParams: {'count': '$done'},
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: AppTokens.space3),
-                for (final item in visible)
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: AppTokens.space2),
-                    child: SwipeDeleteTile(
-                      confirmTitleKey: 'downloads.removeTitle',
-                      confirmHintKey: 'downloads.removeHint',
-                      onDelete: () => ref
-                          .read(downloadManagerProvider.notifier)
-                          .remove(item.id),
-                      child: _DownloadRow(item: item),
                     ),
                   ),
-              ],
-            ),
+                ],
+              )
+            : ListView(
+                physics: const AlwaysScrollableScrollPhysics(),
+                padding: const EdgeInsets.fromLTRB(
+                  AppTokens.space4,
+                  AppTokens.space2,
+                  AppTokens.space4,
+                  AppTokens.space6,
+                ),
+                children: [
+                  // 汇总卡（帧 98:12~16）。
+                  Container(
+                    height: 64,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: AppTokens.space4,
+                    ),
+                    decoration: BoxDecoration(
+                      color: cs.primary.withValues(alpha: 0.15),
+                      borderRadius: BorderRadius.circular(AppTokens.radiusCard),
+                    ),
+                    child: Row(
+                      children: [
+                        Icon(Icons.download_outlined, color: cs.primary),
+                        const SizedBox(width: AppTokens.space3),
+                        Expanded(
+                          child: Column(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                '${FlutterI18n.translate(context, 'downloads.summarySize')} '
+                                '${formatBytes(totalBytes)}',
+                                style: TextStyle(
+                                  fontSize: 14,
+                                  fontWeight: FontWeight.w700,
+                                  color: cs.primary,
+                                ),
+                              ),
+                              const SizedBox(height: 2),
+                              Text(
+                                FlutterI18n.translate(
+                                  context,
+                                  'downloads.summaryCount',
+                                  translationParams: {
+                                    'count': '${items.length}',
+                                    'downloading': '$downloading',
+                                  },
+                                ),
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  color: cs.onSurface.withValues(alpha: 0.65),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: AppTokens.space3),
+                  // 三态分段（帧 98:17~21）。
+                  Container(
+                    height: 36,
+                    decoration: BoxDecoration(
+                      color: cs.onSurface.withValues(alpha: 0.05),
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    padding: const EdgeInsets.all(3),
+                    child: Row(
+                      children: [
+                        _segButton(
+                          0,
+                          FlutterI18n.translate(
+                            context,
+                            'downloads.segAll',
+                            translationParams: {'count': '${items.length}'},
+                          ),
+                        ),
+                        _segButton(
+                          1,
+                          FlutterI18n.translate(
+                            context,
+                            'downloads.segActive',
+                            translationParams: {'count': '$downloading'},
+                          ),
+                        ),
+                        _segButton(
+                          2,
+                          FlutterI18n.translate(
+                            context,
+                            'downloads.segDone',
+                            translationParams: {'count': '$done'},
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: AppTokens.space3),
+                  for (final item in visible)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: AppTokens.space2),
+                      child: SwipeDeleteTile(
+                        confirmTitleKey: 'downloads.removeTitle',
+                        confirmHintKey: 'downloads.removeHint',
+                        onDelete: () => ref
+                            .read(downloadManagerProvider.notifier)
+                            .remove(item.id),
+                        child: _DownloadRow(item: item),
+                      ),
+                    ),
+                ],
+              ),
+      ),
       bottomNavigationBar: items.isEmpty
           ? null
           : SafeArea(

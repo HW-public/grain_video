@@ -962,6 +962,7 @@ class DownloadManager extends Notifier<List<Download>> {
 
   Future<void> refresh() async {
     state = await _repo.list();
+    DownloadGateway.version.value++;
   }
 }
 

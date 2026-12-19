@@ -11,12 +11,15 @@ import 'package:grain_video/core/theme/tokens.dart';
 import 'package:grain_video/core/widgets/app_bottom_nav.dart';
 import 'package:grain_video/data/db/database.dart';
 import 'package:grain_video/data/db/repositories.dart';
+import 'package:grain_video/extension/models.dart';
+import 'package:grain_video/extension/plugin_manager.dart';
 import 'package:grain_video/features/me/pages/appearance_page.dart';
 import 'package:grain_video/features/me/pages/cache_clear_page.dart';
 import 'package:grain_video/features/me/pages/me_page.dart';
 import 'package:grain_video/features/me/pages/watch_history_page.dart';
 import 'package:grain_video/features/me/routes.dart';
 import 'package:grain_video/features/me/widgets/theme_preview_card.dart';
+import 'package:grain_video/features/player/providers/bangumi_providers.dart';
 import 'package:grain_video/router.dart';
 import 'package:flutter_localizations/flutter_localizations.dart'
     show GlobalWidgetsLocalizations;
@@ -128,20 +131,84 @@ void main() {
     );
   });
 
+  testWidgets('收藏与观看历史写入后「我的」页计数即时刷新', (tester) async {
+    await tester.pumpWidget(
+      _buildApp(
+        initialLocation: MeRoutes.page,
+        overrides: [
+          installedPluginPackagesProvider.overrideWithValue({'pkg'}),
+        ],
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('0 ›'), findsNWidgets(2));
+
+    final container = ProviderScope.containerOf(
+      tester.element(find.byType(MePage)),
+    );
+    await container
+        .read(bangumiActionsProvider)
+        .toggleFavorite(
+          const BangumiRef(src: 'pkg', url: 'https://example.com/1'),
+          const BangumiDetail(
+            title: '番剧',
+            cover: '',
+            description: '',
+            episodes: [],
+          ),
+        );
+    await WatchHistoryRepository(db).saveProgress(
+      sourcePackage: 'pkg',
+      bangumiUrl: 'https://example.com/1',
+      title: '番剧',
+      episodeUrl: 'ep-1',
+      positionMs: 1000,
+      durationMs: 2000,
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('1 ›'), findsNWidgets(2));
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('收藏与观看历史页支持空态下拉刷新', (tester) async {
+    for (final location in [MeRoutes.favorites, MeRoutes.history]) {
+      await tester.pumpWidget(_buildApp(initialLocation: location));
+      await tester.pumpAndSettle();
+
+      final scrollable = find.byType(Scrollable);
+      expect(scrollable, findsOneWidget, reason: location);
+      await tester.drag(scrollable, const Offset(0, 300));
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(find.byType(RefreshIndicator), findsOneWidget, reason: location);
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull, reason: location);
+    }
+  });
+
   testWidgets(
     'cache clear page matches design and toggles category selection',
     (tester) async {
+      await WatchHistoryRepository(db).saveProgress(
+        sourcePackage: 'pkg',
+        bangumiUrl: 'https://example.com/1',
+        title: '番剧',
+        episodeUrl: 'ep-1',
+        positionMs: 1000,
+        durationMs: 2000,
+      );
       await tester.pumpWidget(
         _buildApp(initialLocation: MeRoutes.settingsCache),
       );
       await tester.pumpAndSettle();
 
       expect(find.byType(CacheClearPage), findsOneWidget);
+      expect(find.text('视频分片缓存'), findsNothing);
+      expect(find.text('—'), findsNothing);
       for (final text in [
         '管理应用缓存，释放本地存储空间',
         '智能清理建议',
         '缓存明细',
-        '视频分片缓存',
         '封面与海报',
         '播放历史与进度',
         '建议保留',

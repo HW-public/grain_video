@@ -39,6 +39,14 @@ class _FavoritesPageState extends ConsumerState<FavoritesPage> {
     });
   }
 
+  Future<void> _refresh() async {
+    try {
+      final _ = await ref.refresh(favoritesListProvider.future);
+    } on Object catch (e) {
+      AppLogger.w('me', 'refresh favorites failed', e);
+    }
+  }
+
   Future<void> _removeSelected(List<Favorite> items) async {
     final repo = ref.read(favoritesRepositoryProvider);
     final targets = items
@@ -96,101 +104,120 @@ class _FavoritesPageState extends ConsumerState<FavoritesPage> {
               onDelete: () => favorites.whenData(_removeSelected),
             )
           : null,
-      body: AsyncView(
-        value: favorites,
-        loading: const SkeletonListRows(),
-        onRetry: () => ref.invalidate(favoritesListProvider),
-        builder: (context, items) {
-          if (items.isEmpty) {
-            return MeEmptyState(
-              icon: Icons.star_outline,
-              title: FlutterI18n.translate(context, 'me.emptyFavoritesTitle'),
-              hint: FlutterI18n.translate(context, 'me.emptyFavoritesHint'),
-            );
-          }
-          // 懒构建（K-22）：收藏可有数百条，全量 ListView(children:) 会在
-          // 首帧构建全部行（含封面）。首行计数、末行页脚各占一格。
-          return ListView.builder(
-            padding: const EdgeInsets.symmetric(
-              horizontal: AppTokens.space4,
-              vertical: AppTokens.space2,
-            ),
-            itemCount: items.length + 2,
-            itemBuilder: (context, index) {
-              if (index == 0) {
-                return Padding(
-                  padding: const EdgeInsets.only(
-                    left: AppTokens.space1,
-                    bottom: AppTokens.space2,
-                  ),
-                  child: Text(
-                    FlutterI18n.translate(
-                      context,
-                      'me.totalFavorites',
-                      translationParams: {'count': '${items.length}'},
-                    ),
-                    style: TextStyle(
-                      fontSize: 12,
-                      color: cs.onSurface.withValues(alpha: 0.65),
+      body: RefreshIndicator(
+        color: cs.primary,
+        onRefresh: _refresh,
+        child: AsyncView(
+          value: favorites,
+          loading: const SkeletonListRows(),
+          onRetry: () => ref.invalidate(favoritesListProvider),
+          builder: (context, items) {
+            if (items.isEmpty) {
+              return CustomScrollView(
+                physics: const AlwaysScrollableScrollPhysics(),
+                slivers: [
+                  SliverFillRemaining(
+                    hasScrollBody: false,
+                    child: MeEmptyState(
+                      icon: Icons.star_outline,
+                      title: FlutterI18n.translate(
+                        context,
+                        'me.emptyFavoritesTitle',
+                      ),
+                      hint: FlutterI18n.translate(
+                        context,
+                        'me.emptyFavoritesHint',
+                      ),
                     ),
                   ),
-                );
-              }
-              if (index == items.length + 1) {
-                return Padding(
-                  padding: const EdgeInsets.only(
-                    top: AppTokens.space6,
-                    left: AppTokens.space1,
-                  ),
-                  child: Text(
-                    FlutterI18n.translate(context, 'me.onlyLocalFavorites'),
-                    style: TextStyle(
-                      fontSize: 12,
-                      color: cs.onSurface.withValues(alpha: 0.65),
-                    ),
-                  ),
-                );
-              }
-              final item = items[index - 1];
-              return _FavoriteItem(
-                item: item,
-                editMode: _editMode,
-                selected: _selected.contains(item.bangumiUrl),
-                onTap: () {
-                  if (_editMode) {
-                    setState(() {
-                      if (!_selected.remove(item.bangumiUrl)) {
-                        _selected.add(item.bangumiUrl);
-                      }
-                    });
-                  } else {
-                    _openDetail(context, item);
-                  }
-                },
-                onRemove: () async {
-                  try {
-                    // 显式 remove（用户意图是删除，不能依赖 toggle 的读改写）。
-                    await ref
-                        .read(favoritesRepositoryProvider)
-                        .removeFavorite(
-                          sourcePackage: item.sourcePackage,
-                          bangumiUrl: item.bangumiUrl,
-                        );
-                    ref.invalidate(favoritesListProvider);
-                  } on Object catch (e) {
-                    AppLogger.w('me', 'remove favorite failed', e);
-                    if (!context.mounted) return;
-                    showAppToast(
-                      context,
-                      friendlyError(context, e),
-                      icon: Icons.error_outline,
-                    );
-                  }
-                },
+                ],
               );
-            },
-          );
-        },
+            }
+            // 懒构建（K-22）：收藏可有数百条，全量 ListView(children:) 会在
+            // 首帧构建全部行（含封面）。首行计数、末行页脚各占一格。
+            return ListView.builder(
+              physics: const AlwaysScrollableScrollPhysics(),
+              padding: const EdgeInsets.symmetric(
+                horizontal: AppTokens.space4,
+                vertical: AppTokens.space2,
+              ),
+              itemCount: items.length + 2,
+              itemBuilder: (context, index) {
+                if (index == 0) {
+                  return Padding(
+                    padding: const EdgeInsets.only(
+                      left: AppTokens.space1,
+                      bottom: AppTokens.space2,
+                    ),
+                    child: Text(
+                      FlutterI18n.translate(
+                        context,
+                        'me.totalFavorites',
+                        translationParams: {'count': '${items.length}'},
+                      ),
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: cs.onSurface.withValues(alpha: 0.65),
+                      ),
+                    ),
+                  );
+                }
+                if (index == items.length + 1) {
+                  return Padding(
+                    padding: const EdgeInsets.only(
+                      top: AppTokens.space6,
+                      left: AppTokens.space1,
+                    ),
+                    child: Text(
+                      FlutterI18n.translate(context, 'me.onlyLocalFavorites'),
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: cs.onSurface.withValues(alpha: 0.65),
+                      ),
+                    ),
+                  );
+                }
+                final item = items[index - 1];
+                return _FavoriteItem(
+                  item: item,
+                  editMode: _editMode,
+                  selected: _selected.contains(item.bangumiUrl),
+                  onTap: () {
+                    if (_editMode) {
+                      setState(() {
+                        if (!_selected.remove(item.bangumiUrl)) {
+                          _selected.add(item.bangumiUrl);
+                        }
+                      });
+                    } else {
+                      _openDetail(context, item);
+                    }
+                  },
+                  onRemove: () async {
+                    try {
+                      // 显式 remove（用户意图是删除，不能依赖 toggle 的读改写）。
+                      await ref
+                          .read(favoritesRepositoryProvider)
+                          .removeFavorite(
+                            sourcePackage: item.sourcePackage,
+                            bangumiUrl: item.bangumiUrl,
+                          );
+                      ref.invalidate(favoritesListProvider);
+                    } on Object catch (e) {
+                      AppLogger.w('me', 'remove favorite failed', e);
+                      if (!context.mounted) return;
+                      showAppToast(
+                        context,
+                        friendlyError(context, e),
+                        icon: Icons.error_outline,
+                      );
+                    }
+                  },
+                );
+              },
+            );
+          },
+        ),
       ),
     );
   }

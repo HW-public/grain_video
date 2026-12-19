@@ -50,102 +50,122 @@ class WatchHistoryPage extends ConsumerWidget {
           ),
         ],
       ),
-      body: AsyncView(
-        value: history,
-        loading: const SkeletonListRows(),
-        onRetry: () => ref.read(watchHistoryListProvider.notifier).refresh(),
-        builder: (context, items) {
-          if (items.isEmpty) {
-            return MeEmptyState(
-              icon: Icons.history,
-              title: FlutterI18n.translate(context, 'me.emptyHistoryTitle'),
-              hint: FlutterI18n.translate(context, 'me.emptyHistoryHint'),
-              actionLabel: FlutterI18n.translate(context, 'me.emptyGo'),
-              onAction: () => context.go(AppRoutes.home),
-            );
-          }
-          // 懒构建（K-22）：历史条目会持续累积，全量 ListView(children:)
-          // 首帧就把全部行（含封面）建出来。分组标题与条目一起编成槽位，
-          // 只有进入视口的行才真正构建。
-          final slots = _groupedSlots(items);
-          return ListView.builder(
-            padding: const EdgeInsets.symmetric(
-              horizontal: AppTokens.space4,
-              vertical: AppTokens.space2,
-            ),
-            itemCount: slots.length + 2,
-            itemBuilder: (context, index) {
-              if (index == 0) {
-                return Padding(
-                  padding: const EdgeInsets.only(
-                    left: AppTokens.space1,
-                    bottom: AppTokens.space2,
-                  ),
-                  child: Text(
-                    FlutterI18n.translate(
-                      context,
-                      'me.totalHistory',
-                      translationParams: {'count': '${items.length}'},
-                    ),
-                    style: TextStyle(
-                      fontSize: 12,
-                      color: cs.onSurface.withValues(alpha: 0.65),
+      body: RefreshIndicator(
+        color: cs.primary,
+        onRefresh: () => ref.read(watchHistoryListProvider.notifier).refresh(),
+        child: AsyncView(
+          value: history,
+          loading: const SkeletonListRows(),
+          onRetry: () => ref.read(watchHistoryListProvider.notifier).refresh(),
+          builder: (context, items) {
+            if (items.isEmpty) {
+              return CustomScrollView(
+                physics: const AlwaysScrollableScrollPhysics(),
+                slivers: [
+                  SliverFillRemaining(
+                    hasScrollBody: false,
+                    child: MeEmptyState(
+                      icon: Icons.history,
+                      title: FlutterI18n.translate(
+                        context,
+                        'me.emptyHistoryTitle',
+                      ),
+                      hint: FlutterI18n.translate(
+                        context,
+                        'me.emptyHistoryHint',
+                      ),
+                      actionLabel: FlutterI18n.translate(context, 'me.emptyGo'),
+                      onAction: () => context.go(AppRoutes.home),
                     ),
                   ),
-                );
-              }
-              if (index == slots.length + 1) {
-                return Padding(
-                  padding: const EdgeInsets.only(
-                    top: AppTokens.space6,
-                    left: AppTokens.space1,
-                  ),
-                  child: Text(
-                    FlutterI18n.translate(context, 'me.onlyLocalHistory'),
-                    style: TextStyle(
-                      fontSize: 12,
-                      color: cs.onSurface.withValues(alpha: 0.65),
-                    ),
-                  ),
-                );
-              }
-              final slot = slots[index - 1];
-              if (slot.isHeader) {
-                return Padding(
-                  padding: const EdgeInsets.fromLTRB(
-                    AppTokens.space1,
-                    AppTokens.space3,
-                    0,
-                    AppTokens.space1,
-                  ),
-                  child: Text(
-                    slot.label.startsWith('me.')
-                        ? FlutterI18n.translate(context, slot.label)
-                        : slot.label,
-                    style: TextStyle(
-                      fontSize: 13,
-                      fontWeight: FontWeight.w700,
-                      color: cs.onSurface,
-                    ),
-                  ),
-                );
-              }
-              final item = items[slot.index];
-              // 左滑露出删除按钮 → 点击 → 二次确认后移除。
-              return SwipeDeleteTile(
-                confirmTitleKey: 'me.deleteHistoryTitle',
-                confirmHintKey: 'me.deleteHistoryHint',
-                onDelete: () async =>
-                    ref.read(watchHistoryListProvider.notifier).remove(item.id),
-                child: _HistoryItem(
-                  item: item,
-                  isLatest: slot.index == 0,
-                  onTap: () => _play(context, item),
-                ),
+                ],
               );
-            },
-          );
-        },
+            }
+            // 懒构建（K-22）：历史条目会持续累积，全量 ListView(children:)
+            // 首帧就把全部行（含封面）建出来。分组标题与条目一起编成槽位，
+            // 只有进入视口的行才真正构建。
+            final slots = _groupedSlots(items);
+            return ListView.builder(
+              physics: const AlwaysScrollableScrollPhysics(),
+              padding: const EdgeInsets.symmetric(
+                horizontal: AppTokens.space4,
+                vertical: AppTokens.space2,
+              ),
+              itemCount: slots.length + 2,
+              itemBuilder: (context, index) {
+                if (index == 0) {
+                  return Padding(
+                    padding: const EdgeInsets.only(
+                      left: AppTokens.space1,
+                      bottom: AppTokens.space2,
+                    ),
+                    child: Text(
+                      FlutterI18n.translate(
+                        context,
+                        'me.totalHistory',
+                        translationParams: {'count': '${items.length}'},
+                      ),
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: cs.onSurface.withValues(alpha: 0.65),
+                      ),
+                    ),
+                  );
+                }
+                if (index == slots.length + 1) {
+                  return Padding(
+                    padding: const EdgeInsets.only(
+                      top: AppTokens.space6,
+                      left: AppTokens.space1,
+                    ),
+                    child: Text(
+                      FlutterI18n.translate(context, 'me.onlyLocalHistory'),
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: cs.onSurface.withValues(alpha: 0.65),
+                      ),
+                    ),
+                  );
+                }
+                final slot = slots[index - 1];
+                if (slot.isHeader) {
+                  return Padding(
+                    padding: const EdgeInsets.fromLTRB(
+                      AppTokens.space1,
+                      AppTokens.space3,
+                      0,
+                      AppTokens.space1,
+                    ),
+                    child: Text(
+                      slot.label.startsWith('me.')
+                          ? FlutterI18n.translate(context, slot.label)
+                          : slot.label,
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w700,
+                        color: cs.onSurface,
+                      ),
+                    ),
+                  );
+                }
+                final item = items[slot.index];
+                // 左滑露出删除按钮 → 点击 → 二次确认后移除。
+                return SwipeDeleteTile(
+                  confirmTitleKey: 'me.deleteHistoryTitle',
+                  confirmHintKey: 'me.deleteHistoryHint',
+                  onDelete: () async => ref
+                      .read(watchHistoryListProvider.notifier)
+                      .remove(item.id),
+                  child: _HistoryItem(
+                    item: item,
+                    isLatest: slot.index == 0,
+                    onTap: () => _play(context, item),
+                  ),
+                );
+              },
+            );
+          },
+        ),
       ),
     );
   }

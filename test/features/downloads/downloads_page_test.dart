@@ -121,4 +121,43 @@ void main() {
     await tester.pump();
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets('空态下拉刷新重新读取下载列表', (tester) async {
+    final db = AppDatabase.forTesting(NativeDatabase.memory());
+    addTearDown(db.close);
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          databaseProvider.overrideWithValue(db),
+          installedPluginPackagesProvider.overrideWithValue({
+            'com.example.fake',
+          }),
+        ],
+        child: MaterialApp(
+          localizationsDelegates: [
+            FlutterI18nDelegate(
+              translationLoader: FileTranslationLoader(
+                basePath: 'assets/l10n',
+                fallbackFile: 'zh',
+                useCountryCode: false,
+              ),
+            ),
+            GlobalMaterialLocalizations.delegate,
+            GlobalWidgetsLocalizations.delegate,
+            GlobalCupertinoLocalizations.delegate,
+          ],
+          supportedLocales: const [Locale('zh')],
+          home: const DownloadsPage(),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.drag(find.byType(Scrollable), const Offset(0, 300));
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(find.byType(RefreshIndicator), findsOneWidget);
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+  });
 }
