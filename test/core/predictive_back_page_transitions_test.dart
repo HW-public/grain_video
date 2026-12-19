@@ -265,4 +265,99 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byKey(pageBKey), findsNothing);
   });
+
+  testWidgets('fadeOnPush 模式入场纯淡入，手势返回跟手缩小且不插透明度层', (tester) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+
+    const pageBKey = ValueKey('fade_on_push_page');
+    final router = GoRouter(
+      routes: [
+        GoRoute(
+          path: '/',
+          builder: (context, state) => Scaffold(
+            body: TextButton(
+              onPressed: () => context.push('/player'),
+              child: const Text('push'),
+            ),
+          ),
+        ),
+        GoRoute(
+          path: '/player',
+          pageBuilder: (context, state) => CustomTransitionPage<void>(
+            key: state.pageKey,
+            transitionDuration: const Duration(milliseconds: 260),
+            reverseTransitionDuration: const Duration(milliseconds: 200),
+            transitionsBuilder:
+                (context, animation, secondaryAnimation, child) {
+                  return PredictiveBackTransition(
+                    route: ModalRoute.of(context)! as PageRoute<dynamic>,
+                    animation: animation,
+                    secondaryAnimation: secondaryAnimation,
+                    fadeOnPush: true,
+                    child: child,
+                  );
+                },
+            child: const Scaffold(key: pageBKey, body: SizedBox.expand()),
+          ),
+        ),
+      ],
+    );
+
+    await tester.pumpWidget(
+      MaterialApp.router(theme: AppTheme.light(), routerConfig: router),
+    );
+    await tester.tap(find.text('push'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 80));
+    expect(
+      tester
+          .widget<FadeTransition>(
+            find.ancestor(
+              of: find.byKey(pageBKey),
+              matching: find.byType(FadeTransition),
+            ),
+          )
+          .opacity
+          .value,
+      lessThan(1.0),
+    );
+    await tester.pumpAndSettle();
+    expect(
+      find.ancestor(of: find.byKey(pageBKey), matching: find.byType(Transform)),
+      findsNothing,
+    );
+
+    await sendBackEvent('startBackGesture', const {
+      'touchOffset': [5.0, 300.0],
+      'progress': 0.0,
+      'swipeEdge': 0,
+    });
+    await sendBackEvent('updateBackGestureProgress', const {
+      'touchOffset': [120.0, 300.0],
+      'progress': 0.4,
+      'swipeEdge': 0,
+    });
+    await tester.pump();
+
+    final scale = tester
+        .widgetList<Transform>(
+          find.ancestor(
+            of: find.byKey(pageBKey),
+            matching: find.byType(Transform),
+          ),
+        )
+        .first
+        .transform
+        .storage[0];
+    expect(scale, closeTo(1.0 - 0.06 * 0.4, 1e-6));
+    expect(
+      find.ancestor(of: find.byKey(pageBKey), matching: find.byType(Opacity)),
+      findsNothing,
+    );
+
+    await sendBackEvent('commitBackGesture');
+    await tester.pumpAndSettle();
+    expect(find.byKey(pageBKey), findsNothing);
+  });
 }

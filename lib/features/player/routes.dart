@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../core/routes.dart';
+import '../../core/theme/predictive_back_page_transitions.dart';
 import 'pages/player_page.dart';
 import 'providers/player_providers.dart';
 
@@ -18,6 +19,7 @@ final List<RouteBase> playerRoutes = [
     // 主页/列表 → 播放页只做淡入，缩放交给 Hero 完成。
     // 整页 ScaleTransition 会让 Hero 落点随页面缩放漂移（飞行结束对不齐
     // 视频区，能看到一跳），故不再叠加页面缩放。
+    // 边缘手势返回走跟手缩小+圆角，全程保留视频层不销毁。
     pageBuilder: (context, state) {
       final q = state.uri.queryParameters;
       return CustomTransitionPage<void>(
@@ -25,12 +27,13 @@ final List<RouteBase> playerRoutes = [
         transitionDuration: const Duration(milliseconds: 260),
         reverseTransitionDuration: const Duration(milliseconds: 200),
         transitionsBuilder: (context, animation, secondaryAnimation, child) {
-          final curved = CurvedAnimation(
-            parent: animation,
-            curve: Curves.easeOutCubic,
-            reverseCurve: Curves.easeInCubic,
+          return PredictiveBackTransition(
+            route: ModalRoute.of(context)! as PageRoute<dynamic>,
+            animation: animation,
+            secondaryAnimation: secondaryAnimation,
+            fadeOnPush: true,
+            child: child,
           );
-          return FadeTransition(opacity: curved, child: child);
         },
         child: PlayerPage(
           args: PlayerArgs(

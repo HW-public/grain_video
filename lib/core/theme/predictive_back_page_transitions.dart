@@ -26,7 +26,7 @@ class AppPredictiveBackPageTransitionsBuilder extends PageTransitionsBuilder {
     Animation<double> secondaryAnimation,
     Widget child,
   ) {
-    return _AppPredictiveBackTransition(
+    return PredictiveBackTransition(
       route: route,
       animation: animation,
       secondaryAnimation: secondaryAnimation,
@@ -35,31 +35,38 @@ class AppPredictiveBackPageTransitionsBuilder extends PageTransitionsBuilder {
   }
 }
 
-class _AppPredictiveBackTransition extends StatefulWidget {
-  const _AppPredictiveBackTransition({
+/// 可复用的预测性返回转场包装器，供自定义 `Page`（如播放页）接入同一套手势转场。
+///
+/// [fadeOnPush] 为 true 时，非跟手场景保留 260ms 淡入，手势返回期间不插入透明度层，
+/// 避免播放器表面重建或黑闪。
+class PredictiveBackTransition extends StatefulWidget {
+  const PredictiveBackTransition({
+    super.key,
     required this.route,
     required this.animation,
     required this.secondaryAnimation,
     required this.child,
+    this.fadeOnPush = false,
   });
 
   final PageRoute<dynamic> route;
   final Animation<double> animation;
   final Animation<double> secondaryAnimation;
   final Widget child;
+  final bool fadeOnPush;
 
   @override
-  State<_AppPredictiveBackTransition> createState() =>
-      _AppPredictiveBackTransitionState();
+  State<PredictiveBackTransition> createState() =>
+      _PredictiveBackTransitionState();
 }
 
-class _AppPredictiveBackTransitionState
-    extends State<_AppPredictiveBackTransition>
+class _PredictiveBackTransitionState extends State<PredictiveBackTransition>
     with WidgetsBindingObserver, SingleTickerProviderStateMixin {
   static const _releaseDuration = Duration(milliseconds: 180);
 
   late final AnimationController _releaseController;
   late final CurvedAnimation _releaseCurve;
+  late final CurvedAnimation _fadeCurve;
 
   bool _gestureActive = false;
   bool _backGestureInFlight = false;
@@ -81,6 +88,11 @@ class _AppPredictiveBackTransitionState
       parent: _releaseController,
       curve: Curves.easeOutCubic,
     );
+    _fadeCurve = CurvedAnimation(
+      parent: widget.animation,
+      curve: Curves.easeOutCubic,
+      reverseCurve: Curves.easeInCubic,
+    );
     _releaseController.addStatusListener(_handleReleaseStatus);
   }
 
@@ -92,6 +104,7 @@ class _AppPredictiveBackTransitionState
 
   @override
   void dispose() {
+    _fadeCurve.dispose();
     _releaseController.removeStatusListener(_handleReleaseStatus);
     _releaseCurve.dispose();
     _releaseController.dispose();
@@ -150,10 +163,15 @@ class _AppPredictiveBackTransitionState
     final routeAnim = widget.animation;
     final secondaryAnim = widget.secondaryAnimation;
     final motionEnabled = !MediaQuery.disableAnimationsOf(context);
+    final useCardMotion =
+        motionEnabled &&
+        (_backGestureInFlight || (!widget.fadeOnPush && routeAnim.value < 1.0));
 
-    if (motionEnabled && (_backGestureInFlight || routeAnim.value < 1.0)) {
-      return AnimatedBuilder(
+    Widget content = widget.child;
+    if (useCardMotion) {
+      content = AnimatedBuilder(
         animation: Listenable.merge([routeAnim, _releaseCurve]),
+        child: content,
         builder: (context, child) {
           final t = _gestureActive
               ? clampDouble(1.0 - routeAnim.value, 0.0, 1.0)
@@ -199,22 +217,24 @@ class _AppPredictiveBackTransitionState
           }
           return card;
         },
-        child: _buildUnderlyingLayer(context, secondaryAnim),
       );
+    } else if (widget.fadeOnPush) {
+      content = FadeTransition(opacity: _fadeCurve, child: content);
     }
 
-    return _buildUnderlyingLayer(context, secondaryAnim);
+    return _buildUnderlyingLayer(context, secondaryAnim, child: content);
   }
 
   /// 底层页随覆盖程度做 0.97→1.0 景深缩放，并叠加轻微暗色遮罩。
   Widget _buildUnderlyingLayer(
     BuildContext context,
-    Animation<double> secondaryAnim,
-  ) {
+    Animation<double> secondaryAnim, {
+    required Widget child,
+  }) {
     final motionEnabled = !MediaQuery.disableAnimationsOf(context);
     return AnimatedBuilder(
       animation: secondaryAnim,
-      child: widget.child,
+      child: child,
       builder: (context, child) {
         final covered = clampDouble(secondaryAnim.value, 0.0, 1.0);
         if (covered <= 0.001) return child!;
