@@ -38,8 +38,8 @@ cp -r jniLibs/* ../android/src/main/jniLibs/   # 16KB 对齐产物
 要求：Rust（`aarch64-linux-android` / `armv7-linux-androideabi` /
 `x86_64-linux-android` target）、`cargo-ndk`、NDK r28+。
 
-脚本行为：arm64-v8a / x86_64 用 wasmtime 后端；armeabi-v7a 用 wasmi 后端
-（wasmtime 不支持 armv7），并同步切换 `src/api.rs`。
+脚本行为：arm64-v8a / x86_64 走 Cranelift 编译；armeabi-v7a 由 wasmtime 51
+自动选择内置 Pulley 解释器，三 ABI 共用同一套实现。
 
 ### 产物
 

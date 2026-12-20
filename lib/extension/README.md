@@ -20,8 +20,8 @@
   guest 在预算附近被 trap，不影响宿主与其他插件；
 - **内存上限** 16 MiB：超出即 `memory.grow` 失败 → `SandboxError`。
 
-不再开启 fuel 指令计量：armv7/wasmi 已决策不做，现存 ABI（arm64/x86_64）
-都是 wasmtime，epoch 全覆盖，省下约 8% 的指令计数开销。
+不再开启 fuel 指令计量：arm64-v8a / x86_64 / armeabi-v7a 均为 wasmtime 51
+（armv7 走 Pulley 解释器），epoch 全覆盖，省下约 8% 的指令计数开销。
 
 SSRF 收窄（`allowedHosts`）对 v1 插件已由 metadata 的 `permissions.net`
 自动接管；v0.2 插件按需开启 `enforceMetadata`。
@@ -57,7 +57,6 @@ final stream = await mgr.callWatch(plugins.first, detail!.episodes.first.url);
 
 ## Android 状态
 
-Windows/macOS/Linux 经 grain_engine 内嵌原生库零配置运行。
-Android 需 `libgrain_wasm_dart.so` 进 APK（插件化打包，见 grain_engine
-Roadmap）；在此之前扩展功能仅桌面端可用，Android 端装载会抛
-`UnsupportedError`（grain_wasm 查找失败）。
+Windows/macOS/Linux 与 Android 均经 grain_engine 内嵌原生库零配置运行：
+Android 由插件模块 `android/src/main/jniLibs/` 随包分发
+arm64-v8a / armeabi-v7a / x86_64 三个 ABI（16KB 页对齐）。

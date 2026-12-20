@@ -36,15 +36,13 @@ android {
         targetSdk = 36
         versionCode = flutter.versionCode
         versionName = flutter.versionName
-        // grain_engine v1.1.0 起不再提供 armeabi-v7a 原生库
-        // （wasmi 后端已决策不做，构建脚本对该 ABI 退出码 2）。
-        // 不打进 APK 可避免 32 位设备装上后 libgrain_wasm_dart.so
-        // 缺失导致插件全部装载失败。
+        // grain_engine v1.3.0 起提供 arm64-v8a / armeabi-v7a / x86_64 三 ABI
+        // 原生库（armv7 为 wasmtime Pulley 解释器）。
         // --split-per-abi 由 Flutter 插件自行管理 ABI，此时设置 ndk.abiFilters
         // 会与 AGP splits 冲突，故仅在非分包构建时显式声明。
         if (project.findProperty("split-per-abi")?.toString()?.toBoolean() != true) {
             ndk {
-                abiFilters += listOf("arm64-v8a", "x86_64")
+                abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64")
             }
         }
     }
@@ -92,13 +90,9 @@ android {
     }
 
     // Android 15+ 16KB 页大小合规：原生库以未压缩 + 16KB 页对齐方式打包。
-    // 同时排除不受支持的 32 位 ARM 原生库：grain_engine v1.1.0 起不再提供
-    // armeabi-v7a（wasmi 后端已决策不做），Flutter Gradle 插件会在
-    // defaultConfig 之后重设 abiFilters，因此只能在这里按路径排除。
     packagingOptions {
         jniLibs {
             useLegacyPackaging = false
-            excludes += setOf("lib/armeabi-v7a/**", "lib/armeabi/**")
         }
     }
 }

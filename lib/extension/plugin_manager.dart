@@ -455,8 +455,8 @@ class PluginEntry {
     final plugin = await GrainPlugin.instantiate(
       wasmPath,
       // 死循环防护由 epoch 中断（按墙钟）承担，不再开 fuel 指令计量：
-      // armv7/wasmi 已决策不做，现存 ABI（arm64/x86_64）都是 wasmtime，
-      // epoch 全覆盖；省下 fuel 计数的约 8% 指令开销。
+      // 三个 ABI 均为 wasmtime 51（armv7 走 Pulley），epoch 全覆盖，
+      // 省下 fuel 计数的约 8% 指令开销。
       epochInterruption: true,
       // 单实例线性内存上限：插件 metadata 声明时引擎自动生效，
       // 这里显式给同值兜底（未声明也不会无上限）。

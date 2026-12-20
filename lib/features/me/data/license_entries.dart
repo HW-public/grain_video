@@ -686,7 +686,7 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.''',
     LicenseEntry(
       id: 'grain_engine',
       name: 'grain_engine',
-      version: '1.2.0',
+      version: '1.3.0',
       descKey: 'me.licenseDescGrainEngine',
       mark: '禾',
       tone: LicenseTone.mint,
