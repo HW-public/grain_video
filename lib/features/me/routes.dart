@@ -10,6 +10,7 @@ import 'pages/cache_clear_page.dart';
 import 'pages/favorites_page.dart';
 import 'pages/feedback_page.dart';
 import 'pages/follows_page.dart';
+import 'pages/help_center_page.dart';
 import 'pages/licenses_page.dart';
 import 'pages/license_detail_page.dart';
 import 'data/license_entries.dart';
@@ -30,6 +31,7 @@ abstract final class MeRoutes {
   static const String settingsProxy = '/me/settings/proxy';
   static const String settingsCache = '/me/settings/cache';
   static const String about = '/me/about';
+  static const String help = AppRoutes.meHelp;
   static const String feedback = '/me/feedback';
   static const String licenses = '/me/licenses';
   static String licenseDetailFor(String id) => '$licenses/$id';
@@ -73,6 +75,10 @@ final List<RouteBase> meSubRoutes = [
   MaterialGoRoute(
     path: MeRoutes.about,
     builder: (context, state) => const AboutPage(),
+  ),
+  MaterialGoRoute(
+    path: MeRoutes.help,
+    builder: (context, state) => const HelpCenterPage(),
   ),
   MaterialGoRoute(
     path: MeRoutes.feedback,

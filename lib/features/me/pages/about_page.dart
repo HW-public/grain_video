@@ -75,6 +75,12 @@ class AboutPage extends StatelessWidget {
                 ),
               ),
               MeListRow(
+                key: const Key('about-help'),
+                icon: Icons.help_outline,
+                title: FlutterI18n.translate(context, 'me.aboutHelp'),
+                onTap: () => context.push(MeRoutes.help),
+              ),
+              MeListRow(
                 icon: Icons.feedback_outlined,
                 title: FlutterI18n.translate(context, 'me.aboutFeedback'),
                 // 帧 142:99：应用内反馈表单（提交跳 GitHub 预填 issue）。

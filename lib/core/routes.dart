@@ -13,5 +13,6 @@ abstract final class AppRoutes {
   static const player = '/player';
   static const me = '/me';
   static const meFollows = '/me/follows';
+  static const meHelp = '/me/help';
   static const extensions = '/extensions';
 }

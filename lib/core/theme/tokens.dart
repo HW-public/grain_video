@@ -230,6 +230,26 @@ abstract final class AppTokens {
   static const Color feedbackBlueInk = Color(0xFF3B82C4);
   static const Color feedbackPurpleInk = Color(0xFF7A6FA8);
 
+  // ---- 帮助中心页（Figma 320:14544） ----
+
+  /// 页面底色。
+  static const Color helpPageBg = Color(0xFFF4FAF7);
+
+  /// 搜索框、未选中分类胶囊、FAQ 卡描边 / 行分隔线。
+  static const Color helpBorder = Color(0xFFE4EAE7);
+
+  /// 选中分类胶囊、步骤序号圆托、底部反馈卡底色。
+  static const Color helpMintSoft = Color(0xFFE5F8EF);
+
+  /// 选中分类胶囊 / 反馈按钮描边。
+  static const Color helpMintBorder = Color(0xFF6DE4B4);
+
+  /// 展开问答底 / 未展开分类标签胶囊底。
+  static const Color helpTintBg = Color(0xFFF8FCFA);
+
+  /// 选中文字 / 展开问题与标签 / 反馈标题与按钮文字。
+  static const Color helpMintInk = Color(0xFF1F9E6E);
+
   // ---- 运行日志页（Figma 320:15888） ----
 
   /// 页面底色。

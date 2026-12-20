@@ -2,10 +2,12 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_i18n/flutter_i18n.dart';
+import 'package:go_router/go_router.dart';
 import 'package:open_filex/open_filex.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../exceptions/error_text.dart';
+import '../routes.dart';
 import '../services/app_logger.dart';
 import '../theme/tokens.dart';
 import '../widgets/app_dialog.dart';
@@ -431,6 +433,20 @@ class _AppUpdateDialogState extends State<AppUpdateDialog> {
   }
 
   Future<void> _openHelp() async {
+    // 应用内帮助中心压在强制更新弹窗之上，返回后回到弹窗继续更新。
+    final router = GoRouter.maybeOf(context);
+    if (router != null) {
+      try {
+        unawaited(
+          router.push<void>(AppRoutes.meHelp).catchError((Object e) {
+            AppLogger.w('update', 'open in-app help failed', e);
+          }),
+        );
+        return;
+      } on Object catch (e) {
+        AppLogger.w('update', 'open in-app help failed', e);
+      }
+    }
     try {
       await launchUrl(
         Uri.parse('https://github.com/HW-public/grain_video/issues'),
