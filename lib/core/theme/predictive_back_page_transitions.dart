@@ -3,9 +3,10 @@ import 'dart:ui' show clampDouble, lerpDouble;
 import 'package:flutter/services.dart' show PredictiveBackEvent, SwipeEdge;
 import 'package:material_ui/material_ui.dart';
 
-/// Android 预测性返回转场：当前页以卡片形式浮起（线性跟手缩放至 0.94、
-/// 顺滑动方向轻移 4% 屏宽、展开 24dp 圆角与柔和投影），底层页由 0.97 同步
-/// 归位至 1.0 并淡出暗色遮罩；松手后按 180ms 减速曲线从当前进度无缝收尾或回弹。
+/// Android 预测性返回转场：预测性返回手势期间当前页以卡片形式浮起
+/// （线性跟手缩放至 0.94、顺滑动方向轻移 4% 屏宽、展开 24dp 圆角与柔和投影），
+/// 底层页保持静止；松手后按 180ms 减速曲线从当前进度无缝收尾或回弹。
+/// 非手势的压栈/出栈只做淡入淡出，不套用卡片缩放，也不驱动底层页移动。
 ///
 /// 直接监听 [WidgetsBindingObserver] 的返回手势事件，避免不同 Flutter 版本下
 /// 内置转场对手势进度与屏幕圆角读取不一致导致的效果缺失。
@@ -29,7 +30,6 @@ class AppPredictiveBackPageTransitionsBuilder extends PageTransitionsBuilder {
     return PredictiveBackTransition(
       route: route,
       animation: animation,
-      secondaryAnimation: secondaryAnimation,
       child: child,
     );
   }
@@ -37,23 +37,19 @@ class AppPredictiveBackPageTransitionsBuilder extends PageTransitionsBuilder {
 
 /// 可复用的预测性返回转场包装器，供自定义 `Page`（如播放页）接入同一套手势转场。
 ///
-/// [fadeOnPush] 为 true 时，非跟手场景保留 260ms 淡入，手势返回期间不插入透明度层，
-/// 避免播放器表面重建或黑闪。
+/// 预测性返回手势期间不插入透明度层，避免播放器表面重建或黑闪；
+/// 非手势的压栈/出栈按路由自身时长做淡入淡出。
 class PredictiveBackTransition extends StatefulWidget {
   const PredictiveBackTransition({
     super.key,
     required this.route,
     required this.animation,
-    required this.secondaryAnimation,
     required this.child,
-    this.fadeOnPush = false,
   });
 
   final PageRoute<dynamic> route;
   final Animation<double> animation;
-  final Animation<double> secondaryAnimation;
   final Widget child;
-  final bool fadeOnPush;
 
   @override
   State<PredictiveBackTransition> createState() =>
@@ -161,38 +157,30 @@ class _PredictiveBackTransitionState extends State<PredictiveBackTransition>
   @override
   Widget build(BuildContext context) {
     final routeAnim = widget.animation;
-    final secondaryAnim = widget.secondaryAnimation;
     final motionEnabled = !MediaQuery.disableAnimationsOf(context);
-    final useCardMotion =
-        motionEnabled &&
-        (_backGestureInFlight || (!widget.fadeOnPush && routeAnim.value < 1.0));
-
     Widget content = widget.child;
-    if (useCardMotion) {
-      content = AnimatedBuilder(
+
+    if (_backGestureInFlight) {
+      if (!motionEnabled) return content;
+      return AnimatedBuilder(
         animation: Listenable.merge([routeAnim, _releaseCurve]),
         child: content,
         builder: (context, child) {
           final t = _gestureActive
               ? clampDouble(1.0 - routeAnim.value, 0.0, 1.0)
-              : _backGestureInFlight
-              ? lerpDouble(
+              : lerpDouble(
                   _releaseStartT,
                   _releaseCommitted ? 1.0 : 0.0,
                   _releaseCurve.value,
-                )!
-              : clampDouble(1.0 - routeAnim.value, 0.0, 1.0);
+                )!;
           if (t <= 0.0) return child!;
 
           final width = MediaQuery.widthOf(context);
           final scale = 1.0 - 0.06 * t;
           final radius = 24.0 * t;
           final dx = _swipeDirection * width * 0.04 * t;
-          final opacity = _backGestureInFlight
-              ? 1.0
-              : clampDouble(routeAnim.value * 2.0, 0.0, 1.0);
 
-          Widget card = DecoratedBox(
+          final Widget card = DecoratedBox(
             decoration: BoxDecoration(
               borderRadius: BorderRadius.circular(radius),
               boxShadow: [
@@ -208,58 +196,14 @@ class _PredictiveBackTransitionState extends State<PredictiveBackTransition>
               child: child,
             ),
           );
-          card = Transform.translate(
+          return Transform.translate(
             offset: Offset(dx, 0),
             child: Transform.scale(scale: scale, child: card),
           );
-          if (opacity < 1.0) {
-            card = Opacity(opacity: opacity, child: card);
-          }
-          return card;
         },
       );
-    } else if (widget.fadeOnPush) {
-      content = FadeTransition(opacity: _fadeCurve, child: content);
     }
 
-    return _buildUnderlyingLayer(context, secondaryAnim, child: content);
-  }
-
-  /// 底层页随覆盖程度做 0.97→1.0 景深缩放，并叠加轻微暗色遮罩。
-  Widget _buildUnderlyingLayer(
-    BuildContext context,
-    Animation<double> secondaryAnim, {
-    required Widget child,
-  }) {
-    final motionEnabled = !MediaQuery.disableAnimationsOf(context);
-    return AnimatedBuilder(
-      animation: secondaryAnim,
-      child: child,
-      builder: (context, child) {
-        final covered = clampDouble(secondaryAnim.value, 0.0, 1.0);
-        if (covered <= 0.001) return child!;
-
-        final scrim = ColoredBox(
-          color: Colors.black.withValues(alpha: 0.16 * covered),
-        );
-        if (!motionEnabled) {
-          return Stack(
-            fit: StackFit.passthrough,
-            children: [
-              child!,
-              Positioned.fill(child: scrim),
-            ],
-          );
-        }
-
-        return Stack(
-          fit: StackFit.passthrough,
-          children: [
-            Transform.scale(scale: 1.0 - 0.03 * covered, child: child),
-            Positioned.fill(child: scrim),
-          ],
-        );
-      },
-    );
+    return FadeTransition(opacity: _fadeCurve, child: content);
   }
 }

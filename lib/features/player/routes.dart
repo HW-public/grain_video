@@ -30,8 +30,6 @@ final List<RouteBase> playerRoutes = [
           return PredictiveBackTransition(
             route: ModalRoute.of(context)! as PageRoute<dynamic>,
             animation: animation,
-            secondaryAnimation: secondaryAnimation,
-            fadeOnPush: true,
             child: child,
           );
         },

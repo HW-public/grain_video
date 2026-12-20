@@ -202,6 +202,128 @@ void main() {
     expect(find.byKey(const ValueKey('second')), findsNothing);
   });
 
+  testWidgets('三级页普通压栈纯淡入，返回手势只驱动顶层卡片，底层二级页保持静止', (tester) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+
+    const firstKey = ValueKey('first');
+    const secondKey = ValueKey('second');
+    const thirdKey = ValueKey('third');
+    final router = GoRouter(
+      routes: [
+        MaterialGoRoute(
+          path: '/',
+          builder: (context, state) => Scaffold(
+            key: firstKey,
+            body: TextButton(
+              onPressed: () => context.push('/second'),
+              child: const Text('push second'),
+            ),
+          ),
+        ),
+        MaterialGoRoute(
+          path: '/second',
+          builder: (context, state) => Scaffold(
+            key: secondKey,
+            body: TextButton(
+              onPressed: () => context.push('/third'),
+              child: const Text('push third'),
+            ),
+          ),
+        ),
+        MaterialGoRoute(
+          path: '/third',
+          builder: (context, state) =>
+              const Scaffold(key: thirdKey, body: SizedBox.expand()),
+        ),
+      ],
+    );
+
+    Iterable<Transform> scaledTransformsOf(Key key) => tester
+        .widgetList<Transform>(
+          find.ancestor(
+            of: find.byKey(key, skipOffstage: false),
+            matching: find.byType(Transform, skipOffstage: false),
+          ),
+        )
+        .where((t) => t.transform.storage[0] < 1.0);
+
+    double fadeOpacityOf(Key key) => tester
+        .widget<FadeTransition>(
+          find.ancestor(
+            of: find.byKey(key, skipOffstage: false),
+            matching: find.byType(FadeTransition, skipOffstage: false),
+          ),
+        )
+        .opacity
+        .value;
+
+    await tester.pumpWidget(
+      MaterialApp.router(theme: AppTheme.light(), routerConfig: router),
+    );
+    await tester.tap(find.text('push second'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('push third'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 80));
+
+    // 进入三级页：纯淡入，不套用卡片缩放/圆角/位移。
+    expect(scaledTransformsOf(thirdKey), isEmpty);
+    expect(fadeOpacityOf(thirdKey), lessThan(1.0));
+    expect(fadeOpacityOf(thirdKey), greaterThan(0.0));
+
+    await tester.pumpAndSettle();
+    expect(scaledTransformsOf(thirdKey), isEmpty);
+    expect(scaledTransformsOf(secondKey), isEmpty);
+    expect(fadeOpacityOf(thirdKey), 1.0);
+
+    await sendBackEvent('startBackGesture', const {
+      'touchOffset': [5.0, 300.0],
+      'progress': 0.0,
+      'swipeEdge': 0,
+    });
+    await sendBackEvent('updateBackGestureProgress', const {
+      'touchOffset': [120.0, 300.0],
+      'progress': 0.4,
+      'swipeEdge': 0,
+    });
+    await tester.pump();
+
+    // 顶层卡片跟手缩放，二级页保持静止（无缩放 Transform）。
+    expect(scaledTransformsOf(thirdKey), hasLength(1));
+    expect(
+      scaledTransformsOf(thirdKey).first.transform.storage[0],
+      closeTo(1.0 - 0.06 * 0.4, 1e-6),
+    );
+    expect(scaledTransformsOf(secondKey), isEmpty);
+
+    // 取消手势后回到原状，二级页保持静止。
+    await sendBackEvent('cancelBackGesture');
+    await tester.pumpAndSettle();
+    expect(scaledTransformsOf(thirdKey), isEmpty);
+    expect(scaledTransformsOf(secondKey), isEmpty);
+    expect(find.byKey(secondKey, skipOffstage: false), findsOneWidget);
+
+    // 提交手势后三级页出栈，二级页成为顶层且保持静止。
+    await sendBackEvent('startBackGesture', const {
+      'touchOffset': [5.0, 300.0],
+      'progress': 0.0,
+      'swipeEdge': 0,
+    });
+    await sendBackEvent('updateBackGestureProgress', const {
+      'touchOffset': [300.0, 300.0],
+      'progress': 0.9,
+      'swipeEdge': 0,
+    });
+    await tester.pump();
+    expect(scaledTransformsOf(secondKey), isEmpty);
+    await sendBackEvent('commitBackGesture');
+    await tester.pumpAndSettle();
+    expect(find.byKey(thirdKey), findsNothing);
+    expect(scaledTransformsOf(secondKey), isEmpty);
+    expect(find.byKey(secondKey), findsOneWidget);
+  });
+
   testWidgets('快速甩动立即松手时缩放连续且不突变透明度', (tester) async {
     debugDefaultTargetPlatformOverride = TargetPlatform.android;
     addTearDown(() => debugDefaultTargetPlatformOverride = null);
@@ -266,7 +388,7 @@ void main() {
     expect(find.byKey(pageBKey), findsNothing);
   });
 
-  testWidgets('fadeOnPush 模式入场纯淡入，手势返回跟手缩小且不插透明度层', (tester) async {
+  testWidgets('普通压栈纯淡入，手势返回跟手缩小且不插透明度层', (tester) async {
     debugDefaultTargetPlatformOverride = TargetPlatform.android;
     addTearDown(() => debugDefaultTargetPlatformOverride = null);
 
@@ -293,8 +415,6 @@ void main() {
                   return PredictiveBackTransition(
                     route: ModalRoute.of(context)! as PageRoute<dynamic>,
                     animation: animation,
-                    secondaryAnimation: secondaryAnimation,
-                    fadeOnPush: true,
                     child: child,
                   );
                 },
@@ -321,6 +441,10 @@ void main() {
           .opacity
           .value,
       lessThan(1.0),
+    );
+    expect(
+      find.ancestor(of: find.byKey(pageBKey), matching: find.byType(Transform)),
+      findsNothing,
     );
     await tester.pumpAndSettle();
     expect(
