@@ -96,7 +96,10 @@ class _SearchPageState extends ConsumerState<SearchPage> {
     final keyword = ref.watch(searchKeywordProvider);
 
     return Scaffold(
+      // 底部不避让悬浮底导：列表内容延伸到底栏下方（与首页一致），
+      // 滚动余量由列表自身底部 padding 留出。
       body: SafeArea(
+        bottom: false,
         child: Column(
           children: [
             SearchInputBar(
@@ -119,7 +122,6 @@ class _SearchPageState extends ConsumerState<SearchPage> {
                   ? const _HistoryView(scrollable: true)
                   : _ResultStateView(keyword: keyword),
             ),
-            const SizedBox(height: AppBottomNav.totalHeight),
           ],
         ),
       ),
@@ -245,7 +247,10 @@ class _HistoryViewState extends ConsumerState<_HistoryView> {
       ),
     ];
     if (widget.scrollable) {
-      return ListView(padding: EdgeInsets.zero, children: children);
+      return ListView(
+        padding: const EdgeInsets.only(bottom: AppBottomNav.totalHeight),
+        children: children,
+      );
     }
     return ListView(
       padding: EdgeInsets.zero,
@@ -435,11 +440,12 @@ class _ResultView extends ConsumerWidget {
                                 columnGap * (columns - 1)) /
                             columns;
                         return MasonryGridView.count(
+                          // 底部预留悬浮底导高度：末行可滚到底栏上方，滚动时内容从底栏下穿过。
                           padding: const EdgeInsets.fromLTRB(
                             padding,
                             9,
                             padding,
-                            padding,
+                            AppBottomNav.totalHeight,
                           ),
                           crossAxisCount: columns,
                           mainAxisSpacing: 15,
