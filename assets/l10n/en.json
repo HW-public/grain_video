@@ -183,6 +183,7 @@
     "aboutChecking": "Checking for updates…",
     "aboutUpToDate": "Already up to date",
     "aboutUpToDateToast": "Already up to date",
+    "aboutUpdateAvailable": "New version v{version} available",
     "aboutGithub": "GitHub",
     "aboutFeedback": "Feedback",
     "aboutLicense": "Open-source licenses",

@@ -68,6 +68,7 @@ void main() {
   tearDown(() {
     AppUpdater.debugFetchOverride = null;
     manualUpdateChecking.value = false;
+    availableUpdate.value = null;
     messenger.setMockMethodCallHandler(_packageInfoChannel, null);
   });
 
@@ -259,4 +260,45 @@ void main() {
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets(
+    'available update shows version in row and resets when up to date',
+    (tester) async {
+      // setUp 里模拟的当前版本为 1.4.0
+      var latestTag = 'v9.9.9';
+      AppUpdater.debugFetchOverride = () async => AppRelease(
+        tagName: latestTag,
+        notes: '- feat: 新版本',
+        apkUrl: 'https://example.com/app.apk',
+        force: false,
+      );
+
+      await tester.pumpWidget(_buildApp());
+      await tester.pumpAndSettle();
+
+      final row = find.byKey(const Key('about-check-update'));
+      Finder rowText(String text) =>
+          find.descendant(of: row, matching: find.text(text));
+
+      await tester.tap(row);
+      // 弹窗打开期间 checking 仍为 true（防重复弹窗），底层转圈使 pumpAndSettle 超时，
+      // 这里按固定帧推进转场动画。
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(find.text('发现新版本'), findsOneWidget);
+
+      await tester.tap(find.text('稍后提醒'));
+      await tester.pumpAndSettle();
+      expect(rowText('发现新版本 v9.9.9'), findsOneWidget);
+      expect(rowText('已经是最新版本了'), findsNothing);
+
+      // 静默检查同样刷新状态；版本与当前一致时恢复「已经是最新版本了」。
+      latestTag = 'v1.4.0';
+      final context = tester.element(find.byType(AboutPage));
+      await checkAppUpdate(context, silent: true);
+      await tester.pumpAndSettle();
+      expect(rowText('发现新版本 v9.9.9'), findsNothing);
+      expect(rowText('已经是最新版本了'), findsOneWidget);
+    },
+  );
 }

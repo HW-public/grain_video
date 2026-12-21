@@ -14,6 +14,7 @@ class MeListRow extends StatelessWidget {
     this.onTap,
     this.showChevron = true,
     this.trailing,
+    this.subtitleColor,
   });
 
   final IconData icon;
@@ -26,6 +27,9 @@ class MeListRow extends StatelessWidget {
 
   /// 自定义右侧尾部（如加载转圈）；提供时替代默认箭头。
   final Widget? trailing;
+
+  /// 副文案高亮色（如发现新版本），默认弱提示灰。
+  final Color? subtitleColor;
 
   @override
   Widget build(BuildContext context) {
@@ -59,7 +63,8 @@ class MeListRow extends StatelessWidget {
                     subtitle!,
                     style: TextStyle(
                       fontSize: 12,
-                      color: cs.onSurface.withValues(alpha: 0.45),
+                      color:
+                          subtitleColor ?? cs.onSurface.withValues(alpha: 0.45),
                     ),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,

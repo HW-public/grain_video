@@ -39,28 +39,45 @@ class AboutPage extends StatelessWidget {
           const SizedBox(height: AppTokens.space6),
           MeListCard(
             children: [
-              ValueListenableBuilder<bool>(
-                valueListenable: manualUpdateChecking,
-                builder: (context, checking, _) => MeListRow(
-                  key: const Key('about-check-update'),
-                  icon: Icons.sync,
-                  title: FlutterI18n.translate(context, 'me.aboutCheckUpdate'),
-                  subtitle: FlutterI18n.translate(
-                    context,
-                    checking ? 'me.aboutChecking' : 'me.aboutUpToDate',
-                  ),
-                  trailing: checking
-                      ? SizedBox(
-                          width: 16,
-                          height: 16,
-                          child: CircularProgressIndicator(
-                            strokeWidth: 2,
-                            color: cs.primary,
-                          ),
-                        )
-                      : null,
-                  onTap: () => unawaited(checkAppUpdate(context)),
-                ),
+              ListenableBuilder(
+                listenable: Listenable.merge([
+                  manualUpdateChecking,
+                  availableUpdate,
+                ]),
+                builder: (context, _) {
+                  final checking = manualUpdateChecking.value;
+                  final update = availableUpdate.value;
+                  final hasUpdate = !checking && update != null;
+                  return MeListRow(
+                    key: const Key('about-check-update'),
+                    icon: Icons.sync,
+                    title: FlutterI18n.translate(
+                      context,
+                      'me.aboutCheckUpdate',
+                    ),
+                    subtitle: FlutterI18n.translate(
+                      context,
+                      checking
+                          ? 'me.aboutChecking'
+                          : hasUpdate
+                          ? 'me.aboutUpdateAvailable'
+                          : 'me.aboutUpToDate',
+                      translationParams: {'version': update?.version ?? ''},
+                    ),
+                    subtitleColor: hasUpdate ? cs.primary : null,
+                    trailing: checking
+                        ? SizedBox(
+                            width: 16,
+                            height: 16,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              color: cs.primary,
+                            ),
+                          )
+                        : null,
+                    onTap: () => unawaited(checkAppUpdate(context)),
+                  );
+                },
               ),
               MeListRow(
                 icon: Icons.code,

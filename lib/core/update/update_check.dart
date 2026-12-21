@@ -4,11 +4,15 @@ import 'package:flutter_i18n/flutter_i18n.dart';
 import '../services/app_logger.dart';
 import '../settings/app_settings.dart';
 import '../widgets/app_dialog.dart';
+import 'app_release.dart';
 import 'app_updater.dart';
 import 'update_dialog.dart';
 
 /// 手动检查更新进行中状态：跨页面共享，退出关于页再进入仍保持转圈，并阻止并发重复检查。
 final manualUpdateChecking = ValueNotifier<bool>(false);
+
+/// 最近一次检查发现的可用新版本；无新版本为 null，检查失败时保留上次结果。
+final availableUpdate = ValueNotifier<AppRelease?>(null);
 
 /// App 升级检查统一入口。
 ///
@@ -42,7 +46,10 @@ Future<void> _runCheck(BuildContext context, {required bool silent}) async {
     AppLogger.i('update', 'check update (${silent ? 'silent' : 'manual'})');
     final release = await AppUpdater.fetchLatestRelease(forceRefresh: !silent);
     // null = 仓库尚无发布，视同已最新。
-    if (release == null || !await AppUpdater.isUpdateAvailable(release)) {
+    final newer =
+        release != null && await AppUpdater.isUpdateAvailable(release);
+    availableUpdate.value = newer ? release : null;
+    if (release == null || !newer) {
       AppLogger.i(
         'update',
         'no update (release=${release?.tagName ?? 'null'})',
