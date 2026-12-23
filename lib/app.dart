@@ -15,11 +15,22 @@ import 'package:flutter_localizations/flutter_localizations.dart'
     show GlobalWidgetsLocalizations;
 
 /// 应用根组件：外观设置（主题色板/显示模式/字号）从这里全局生效。
-class HeHeApp extends ConsumerWidget {
+class HeHeApp extends ConsumerStatefulWidget {
   const HeHeApp({super.key, this.initialLocation});
 
   /// 首启引导：main 依 AppSettings.onboardingDone 决定是否指向 /onboarding。
   final String? initialLocation;
+
+  @override
+  ConsumerState<HeHeApp> createState() => _HeHeAppState();
+}
+
+class _HeHeAppState extends ConsumerState<HeHeApp> {
+  /// 路由器只建一次：build 重建若重新 buildAppRouter 会重置导航栈并
+  /// 替换全局 appRootNavigatorKey（全局弹窗/Toast 指向旧 key）。
+  late final _router = widget.initialLocation == null
+      ? appRouter
+      : buildAppRouter(initialLocation: widget.initialLocation);
 
   static final _i18nDelegate = FlutterI18nDelegate(
     translationLoader: FileTranslationLoader(
@@ -30,9 +41,9 @@ class HeHeApp extends ConsumerWidget {
   );
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  Widget build(BuildContext context) {
     final palette = ref.watch(paletteProvider);
-    // 常驻：提前实例化下载管理器，注册 DownloadGateway（播放器入队依赖）。
+    // 常驻：提前实例化下载管理器，注册 下载网关（播放器入队依赖）。
     ref.watch(downloadManagerProvider);
     final mode = ref.watch(themeModeProvider);
     final fontIndex = ref
@@ -69,9 +80,7 @@ class HeHeApp extends ConsumerWidget {
           ),
         );
       },
-      routerConfig: initialLocation == null
-          ? appRouter
-          : buildAppRouter(initialLocation: initialLocation),
+      routerConfig: _router,
       localizationsDelegates: [
         _i18nDelegate,
         GlobalMaterialLocalizations.delegate,
