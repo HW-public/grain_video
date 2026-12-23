@@ -3,10 +3,10 @@ import 'dart:math' as math;
 import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 
-import '../layout/breakpoints.dart';
-import '../theme/tokens.dart';
-import 'bangumi_card.dart';
-import 'cover_ratio.dart';
+import 'package:grain_video/core/layout/breakpoints.dart';
+import 'package:grain_video/core/theme/tokens.dart';
+import 'package:grain_video/core/widgets/bangumi_card.dart';
+import 'package:grain_video/core/widgets/cover_ratio.dart';
 
 /// 按海报真实宽高比排布的瀑布流 sliver（替代 flutter_staggered_grid_view
 /// 的 SliverMasonryGrid）。

@@ -1,8 +1,8 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../data/db/repositories.dart';
-import '../../../extension/models.dart';
-import '../../../extension/plugin_manager.dart';
+import 'package:grain_video/data/db/repositories.dart';
+import 'package:grain_video/extension/models.dart';
+import 'package:grain_video/extension/plugin_manager.dart';
 
 /// 条目参数：插件包名（src）+ 条目 url。
 /// 收藏/追番状态与动作都以它为 family key。

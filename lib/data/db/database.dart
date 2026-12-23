@@ -1,8 +1,8 @@
 import 'package:drift/drift.dart';
 
-import '../../core/services/app_logger.dart';
+import 'package:grain_video/core/services/app_logger.dart';
 import 'package:drift_flutter/drift_flutter.dart';
-import '../../core/constants/log_tags.dart';
+import 'package:grain_video/core/constants/log_tags.dart';
 
 part 'database.g.dart';
 

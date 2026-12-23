@@ -6,10 +6,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:grain_engine/grain_engine.dart';
 import 'package:path_provider/path_provider.dart';
 
-import '../core/exceptions/app_exception.dart' as app;
-import '../core/services/app_logger.dart' hide LogEntry;
-import 'models.dart';
-import '../core/constants/log_tags.dart';
+import 'package:grain_video/core/exceptions/app_exception.dart' as app;
+import 'package:grain_video/core/services/app_logger.dart' hide LogEntry;
+import 'package:grain_video/extension/models.dart';
+import 'package:grain_video/core/constants/log_tags.dart';
 
 export 'package:grain_engine/grain_engine.dart' show LogEntry;
 

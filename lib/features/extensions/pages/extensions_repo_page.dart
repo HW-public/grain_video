@@ -4,16 +4,16 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_i18n/flutter_i18n.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../core/exceptions/error_text.dart';
-import '../../../core/services/app_logger.dart';
-import '../../../core/theme/tokens.dart';
-import '../../../core/widgets/app_dialog.dart';
-import '../../../core/widgets/async_view.dart';
-import '../../../extension/plugin_manager.dart';
-import '../../../extension/plugin_updater.dart';
-import '../providers/extensions_providers.dart';
-import '../widgets/plugin_icon.dart';
-import '../../../core/constants/log_tags.dart';
+import 'package:grain_video/core/exceptions/error_text.dart';
+import 'package:grain_video/core/services/app_logger.dart';
+import 'package:grain_video/core/theme/tokens.dart';
+import 'package:grain_video/core/widgets/app_dialog.dart';
+import 'package:grain_video/core/widgets/async_view.dart';
+import 'package:grain_video/extension/plugin_manager.dart';
+import 'package:grain_video/extension/plugin_updater.dart';
+import 'package:grain_video/features/extensions/providers/extensions_providers.dart';
+import 'package:grain_video/features/extensions/widgets/plugin_icon.dart';
+import 'package:grain_video/core/constants/log_tags.dart';
 
 /// 扩展仓库（Figma 131:146 范式）：搜索 pill + 仓库清单卡
 /// （icon 48/名称/作者·版本/右侧状态药丸：安装/更新/已安装/安装中）。

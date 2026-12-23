@@ -2,8 +2,8 @@ import 'dart:ui' as ui;
 
 import 'package:material_ui/material_ui.dart';
 
-import 'cached_image.dart';
-import 'cover_ratio.dart';
+import 'package:grain_video/core/widgets/cached_image.dart';
+import 'package:grain_video/core/widgets/cover_ratio.dart';
 
 /// 自适应封面（卡框尺寸由调用方给定，不再硬裁掉海报主体）：
 ///

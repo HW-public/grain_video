@@ -4,10 +4,10 @@ import 'package:flutter_i18n/flutter_i18n.dart';
 import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import 'core/settings/app_settings.dart';
-import 'core/theme/app_theme.dart';
-import 'features/downloads/providers/download_manager.dart';
-import 'router.dart';
+import 'package:grain_video/core/settings/app_settings.dart';
+import 'package:grain_video/core/theme/app_theme.dart';
+import 'package:grain_video/features/downloads/providers/download_manager.dart';
+import 'package:grain_video/router.dart';
 import 'package:flutter_localizations/flutter_localizations.dart'
     show GlobalWidgetsLocalizations;
 

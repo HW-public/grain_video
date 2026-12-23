@@ -1,6 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
-import '../../../core/theme/tokens.dart';
+import 'package:grain_video/core/theme/tokens.dart';
 
 /// 「我的」/设置/关于页通用白卡容器：
 /// 白底、圆角 12、1px 分隔描边（50%），子项之间自动插入全宽分隔线。

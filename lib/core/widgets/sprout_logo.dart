@@ -1,6 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
-import 'svg_path_utils.dart';
+import 'package:grain_video/core/widgets/svg_path_utils.dart';
 
 /// 小禾苗品牌矢量（Figma 131:139 导出路径自绘，避免引入 flutter_svg 依赖）。
 /// 四条路径共用对角绿渐变（顶 #45AB66 → 底 #248752），viewBox 72×60。

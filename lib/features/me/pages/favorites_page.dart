@@ -2,23 +2,23 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_i18n/flutter_i18n.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../core/exceptions/error_text.dart';
-import '../../../core/nav/push_guard.dart';
-import '../../../core/services/app_logger.dart';
-import '../../../core/theme/tokens.dart';
-import '../../../core/widgets/adaptive_cover.dart';
-import '../../../core/widgets/app_dialog.dart';
-import '../../../core/widgets/hero_cover.dart';
-import '../../../core/widgets/async_view.dart';
-import '../../../core/widgets/skeleton.dart';
-import '../../../data/db/database.dart';
-import '../../../data/db/repositories.dart';
-import '../utils/date_format.dart';
-import '../providers/me_providers.dart';
-import '../widgets/me_empty_state.dart';
-import '../../../core/constants/log_tags.dart';
-import '../../../core/constants/hero_tags.dart';
-import '../../../core/constants/route_queries.dart';
+import 'package:grain_video/core/exceptions/error_text.dart';
+import 'package:grain_video/core/nav/push_guard.dart';
+import 'package:grain_video/core/services/app_logger.dart';
+import 'package:grain_video/core/theme/tokens.dart';
+import 'package:grain_video/core/widgets/adaptive_cover.dart';
+import 'package:grain_video/core/widgets/app_dialog.dart';
+import 'package:grain_video/core/widgets/hero_cover.dart';
+import 'package:grain_video/core/widgets/async_view.dart';
+import 'package:grain_video/core/widgets/skeleton.dart';
+import 'package:grain_video/data/db/database.dart';
+import 'package:grain_video/data/db/repositories.dart';
+import 'package:grain_video/features/me/utils/date_format.dart';
+import 'package:grain_video/features/me/providers/me_providers.dart';
+import 'package:grain_video/features/me/widgets/me_empty_state.dart';
+import 'package:grain_video/core/constants/log_tags.dart';
+import 'package:grain_video/core/constants/hero_tags.dart';
+import 'package:grain_video/core/constants/route_queries.dart';
 
 /// 我的收藏列表，按 Figma 帧 233:1264「我的-收藏」还原：
 /// 副标题计数 + 封面行（来源/收藏时间/⋮）+ 编辑多选删除 + 本机保存页脚。

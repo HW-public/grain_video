@@ -2,17 +2,17 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_i18n/flutter_i18n.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../core/nav/push_guard.dart';
-import '../../../core/routes.dart';
-import '../../../core/services/app_logger.dart';
-import '../../../core/widgets/bangumi_card.dart';
-import '../../../core/widgets/sliver_poster_grid.dart';
-import '../../../core/widgets/skeleton.dart';
-import '../providers/home_providers.dart';
-import 'section_header.dart';
-import '../../../core/constants/log_tags.dart';
-import '../../../core/constants/hero_tags.dart';
-import '../../../core/constants/route_queries.dart';
+import 'package:grain_video/core/nav/push_guard.dart';
+import 'package:grain_video/core/routes.dart';
+import 'package:grain_video/core/services/app_logger.dart';
+import 'package:grain_video/core/widgets/bangumi_card.dart';
+import 'package:grain_video/core/widgets/sliver_poster_grid.dart';
+import 'package:grain_video/core/widgets/skeleton.dart';
+import 'package:grain_video/features/home/providers/home_providers.dart';
+import 'package:grain_video/features/home/widgets/section_header.dart';
+import 'package:grain_video/core/constants/log_tags.dart';
+import 'package:grain_video/core/constants/hero_tags.dart';
+import 'package:grain_video/core/constants/route_queries.dart';
 
 /// 单个扩展的「扩展名 · 最近更新」分区（首页 sliver，K-08）。
 ///

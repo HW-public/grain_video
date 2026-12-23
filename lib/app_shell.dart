@@ -5,13 +5,13 @@ import 'package:flutter/services.dart';
 import 'package:flutter_i18n/flutter_i18n.dart';
 import 'package:go_router/go_router.dart';
 
-import 'core/layout/breakpoints.dart';
-import 'core/routes.dart';
-import 'core/services/notification_service.dart';
-import 'core/update/update_check.dart';
-import 'core/widgets/app_bottom_nav.dart';
-import 'core/widgets/app_side_rail.dart';
-import 'core/widgets/app_tab_scope.dart';
+import 'package:grain_video/core/layout/breakpoints.dart';
+import 'package:grain_video/core/routes.dart';
+import 'package:grain_video/core/services/notification_service.dart';
+import 'package:grain_video/core/update/update_check.dart';
+import 'package:grain_video/core/widgets/app_bottom_nav.dart';
+import 'package:grain_video/core/widgets/app_side_rail.dart';
+import 'package:grain_video/core/widgets/app_tab_scope.dart';
 
 /// 一级页面外壳：home / search / me 三个分支共用单个 Scaffold。
 ///

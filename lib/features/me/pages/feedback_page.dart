@@ -7,13 +7,13 @@ import 'package:flutter_i18n/flutter_i18n.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:url_launcher/url_launcher.dart';
 
-import '../../../core/services/app_logger.dart';
-import '../../../core/services/feedback_platform.dart';
-import '../../../core/theme/tokens.dart';
-import '../../../core/update/app_updater.dart';
-import '../../../core/widgets/app_dialog.dart';
-import '../widgets/feedback_svgs.dart';
-import '../../../core/constants/urls.dart';
+import 'package:grain_video/core/services/app_logger.dart';
+import 'package:grain_video/core/services/feedback_platform.dart';
+import 'package:grain_video/core/theme/tokens.dart';
+import 'package:grain_video/core/update/app_updater.dart';
+import 'package:grain_video/core/widgets/app_dialog.dart';
+import 'package:grain_video/features/me/widgets/feedback_svgs.dart';
+import 'package:grain_video/core/constants/urls.dart';
 
 /// 问题反馈（Figma 320:15470）：
 /// 副标题 → 自动附带诊断信息卡（开关，默认开）→ 表单白卡

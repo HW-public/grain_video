@@ -3,7 +3,7 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 
-import '../routes.dart';
+import 'package:grain_video/core/routes.dart';
 
 /// 本地下载完成通知（Android 限定；桌面端/失败静默跳过）。
 ///

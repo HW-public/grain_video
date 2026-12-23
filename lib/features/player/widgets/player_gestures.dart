@@ -4,10 +4,10 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:screen_brightness/screen_brightness.dart';
 
-import '../../../core/services/player_av_session.dart';
-import '../../../core/services/system_volume.dart';
-import '../providers/player_providers.dart';
-import 'player_controls.dart';
+import 'package:grain_video/core/services/player_av_session.dart';
+import 'package:grain_video/core/services/system_volume.dart';
+import 'package:grain_video/features/player/providers/player_providers.dart';
+import 'package:grain_video/features/player/widgets/player_controls.dart';
 
 /// 视频区手势层（用户拍板 2026-11-23）：包在视频 Stack 最外层。
 ///

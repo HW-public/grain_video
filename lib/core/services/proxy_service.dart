@@ -1,7 +1,7 @@
 import 'dart:io';
 
-import 'app_logger.dart';
-import '../constants/log_tags.dart';
+import 'package:grain_video/core/services/app_logger.dart';
+import 'package:grain_video/core/constants/log_tags.dart';
 
 /// 全局代理接线：dart:io HttpOverrides 单点生效。
 ///

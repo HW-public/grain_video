@@ -7,11 +7,11 @@ import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 
-import '../../../core/services/app_logger.dart';
-import '../../../core/theme/tokens.dart';
-import '../../../core/widgets/app_dialog.dart';
-import '../../../core/widgets/async_view.dart';
-import '../widgets/logs_svgs.dart';
+import 'package:grain_video/core/services/app_logger.dart';
+import 'package:grain_video/core/theme/tokens.dart';
+import 'package:grain_video/core/widgets/app_dialog.dart';
+import 'package:grain_video/core/widgets/async_view.dart';
+import 'package:grain_video/features/me/widgets/logs_svgs.dart';
 
 /// 运行日志（Figma 320:15888）：
 /// 关键词搜索 → 级别筛选（带实时计数）→ 模块筛选 + 自动滚动开关 →

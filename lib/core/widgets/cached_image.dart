@@ -1,9 +1,9 @@
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../cache/app_image_cache.dart';
-import '../services/app_logger.dart';
-import '../constants/log_tags.dart';
+import 'package:grain_video/core/cache/app_image_cache.dart';
+import 'package:grain_video/core/services/app_logger.dart';
+import 'package:grain_video/core/constants/log_tags.dart';
 
 /// 带磁盘缓存的网络图（cached_network_image 封装）：
 /// 命中即秒显，未命中/失败时显示统一占位（surfaceAlt 底 + 图标）。

@@ -2,9 +2,9 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
-import '../services/app_logger.dart';
-import 'cdn_proxy.dart';
-import '../constants/log_tags.dart';
+import 'package:grain_video/core/services/app_logger.dart';
+import 'package:grain_video/core/net/cdn_proxy.dart';
+import 'package:grain_video/core/constants/log_tags.dart';
 
 /// 预取 HLS 播放列表、过滤广告断点段，再由本地 HTTP 提供给 mpv。
 ///

@@ -3,10 +3,10 @@ import 'package:flutter_svg/flutter_svg.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../../../core/theme/tokens.dart';
-import '../../../core/widgets/async_view.dart';
-import '../routes.dart' show MeRoutes;
-import '../widgets/logs_svgs.dart';
+import 'package:grain_video/core/theme/tokens.dart';
+import 'package:grain_video/core/widgets/async_view.dart';
+import 'package:grain_video/features/me/routes.dart' show MeRoutes;
+import 'package:grain_video/features/me/widgets/logs_svgs.dart';
 
 /// 帮助中心（Figma 320:14544）：
 /// 副标题 → 搜索框 → 分类胶囊（全部 / 版本更新 / 扩展源与播放 / 离线下载 /

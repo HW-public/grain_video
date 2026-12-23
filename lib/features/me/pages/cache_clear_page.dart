@@ -4,16 +4,16 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_i18n/flutter_i18n.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../core/cache/app_image_cache.dart';
-import '../../../core/exceptions/error_text.dart';
-import '../../../core/services/app_logger.dart';
-import '../../../core/settings/app_settings.dart';
-import '../../../core/theme/tokens.dart';
-import '../../../core/update/app_updater.dart';
-import '../../../core/widgets/app_dialog.dart';
-import '../../../data/db/repositories.dart';
-import '../providers/me_providers.dart';
-import '../../../core/constants/log_tags.dart';
+import 'package:grain_video/core/cache/app_image_cache.dart';
+import 'package:grain_video/core/exceptions/error_text.dart';
+import 'package:grain_video/core/services/app_logger.dart';
+import 'package:grain_video/core/settings/app_settings.dart';
+import 'package:grain_video/core/theme/tokens.dart';
+import 'package:grain_video/core/update/app_updater.dart';
+import 'package:grain_video/core/widgets/app_dialog.dart';
+import 'package:grain_video/data/db/repositories.dart';
+import 'package:grain_video/features/me/providers/me_providers.dart';
+import 'package:grain_video/core/constants/log_tags.dart';
 
 /// 设置-缓存清理（Figma 320:11802）：
 /// 环形总量卡（含已选占比条）→ 智能清理建议 → 4 类可勾选明细

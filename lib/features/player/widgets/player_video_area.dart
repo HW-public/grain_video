@@ -6,12 +6,12 @@ import 'package:flutter_i18n/flutter_i18n.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:media_kit_video/media_kit_video.dart';
 
-import '../../../core/theme/tokens.dart';
-import '../providers/player_providers.dart';
-import 'player_controls.dart';
-import 'player_ep_sheet.dart';
-import 'player_gestures.dart';
-import 'player_immersive_controls.dart';
+import 'package:grain_video/core/theme/tokens.dart';
+import 'package:grain_video/features/player/providers/player_providers.dart';
+import 'package:grain_video/features/player/widgets/player_controls.dart';
+import 'package:grain_video/features/player/widgets/player_ep_sheet.dart';
+import 'package:grain_video/features/player/widgets/player_gestures.dart';
+import 'package:grain_video/features/player/widgets/player_immersive_controls.dart';
 
 /// 视频渲染区：media_kit Video（contain，darkBg 留黑）+ 点击显隐的遮罩。
 ///

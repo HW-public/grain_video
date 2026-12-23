@@ -18,3 +18,5 @@ linter:
     prefer_single_quotes: true
     # 禁止 print；日志统一走 debugPrint / developer.log，方便后续接入日志框架。
     avoid_print: true
+    # 包内统一使用 package:grain_video/ 绝对导入。
+    always_use_package_imports: true

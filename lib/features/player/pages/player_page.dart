@@ -8,24 +8,24 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:screen_brightness/screen_brightness.dart';
 
-import '../../../core/routes.dart';
-import '../../../core/search_intent.dart';
-import '../../../core/services/app_logger.dart';
-import '../../../core/services/player_av_session.dart';
-import '../../../core/services/system_volume.dart';
-import '../../../core/theme/tokens.dart';
-import '../../../core/exceptions/error_text.dart';
-import '../../../core/settings/app_settings.dart';
-import '../../../core/widgets/episode_list.dart';
-import '../../../core/widgets/skeleton.dart';
-import '../../../extension/models.dart';
-import '../providers/bangumi_providers.dart';
-import '../providers/player_providers.dart';
-import '../widgets/bangumi_info.dart';
-import '../widgets/gesture_hint_overlay.dart';
-import '../widgets/player_batch_download_sheet.dart';
-import '../widgets/player_video_area.dart';
-import '../../../core/constants/log_tags.dart';
+import 'package:grain_video/core/routes.dart';
+import 'package:grain_video/core/search_intent.dart';
+import 'package:grain_video/core/services/app_logger.dart';
+import 'package:grain_video/core/services/player_av_session.dart';
+import 'package:grain_video/core/services/system_volume.dart';
+import 'package:grain_video/core/theme/tokens.dart';
+import 'package:grain_video/core/exceptions/error_text.dart';
+import 'package:grain_video/core/settings/app_settings.dart';
+import 'package:grain_video/core/widgets/episode_list.dart';
+import 'package:grain_video/core/widgets/skeleton.dart';
+import 'package:grain_video/extension/models.dart';
+import 'package:grain_video/features/player/providers/bangumi_providers.dart';
+import 'package:grain_video/features/player/providers/player_providers.dart';
+import 'package:grain_video/features/player/widgets/bangumi_info.dart';
+import 'package:grain_video/features/player/widgets/gesture_hint_overlay.dart';
+import 'package:grain_video/features/player/widgets/player_batch_download_sheet.dart';
+import 'package:grain_video/features/player/widgets/player_video_area.dart';
+import 'package:grain_video/core/constants/log_tags.dart';
 
 /// 播放页：竖屏（视频区 + 标题/剧集信息 body）⇄ 横屏（全屏沉浸）。
 ///

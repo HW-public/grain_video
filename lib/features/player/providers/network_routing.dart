@@ -1,4 +1,4 @@
-import '../../../extension/models.dart';
+import 'package:grain_video/extension/models.dart';
 
 /// 一次 open 该对播放地址做哪种选路动作。
 ///

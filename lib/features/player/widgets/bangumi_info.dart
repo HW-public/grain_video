@@ -3,13 +3,13 @@ import 'package:flutter_i18n/flutter_i18n.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:share_plus/share_plus.dart';
 
-import '../../../core/exceptions/error_text.dart';
-import '../../../core/services/app_logger.dart';
-import '../../../core/theme/tokens.dart';
-import '../../../core/widgets/app_dialog.dart';
-import '../../../extension/models.dart';
-import '../providers/bangumi_providers.dart';
-import '../../../core/constants/log_tags.dart';
+import 'package:grain_video/core/exceptions/error_text.dart';
+import 'package:grain_video/core/services/app_logger.dart';
+import 'package:grain_video/core/theme/tokens.dart';
+import 'package:grain_video/core/widgets/app_dialog.dart';
+import 'package:grain_video/extension/models.dart';
+import 'package:grain_video/features/player/providers/bangumi_providers.dart';
+import 'package:grain_video/core/constants/log_tags.dart';
 
 /// 简介：默认最多 3 行（Figma 320:13366），可展开/收起。
 class DescriptionBlock extends StatefulWidget {

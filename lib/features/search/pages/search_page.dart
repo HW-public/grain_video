@@ -4,20 +4,20 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_staggered_grid_view/flutter_staggered_grid_view.dart';
 import 'package:go_router/go_router.dart';
 
-import '../../../core/layout/breakpoints.dart';
-import '../../../core/search_intent.dart';
-import '../../../core/theme/tokens.dart';
-import '../../../core/widgets/app_bottom_nav.dart';
-import '../../../core/widgets/app_dialog.dart';
-import '../../../core/widgets/app_tab_scope.dart';
-import '../../../core/widgets/async_view.dart';
-import '../../../core/widgets/bangumi_card.dart';
-import '../../../extension/plugin_manager.dart';
-import '../providers/search_providers.dart';
-import '../widgets/search_input_bar.dart';
-import '../widgets/source_filter_bar.dart';
-import '../../../core/constants/hero_tags.dart';
-import '../../../core/constants/route_queries.dart';
+import 'package:grain_video/core/layout/breakpoints.dart';
+import 'package:grain_video/core/search_intent.dart';
+import 'package:grain_video/core/theme/tokens.dart';
+import 'package:grain_video/core/widgets/app_bottom_nav.dart';
+import 'package:grain_video/core/widgets/app_dialog.dart';
+import 'package:grain_video/core/widgets/app_tab_scope.dart';
+import 'package:grain_video/core/widgets/async_view.dart';
+import 'package:grain_video/core/widgets/bangumi_card.dart';
+import 'package:grain_video/extension/plugin_manager.dart';
+import 'package:grain_video/features/search/providers/search_providers.dart';
+import 'package:grain_video/features/search/widgets/search_input_bar.dart';
+import 'package:grain_video/features/search/widgets/source_filter_bar.dart';
+import 'package:grain_video/core/constants/hero_tags.dart';
+import 'package:grain_video/core/constants/route_queries.dart';
 
 /// 搜索页（一级页，底部导航 index=1，Figma 21:19）。
 ///

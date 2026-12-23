@@ -1,13 +1,13 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_i18n/flutter_i18n.dart';
 
-import '../services/app_logger.dart';
-import '../settings/app_settings.dart';
-import '../widgets/app_dialog.dart';
-import 'app_release.dart';
-import 'app_updater.dart';
-import 'update_dialog.dart';
-import '../constants/log_tags.dart';
+import 'package:grain_video/core/services/app_logger.dart';
+import 'package:grain_video/core/settings/app_settings.dart';
+import 'package:grain_video/core/widgets/app_dialog.dart';
+import 'package:grain_video/core/update/app_release.dart';
+import 'package:grain_video/core/update/app_updater.dart';
+import 'package:grain_video/core/update/update_dialog.dart';
+import 'package:grain_video/core/constants/log_tags.dart';
 
 /// 手动检查更新进行中状态：跨页面共享，退出关于页再进入仍保持转圈，并阻止并发重复检查。
 final manualUpdateChecking = ValueNotifier<bool>(false);

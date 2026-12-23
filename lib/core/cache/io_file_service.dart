@@ -3,7 +3,7 @@ import 'dart:io';
 
 import 'package:flutter_cache_manager/flutter_cache_manager.dart';
 
-import '../net/cdn_proxy.dart';
+import 'package:grain_video/core/net/cdn_proxy.dart';
 
 /// 基于 dart:io [HttpClient] 的 FileService 替代。
 ///

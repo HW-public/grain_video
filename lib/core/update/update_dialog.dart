@@ -6,15 +6,15 @@ import 'package:go_router/go_router.dart';
 import 'package:open_filex/open_filex.dart';
 import 'package:url_launcher/url_launcher.dart';
 
-import '../exceptions/error_text.dart';
-import '../routes.dart';
-import '../services/app_logger.dart';
-import '../theme/tokens.dart';
-import '../widgets/app_dialog.dart';
-import 'app_release.dart';
-import 'app_updater.dart';
-import '../constants/log_tags.dart';
-import '../../core/constants/urls.dart';
+import 'package:grain_video/core/exceptions/error_text.dart';
+import 'package:grain_video/core/routes.dart';
+import 'package:grain_video/core/services/app_logger.dart';
+import 'package:grain_video/core/theme/tokens.dart';
+import 'package:grain_video/core/widgets/app_dialog.dart';
+import 'package:grain_video/core/update/app_release.dart';
+import 'package:grain_video/core/update/app_updater.dart';
+import 'package:grain_video/core/constants/log_tags.dart';
+import 'package:grain_video/core/constants/urls.dart';
 
 /// 更新弹窗（Figma 320:13892 关于-升级对话框 / 320:14623 关于-强制更新对话框）：
 /// - 普通版：圆形箭头图标 + 标题 + 版本胶囊/日期 + 「更新内容」分类标签卡

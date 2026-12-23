@@ -1,9 +1,9 @@
 import 'package:material_ui/material_ui.dart';
 
-import '../theme/tokens.dart';
-import 'adaptive_cover.dart';
-import 'cover_ratio.dart';
-import 'hero_cover.dart';
+import 'package:grain_video/core/theme/tokens.dart';
+import 'package:grain_video/core/widgets/adaptive_cover.dart';
+import 'package:grain_video/core/widgets/cover_ratio.dart';
+import 'package:grain_video/core/widgets/hero_cover.dart';
 
 /// 共享封面卡片（设计稿卡片范式，用户拍板 2026-12-01：网格随海报比例变化）：
 /// 封面高度 = 卡宽 ÷ 图片真实宽高比（竖海报高、横海报矮），标题 + update 角标。

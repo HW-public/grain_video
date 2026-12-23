@@ -2,17 +2,17 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_i18n/flutter_i18n.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../core/nav/push_guard.dart';
-import '../../../core/routes.dart';
-import '../../../core/services/app_logger.dart';
-import '../../../core/theme/tokens.dart';
-import '../../../core/widgets/app_bottom_nav.dart';
-import '../../../core/widgets/async_view.dart';
-import '../../../extension/plugin_manager.dart';
-import '../providers/home_providers.dart';
-import '../widgets/continue_watching_section.dart';
-import '../widgets/latest_sections.dart';
-import '../../../core/constants/log_tags.dart';
+import 'package:grain_video/core/nav/push_guard.dart';
+import 'package:grain_video/core/routes.dart';
+import 'package:grain_video/core/services/app_logger.dart';
+import 'package:grain_video/core/theme/tokens.dart';
+import 'package:grain_video/core/widgets/app_bottom_nav.dart';
+import 'package:grain_video/core/widgets/async_view.dart';
+import 'package:grain_video/extension/plugin_manager.dart';
+import 'package:grain_video/features/home/providers/home_providers.dart';
+import 'package:grain_video/features/home/widgets/continue_watching_section.dart';
+import 'package:grain_video/features/home/widgets/latest_sections.dart';
+import 'package:grain_video/core/constants/log_tags.dart';
 
 /// 首页（设计稿「首页」4:31，无 AppBar）：
 /// 继续观看 hero → 追更提醒 → 各插件「最近更新」两列网格 → 底部导航。

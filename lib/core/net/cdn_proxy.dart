@@ -4,8 +4,8 @@ import 'dart:io';
 import 'dart:math';
 import 'dart:typed_data';
 
-import '../services/app_logger.dart';
-import '../constants/log_tags.dart';
+import 'package:grain_video/core/services/app_logger.dart';
+import 'package:grain_video/core/constants/log_tags.dart';
 
 /// 本地 CONNECT 代理：给 mpv 的 HTTPS 媒体连接做 CDN 优选。
 ///

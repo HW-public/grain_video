@@ -9,12 +9,12 @@ import 'package:package_info_plus/package_info_plus.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-import '../exceptions/app_exception.dart';
-import '../net/github_mirror.dart';
-import '../services/app_logger.dart';
-import 'app_release.dart';
-import '../constants/log_tags.dart';
-import '../../core/constants/urls.dart';
+import 'package:grain_video/core/exceptions/app_exception.dart';
+import 'package:grain_video/core/net/github_mirror.dart';
+import 'package:grain_video/core/services/app_logger.dart';
+import 'package:grain_video/core/update/app_release.dart';
+import 'package:grain_video/core/constants/log_tags.dart';
+import 'package:grain_video/core/constants/urls.dart';
 
 /// App 自升级：远端检查（GitHub Releases，镜像链兜底）→ 下载 APK → 系统安装器。
 ///

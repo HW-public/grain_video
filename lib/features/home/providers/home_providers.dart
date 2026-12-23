@@ -3,13 +3,13 @@ import 'dart:async';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../core/services/app_logger.dart';
+import 'package:grain_video/core/services/app_logger.dart';
 
-import '../../../data/db/database.dart';
-import '../../../data/db/repositories.dart';
-import '../../../extension/models.dart';
-import '../../../extension/plugin_manager.dart';
-import '../../../core/constants/log_tags.dart';
+import 'package:grain_video/data/db/database.dart';
+import 'package:grain_video/data/db/repositories.dart';
+import 'package:grain_video/extension/models.dart';
+import 'package:grain_video/extension/plugin_manager.dart';
+import 'package:grain_video/core/constants/log_tags.dart';
 
 /// 最近观看历史（首页「继续观看」横滑条数据源）。
 /// 常驻不自动销毁：切底部 tab 回来保持缓存，仅下拉刷新重新拉取。

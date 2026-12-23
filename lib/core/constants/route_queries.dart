@@ -1,4 +1,4 @@
-import '../routes.dart';
+import 'package:grain_video/core/routes.dart';
 
 /// 播放页 / 下载入队路由 query 参数键（生产方与消费方共用）。
 ///

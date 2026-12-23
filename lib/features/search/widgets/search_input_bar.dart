@@ -1,6 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
-import '../../../core/theme/tokens.dart';
+import 'package:grain_video/core/theme/tokens.dart';
 
 /// 顶部搜索栏（Figma 21:19 `.searchbar`，390×844）。
 ///

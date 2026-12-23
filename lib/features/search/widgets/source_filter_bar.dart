@@ -2,9 +2,9 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_i18n/flutter_i18n.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../core/theme/tokens.dart';
-import '../../../extension/plugin_manager.dart';
-import '../providers/search_providers.dart';
+import 'package:grain_video/core/theme/tokens.dart';
+import 'package:grain_video/extension/plugin_manager.dart';
+import 'package:grain_video/features/search/providers/search_providers.dart';
 
 /// 源筛选 chips 行（Figma 21:19 `.src-chips`）：横向滚动，
 /// 首项「全部」+ 每个已安装插件一项（emoji + 源名）。

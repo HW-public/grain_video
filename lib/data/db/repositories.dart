@@ -3,8 +3,8 @@ import 'dart:convert';
 import 'package:drift/drift.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import 'database.dart';
-import '../../core/constants/download_status.dart';
+import 'package:grain_video/data/db/database.dart';
+import 'package:grain_video/core/constants/download_status.dart';
 
 /// 数据库单例（随 ProviderContainer 生命周期关闭）。
 final databaseProvider = Provider<AppDatabase>((ref) {

@@ -1,7 +1,7 @@
 import 'package:flutter/widgets.dart';
 import 'package:flutter_i18n/flutter_i18n.dart';
 
-import 'app_exception.dart';
+import 'package:grain_video/core/exceptions/app_exception.dart';
 
 /// 错误文案分层（D5 + 异常体系类型化）：技术错误 → 用户友好一句话。
 ///

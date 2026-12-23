@@ -2,10 +2,10 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_i18n/flutter_i18n.dart';
 import 'package:go_router/go_router.dart';
 
-import '../../../core/theme/tokens.dart';
-import '../data/license_entries.dart';
-import '../routes.dart' show MeRoutes;
-import '../widgets/license_style.dart';
+import 'package:grain_video/core/theme/tokens.dart';
+import 'package:grain_video/features/me/data/license_entries.dart';
+import 'package:grain_video/features/me/routes.dart' show MeRoutes;
+import 'package:grain_video/features/me/widgets/license_style.dart';
 
 /// 开源许可页（Figma 320:15162）：
 /// 副标题 → 汇总白卡（图标 + 组件数 + 许可证家族胶囊）→

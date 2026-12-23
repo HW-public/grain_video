@@ -2,7 +2,7 @@ import 'dart:typed_data';
 
 import 'package:encrypt/encrypt.dart';
 
-import '../../../core/exceptions/app_exception.dart';
+import 'package:grain_video/core/exceptions/app_exception.dart';
 
 /// HLS 下载引擎的纯函数部分（A1 拆分：与调度/IO 解耦，表驱动单测覆盖）。
 ///

@@ -5,8 +5,8 @@ import 'package:flutter_svg/flutter_svg.dart';
 import 'package:image/image.dart' as img;
 import 'package:material_ui/material_ui.dart';
 
-import '../../../core/cache/app_image_cache.dart';
-import '../../../core/widgets/cached_image.dart';
+import 'package:grain_video/core/cache/app_image_cache.dart';
+import 'package:grain_video/core/widgets/cached_image.dart';
 
 /// 插件图标：按地址格式分派解码器，缺失/失败回落到矢量图标。
 ///

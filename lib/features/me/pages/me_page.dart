@@ -3,17 +3,17 @@ import 'package:flutter_i18n/flutter_i18n.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
-import '../../../core/layout/content_bounds.dart';
-import '../../../core/routes.dart';
-import '../../../core/services/download_gateway.dart';
-import '../../../core/settings/app_settings.dart';
-import '../../../core/theme/tokens.dart';
-import '../../../core/update/app_updater.dart';
-import '../../../core/widgets/app_bottom_nav.dart';
-import '../../../core/cache/app_image_cache.dart';
-import '../../../extension/plugin_manager.dart';
-import '../providers/me_providers.dart';
-import '../routes.dart' show MeRoutes;
+import 'package:grain_video/core/layout/content_bounds.dart';
+import 'package:grain_video/core/routes.dart';
+import 'package:grain_video/core/services/download_gateway.dart';
+import 'package:grain_video/core/settings/app_settings.dart';
+import 'package:grain_video/core/theme/tokens.dart';
+import 'package:grain_video/core/update/app_updater.dart';
+import 'package:grain_video/core/widgets/app_bottom_nav.dart';
+import 'package:grain_video/core/cache/app_image_cache.dart';
+import 'package:grain_video/extension/plugin_manager.dart';
+import 'package:grain_video/features/me/providers/me_providers.dart';
+import 'package:grain_video/features/me/routes.dart' show MeRoutes;
 
 /// 「我的」一级页（Figma 21:20，无 AppBar，底导由外壳挂载）：
 /// 主色圆头像 + 昵称/副标 → 三格数据入口卡（收藏/历史/下载，点击进各自

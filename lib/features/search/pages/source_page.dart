@@ -1,19 +1,19 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../core/nav/push_guard.dart';
-import '../../../core/services/app_logger.dart';
-import '../../../core/theme/tokens.dart';
-import '../../../core/widgets/async_view.dart';
-import '../../../core/widgets/bangumi_card.dart';
-import '../../../core/widgets/sliver_poster_grid.dart';
-import '../../../extension/models.dart';
-import '../../../extension/plugin_manager.dart';
-import '../providers/search_providers.dart';
-import '../widgets/search_input_bar.dart';
-import '../../../core/constants/log_tags.dart';
-import '../../../core/constants/hero_tags.dart';
-import '../../../core/constants/route_queries.dart';
+import 'package:grain_video/core/nav/push_guard.dart';
+import 'package:grain_video/core/services/app_logger.dart';
+import 'package:grain_video/core/theme/tokens.dart';
+import 'package:grain_video/core/widgets/async_view.dart';
+import 'package:grain_video/core/widgets/bangumi_card.dart';
+import 'package:grain_video/core/widgets/sliver_poster_grid.dart';
+import 'package:grain_video/extension/models.dart';
+import 'package:grain_video/extension/plugin_manager.dart';
+import 'package:grain_video/features/search/providers/search_providers.dart';
+import 'package:grain_video/features/search/widgets/search_input_bar.dart';
+import 'package:grain_video/core/constants/log_tags.dart';
+import 'package:grain_video/core/constants/hero_tags.dart';
+import 'package:grain_video/core/constants/route_queries.dart';
 
 /// 源主页（用户拍板 2026-11-23）：单个插件的「最新 + 搜索」一体页。
 ///

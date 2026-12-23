@@ -6,14 +6,14 @@ import 'package:url_launcher/url_launcher.dart';
 
 import 'dart:async';
 
-import '../../../core/theme/tokens.dart';
-import '../../../core/update/update_check.dart';
-import '../../../core/update/app_updater.dart';
-import '../routes.dart' show MeRoutes;
-import '../widgets/me_list_card.dart';
-import '../widgets/me_list_row.dart';
-import '../../../core/widgets/sprout_logo.dart';
-import '../../../core/constants/urls.dart';
+import 'package:grain_video/core/theme/tokens.dart';
+import 'package:grain_video/core/update/update_check.dart';
+import 'package:grain_video/core/update/app_updater.dart';
+import 'package:grain_video/features/me/routes.dart' show MeRoutes;
+import 'package:grain_video/features/me/widgets/me_list_card.dart';
+import 'package:grain_video/features/me/widgets/me_list_row.dart';
+import 'package:grain_video/core/widgets/sprout_logo.dart';
+import 'package:grain_video/core/constants/urls.dart';
 
 /// 关于页（spec 02）：品牌区 + 功能列表组 + 底部小字。
 ///

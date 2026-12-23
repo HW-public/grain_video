@@ -8,19 +8,19 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:window_manager/window_manager.dart';
 
-import 'app.dart';
-import 'core/constants/app_title.dart';
-import 'core/routes.dart';
-import 'core/services/app_logger.dart';
-import 'core/services/notification_service.dart';
-import 'core/services/proxy_service.dart';
-import 'core/settings/app_settings.dart';
-import 'core/update/app_updater.dart';
-import 'core/widgets/splash_page.dart';
-import 'extension/plugin_manager.dart';
-import 'features/downloads/providers/download_manager.dart';
-import 'features/home/providers/home_providers.dart';
-import 'core/constants/log_tags.dart';
+import 'package:grain_video/app.dart';
+import 'package:grain_video/core/constants/app_title.dart';
+import 'package:grain_video/core/routes.dart';
+import 'package:grain_video/core/services/app_logger.dart';
+import 'package:grain_video/core/services/notification_service.dart';
+import 'package:grain_video/core/services/proxy_service.dart';
+import 'package:grain_video/core/settings/app_settings.dart';
+import 'package:grain_video/core/update/app_updater.dart';
+import 'package:grain_video/core/widgets/splash_page.dart';
+import 'package:grain_video/extension/plugin_manager.dart';
+import 'package:grain_video/features/downloads/providers/download_manager.dart';
+import 'package:grain_video/features/home/providers/home_providers.dart';
+import 'package:grain_video/core/constants/log_tags.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();

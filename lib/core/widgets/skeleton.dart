@@ -1,7 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
-import '../layout/breakpoints.dart';
-import '../theme/tokens.dart';
+import 'package:grain_video/core/layout/breakpoints.dart';
+import 'package:grain_video/core/theme/tokens.dart';
 
 /// 骨架屏套件（帧 86:213 范式：中性灰圆角块 + 光带扫过）。
 ///

@@ -1,6 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
-import '../../../core/theme/tokens.dart';
+import 'package:grain_video/core/theme/tokens.dart';
 
 /// 设置-外观页主题色卡（Figma 320:11303，112×156）：
 /// 顶部 24 高主题色条 + 两条骨架线 + 居中 28 色点 + 主题名与描述；

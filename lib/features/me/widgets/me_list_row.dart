@@ -1,6 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
-import '../../../core/theme/tokens.dart';
+import 'package:grain_video/core/theme/tokens.dart';
 
 /// 设置页行范式（specs/02 第 4 节）：
 /// 行高 56、图标 22（主色描边）、标题 15/500、

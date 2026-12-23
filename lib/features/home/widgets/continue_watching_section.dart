@@ -5,18 +5,18 @@ import 'package:flutter_i18n/flutter_i18n.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
-import '../../../core/nav/push_guard.dart';
-import '../../../core/routes.dart';
-import '../../../core/theme/tokens.dart';
-import '../../../core/widgets/adaptive_cover.dart';
-import '../../../core/widgets/cached_image.dart';
-import '../../../core/widgets/hero_cover.dart';
-import '../../../core/widgets/skeleton.dart';
-import '../../../data/db/database.dart';
-import '../providers/home_providers.dart';
-import 'section_header.dart';
-import '../../../core/constants/hero_tags.dart';
-import '../../../core/constants/route_queries.dart';
+import 'package:grain_video/core/nav/push_guard.dart';
+import 'package:grain_video/core/routes.dart';
+import 'package:grain_video/core/theme/tokens.dart';
+import 'package:grain_video/core/widgets/adaptive_cover.dart';
+import 'package:grain_video/core/widgets/cached_image.dart';
+import 'package:grain_video/core/widgets/hero_cover.dart';
+import 'package:grain_video/core/widgets/skeleton.dart';
+import 'package:grain_video/data/db/database.dart';
+import 'package:grain_video/features/home/providers/home_providers.dart';
+import 'package:grain_video/features/home/widgets/section_header.dart';
+import 'package:grain_video/core/constants/hero_tags.dart';
+import 'package:grain_video/core/constants/route_queries.dart';
 
 /// 「继续观看」hero 大卡（设计稿 4:31 / 节点 5:34，帧 390×844 坐标系）：
 /// 纯色主色圆角大卡（高184/圆角24），左上标签+标题+上次看到+进度条，

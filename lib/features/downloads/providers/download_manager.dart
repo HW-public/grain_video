@@ -7,17 +7,17 @@ import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path_provider/path_provider.dart';
 
-import '../../../core/exceptions/app_exception.dart';
-import '../../../core/services/notification_service.dart';
-import '../../../core/services/app_logger.dart';
-import '../../../data/db/database.dart';
-import '../../../core/services/download_gateway.dart';
-import '../../../data/db/repositories.dart';
-import '../../../extension/plugin_manager.dart';
-import 'hls_engine.dart';
-import '../../../core/constants/download_status.dart';
-import '../../../core/constants/route_queries.dart';
-import '../../../core/constants/log_tags.dart';
+import 'package:grain_video/core/exceptions/app_exception.dart';
+import 'package:grain_video/core/services/notification_service.dart';
+import 'package:grain_video/core/services/app_logger.dart';
+import 'package:grain_video/data/db/database.dart';
+import 'package:grain_video/core/services/download_gateway.dart';
+import 'package:grain_video/data/db/repositories.dart';
+import 'package:grain_video/extension/plugin_manager.dart';
+import 'package:grain_video/features/downloads/providers/hls_engine.dart';
+import 'package:grain_video/core/constants/download_status.dart';
+import 'package:grain_video/core/constants/route_queries.dart';
+import 'package:grain_video/core/constants/log_tags.dart';
 
 /// 下载引擎（riverpod 3 Notifier）：队列 + HLS 分段/直连文件双模式 +
 /// 暂停/续下/重试/删除 + 全部暂停/开始。文件存应用文档 downloads/。

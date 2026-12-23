@@ -5,10 +5,10 @@ import 'package:flutter/services.dart';
 import 'package:flutter_i18n/flutter_i18n.dart';
 import 'package:url_launcher/url_launcher.dart';
 
-import '../../../core/theme/tokens.dart';
-import '../../../core/widgets/app_dialog.dart';
-import '../data/license_entries.dart';
-import '../widgets/license_style.dart';
+import 'package:grain_video/core/theme/tokens.dart';
+import 'package:grain_video/core/widgets/app_dialog.dart';
+import 'package:grain_video/features/me/data/license_entries.dart';
+import 'package:grain_video/features/me/widgets/license_style.dart';
 
 /// 开源许可详情（Figma 320:16413）：
 /// 组件信息卡（托 + 名称/版本/许可徽标 + 语言/来源/版权）→

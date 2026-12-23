@@ -5,19 +5,19 @@ import 'package:flutter_i18n/flutter_i18n.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
-import '../../../core/exceptions/error_text.dart';
-import '../../../core/routes.dart';
-import '../../../core/services/app_logger.dart' hide LogEntry;
-import '../../../core/theme/tokens.dart';
-import '../../../core/widgets/app_dialog.dart';
-import '../../../core/widgets/async_view.dart';
-import '../../../core/widgets/swipe_delete_tile.dart';
-import '../../../extension/plugin_manager.dart';
-import '../providers/extensions_providers.dart';
-import '../routes.dart';
-import '../widgets/plugin_log_sheet.dart';
-import '../widgets/plugin_tile.dart';
-import '../../../core/constants/log_tags.dart';
+import 'package:grain_video/core/exceptions/error_text.dart';
+import 'package:grain_video/core/routes.dart';
+import 'package:grain_video/core/services/app_logger.dart' hide LogEntry;
+import 'package:grain_video/core/theme/tokens.dart';
+import 'package:grain_video/core/widgets/app_dialog.dart';
+import 'package:grain_video/core/widgets/async_view.dart';
+import 'package:grain_video/core/widgets/swipe_delete_tile.dart';
+import 'package:grain_video/extension/plugin_manager.dart';
+import 'package:grain_video/features/extensions/providers/extensions_providers.dart';
+import 'package:grain_video/features/extensions/routes.dart';
+import 'package:grain_video/features/extensions/widgets/plugin_log_sheet.dart';
+import 'package:grain_video/features/extensions/widgets/plugin_tile.dart';
+import 'package:grain_video/core/constants/log_tags.dart';
 
 /// 扩展管理（Figma 27:210 范式）：
 /// 副标题计数 → 平铺条目卡（无站点分组、无「设置 ›」）→

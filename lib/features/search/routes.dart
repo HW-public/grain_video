@@ -1,10 +1,10 @@
 import 'package:go_router/go_router.dart';
 
-import '../../core/nav/material_go_route.dart';
-import '../../core/constants/route_queries.dart';
-import '../../core/routes.dart';
-import 'pages/search_page.dart';
-import 'pages/source_page.dart';
+import 'package:grain_video/core/nav/material_go_route.dart';
+import 'package:grain_video/core/constants/route_queries.dart';
+import 'package:grain_video/core/routes.dart';
+import 'package:grain_video/features/search/pages/search_page.dart';
+import 'package:grain_video/features/search/pages/source_page.dart';
 
 /// 搜索路由（一级页，底部导航 currentIndex=1）。
 abstract final class SearchRoutes {

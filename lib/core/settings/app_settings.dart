@@ -2,8 +2,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-import '../services/proxy_service.dart';
-import '../theme/tokens.dart';
+import 'package:grain_video/core/services/proxy_service.dart';
+import 'package:grain_video/core/theme/tokens.dart';
 
 /// 轻量设置持久化（shared_preferences）。
 ///

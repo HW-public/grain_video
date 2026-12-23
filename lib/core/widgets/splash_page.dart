@@ -3,8 +3,8 @@ import 'dart:math' as math;
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../../core/update/app_updater.dart';
-import '../../core/theme/tokens.dart';
+import 'package:grain_video/core/update/app_updater.dart';
+import 'package:grain_video/core/theme/tokens.dart';
 
 /// 启动页（Figma 320:14190，390×844 薄荷绿稿）：
 /// 薄荷底 + 双光斑 + 光环环线 + 品牌胶囊/图标/名/标语 + 三张特性卡 +

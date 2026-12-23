@@ -1,11 +1,11 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_i18n/flutter_i18n.dart';
 
-import '../../../core/theme/tokens.dart';
-import '../../../extension/plugin_manager.dart';
-import '../../../extension/plugin_updater.dart';
-import '../providers/extensions_providers.dart';
-import 'plugin_icon.dart';
+import 'package:grain_video/core/theme/tokens.dart';
+import 'package:grain_video/extension/plugin_manager.dart';
+import 'package:grain_video/extension/plugin_updater.dart';
+import 'package:grain_video/features/extensions/providers/extensions_providers.dart';
+import 'package:grain_video/features/extensions/widgets/plugin_icon.dart';
 
 /// 单个插件条目卡（Figma 27:210 范式演进版）：白底 r12 高 64，
 /// 矢量/在线 icon 40 + 两行文本：

@@ -4,14 +4,14 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_i18n/flutter_i18n.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../core/exceptions/error_text.dart';
-import '../../../core/services/download_gateway.dart';
-import '../../../core/settings/app_settings.dart';
-import '../../../core/theme/tokens.dart';
-import '../../../core/widgets/app_dialog.dart';
-import '../../../extension/models.dart';
-import '../providers/player_providers.dart';
-import '../../../core/constants/route_queries.dart';
+import 'package:grain_video/core/exceptions/error_text.dart';
+import 'package:grain_video/core/services/download_gateway.dart';
+import 'package:grain_video/core/settings/app_settings.dart';
+import 'package:grain_video/core/theme/tokens.dart';
+import 'package:grain_video/core/widgets/app_dialog.dart';
+import 'package:grain_video/extension/models.dart';
+import 'package:grain_video/features/player/providers/player_providers.dart';
+import 'package:grain_video/core/constants/route_queries.dart';
 
 /// 亮底弹层骨架（选集/播放设置/批量下载共用，Figma 320:11203）：
 /// 40×4 拖拽把手 + 左对齐标题/副标题 + 右侧关闭钮。

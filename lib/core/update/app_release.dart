@@ -1,5 +1,5 @@
 import 'dart:ffi' show Abi;
-import '../../core/constants/urls.dart';
+import 'package:grain_video/core/constants/urls.dart';
 
 /// GitHub Release 解析与版本比较。
 class AppRelease {

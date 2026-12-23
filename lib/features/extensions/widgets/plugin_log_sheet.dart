@@ -1,7 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_i18n/flutter_i18n.dart';
 
-import '../../../extension/plugin_manager.dart';
+import 'package:grain_video/extension/plugin_manager.dart';
 
 /// 插件日志底部面板：guest 日志与宿主事件统一时间线（引擎日志环）。
 class PluginLogSheet extends StatelessWidget {

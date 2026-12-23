@@ -2,9 +2,9 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_i18n/flutter_i18n.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../core/settings/app_settings.dart';
-import '../../../core/theme/tokens.dart';
-import '../widgets/theme_preview_card.dart';
+import 'package:grain_video/core/settings/app_settings.dart';
+import 'package:grain_video/core/theme/tokens.dart';
+import 'package:grain_video/features/me/widgets/theme_preview_card.dart';
 
 /// 设置-外观页（Figma 320:11289）：
 /// 主题色三卡（色条预览 + 对勾徽标）→ 显示模式三缩略卡（窗口预览）

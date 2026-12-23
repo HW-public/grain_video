@@ -1,7 +1,7 @@
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/widgets.dart';
 
-import '../cache/app_image_cache.dart';
+import 'package:grain_video/core/cache/app_image_cache.dart';
 
 /// 封面宽高比解析（w/h）：ImageStream 读一次，按 URL 静态缓存。
 ///

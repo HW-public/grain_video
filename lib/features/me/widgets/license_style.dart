@@ -1,7 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
-import '../../../core/theme/tokens.dart';
-import '../data/license_entries.dart';
+import 'package:grain_video/core/theme/tokens.dart';
+import 'package:grain_video/features/me/data/license_entries.dart';
 
 /// 开源许可页的配色映射：列表字母托、详情页组件托、许可证家族徽标。
 ({Color tile, Color ink}) licenseToneColors(

@@ -1,6 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
-import '../theme/tokens.dart';
+import 'package:grain_video/core/theme/tokens.dart';
 
 /// 确认对话框（帧 86:247 范式）：居中粗标题 + 居中灰副标 + 分隔线 +
 /// 双文字按钮（取消灰 / 确认主色粗体，危险操作传 danger）。

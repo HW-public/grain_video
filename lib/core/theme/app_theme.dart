@@ -1,7 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
-import 'predictive_back_page_transitions.dart';
-import 'tokens.dart';
+import 'package:grain_video/core/theme/predictive_back_page_transitions.dart';
+import 'package:grain_video/core/theme/tokens.dart';
 
 /// 亮/暗两套 ThemeData，按主题色板 [AppPalette] 生成。
 ///

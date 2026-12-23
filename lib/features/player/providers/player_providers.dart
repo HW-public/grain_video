@@ -8,17 +8,17 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
 
-import '../../../core/exceptions/app_exception.dart';
-import '../../../core/net/cdn_proxy.dart';
-import '../../../core/net/hls_playlist_server.dart';
-import '../../../core/services/app_logger.dart';
-import '../../../core/settings/app_settings.dart';
-import '../../../data/db/repositories.dart';
-import '../../../extension/models.dart';
-import '../../../extension/plugin_manager.dart';
-import 'bangumi_providers.dart';
-import 'network_routing.dart';
-import '../../../core/constants/log_tags.dart';
+import 'package:grain_video/core/exceptions/app_exception.dart';
+import 'package:grain_video/core/net/cdn_proxy.dart';
+import 'package:grain_video/core/net/hls_playlist_server.dart';
+import 'package:grain_video/core/services/app_logger.dart';
+import 'package:grain_video/core/settings/app_settings.dart';
+import 'package:grain_video/data/db/repositories.dart';
+import 'package:grain_video/extension/models.dart';
+import 'package:grain_video/extension/plugin_manager.dart';
+import 'package:grain_video/features/player/providers/bangumi_providers.dart';
+import 'package:grain_video/features/player/providers/network_routing.dart';
+import 'package:grain_video/core/constants/log_tags.dart';
 
 /// 播放页入参（queryParams：ep/src/title/bangumi/cover/htag）。
 class PlayerArgs {

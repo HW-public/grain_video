@@ -2,16 +2,16 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_i18n/flutter_i18n.dart';
 import 'package:go_router/go_router.dart';
 
-import 'app_shell.dart';
-import 'core/routes.dart';
-import 'core/widgets/app_dialog.dart';
-import 'features/downloads/routes.dart';
-import 'features/extensions/routes.dart';
-import 'features/home/routes.dart';
-import 'features/me/routes.dart';
-import 'features/onboarding/routes.dart';
-import 'features/player/routes.dart';
-import 'features/search/routes.dart';
+import 'package:grain_video/app_shell.dart';
+import 'package:grain_video/core/routes.dart';
+import 'package:grain_video/core/widgets/app_dialog.dart';
+import 'package:grain_video/features/downloads/routes.dart';
+import 'package:grain_video/features/extensions/routes.dart';
+import 'package:grain_video/features/home/routes.dart';
+import 'package:grain_video/features/me/routes.dart';
+import 'package:grain_video/features/onboarding/routes.dart';
+import 'package:grain_video/features/player/routes.dart';
+import 'package:grain_video/features/search/routes.dart';
 
 /// 应用级路由（app 层聚合各 feature 路由）。
 ///

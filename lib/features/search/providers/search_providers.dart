@@ -2,11 +2,11 @@ import 'dart:convert';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../core/services/app_logger.dart';
-import '../../../data/db/repositories.dart';
-import '../../../extension/models.dart';
-import '../../../extension/plugin_manager.dart';
-import '../../../core/constants/log_tags.dart';
+import 'package:grain_video/core/services/app_logger.dart';
+import 'package:grain_video/data/db/repositories.dart';
+import 'package:grain_video/extension/models.dart';
+import 'package:grain_video/extension/plugin_manager.dart';
+import 'package:grain_video/core/constants/log_tags.dart';
 
 /// 搜索页状态编排。
 ///

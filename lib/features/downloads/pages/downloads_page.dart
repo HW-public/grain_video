@@ -3,23 +3,23 @@ import 'package:flutter_i18n/flutter_i18n.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
-import '../../../core/cache/app_image_cache.dart';
-import '../../../data/db/database.dart';
-import '../../../core/constants/download_status.dart';
-import '../../../core/constants/route_queries.dart';
-import '../../../core/routes.dart';
-import '../../../core/services/app_logger.dart';
-import '../../../core/theme/tokens.dart';
-import '../../../core/exceptions/error_text.dart';
-import '../../../core/widgets/app_dialog.dart';
-import '../../../core/widgets/async_view.dart';
-import '../../../core/widgets/adaptive_cover.dart';
-import '../../../core/widgets/hero_cover.dart';
-import '../../../core/widgets/swipe_delete_tile.dart';
-import '../../../extension/plugin_manager.dart';
-import '../providers/download_manager.dart';
-import '../../../core/constants/log_tags.dart';
-import '../../../core/constants/hero_tags.dart';
+import 'package:grain_video/core/cache/app_image_cache.dart';
+import 'package:grain_video/data/db/database.dart';
+import 'package:grain_video/core/constants/download_status.dart';
+import 'package:grain_video/core/constants/route_queries.dart';
+import 'package:grain_video/core/routes.dart';
+import 'package:grain_video/core/services/app_logger.dart';
+import 'package:grain_video/core/theme/tokens.dart';
+import 'package:grain_video/core/exceptions/error_text.dart';
+import 'package:grain_video/core/widgets/app_dialog.dart';
+import 'package:grain_video/core/widgets/async_view.dart';
+import 'package:grain_video/core/widgets/adaptive_cover.dart';
+import 'package:grain_video/core/widgets/hero_cover.dart';
+import 'package:grain_video/core/widgets/swipe_delete_tile.dart';
+import 'package:grain_video/extension/plugin_manager.dart';
+import 'package:grain_video/features/downloads/providers/download_manager.dart';
+import 'package:grain_video/core/constants/log_tags.dart';
+import 'package:grain_video/core/constants/hero_tags.dart';
 
 /// 下载管理（Figma 98:6 范式）：汇总卡 + 三态分段 + 条目行
 /// （封面/标题/来源·集数/进度或状态/右操作）+ 底栏全部暂停·开始全部。

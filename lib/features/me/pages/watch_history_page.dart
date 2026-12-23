@@ -3,21 +3,21 @@ import 'package:flutter_i18n/flutter_i18n.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
-import '../../../core/nav/push_guard.dart';
-import '../../../core/routes.dart';
-import '../../../core/theme/tokens.dart';
-import '../../../core/widgets/app_dialog.dart';
-import '../../../core/widgets/adaptive_cover.dart';
-import '../../../core/widgets/hero_cover.dart';
-import '../../../core/widgets/async_view.dart';
-import '../../../core/widgets/skeleton.dart';
-import '../../../core/widgets/swipe_delete_tile.dart';
-import '../../../data/db/database.dart';
-import '../utils/date_format.dart';
-import '../providers/me_providers.dart';
-import '../widgets/me_empty_state.dart';
-import '../../../core/constants/hero_tags.dart';
-import '../../../core/constants/route_queries.dart';
+import 'package:grain_video/core/nav/push_guard.dart';
+import 'package:grain_video/core/routes.dart';
+import 'package:grain_video/core/theme/tokens.dart';
+import 'package:grain_video/core/widgets/app_dialog.dart';
+import 'package:grain_video/core/widgets/adaptive_cover.dart';
+import 'package:grain_video/core/widgets/hero_cover.dart';
+import 'package:grain_video/core/widgets/async_view.dart';
+import 'package:grain_video/core/widgets/skeleton.dart';
+import 'package:grain_video/core/widgets/swipe_delete_tile.dart';
+import 'package:grain_video/data/db/database.dart';
+import 'package:grain_video/features/me/utils/date_format.dart';
+import 'package:grain_video/features/me/providers/me_providers.dart';
+import 'package:grain_video/features/me/widgets/me_empty_state.dart';
+import 'package:grain_video/core/constants/hero_tags.dart';
+import 'package:grain_video/core/constants/route_queries.dart';
 
 /// 我的历史列表，按 Figma 帧 233:1298「我的-历史」还原：
 /// 红色清空（确认后清空）+ 副标题 + 今天/昨天/日期分组 +

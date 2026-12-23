@@ -1,8 +1,8 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_i18n/flutter_i18n.dart';
 
-import '../theme/tokens.dart';
-import 'app_dialog.dart';
+import 'package:grain_video/core/theme/tokens.dart';
+import 'package:grain_video/core/widgets/app_dialog.dart';
 
 /// 左滑露出式删除壳（Figma 27:210 / 233:1298 交互语义）：
 /// 拖动只把行内容向左推开，露出右侧红色「删除」按钮并停住；

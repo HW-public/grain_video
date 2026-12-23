@@ -7,12 +7,12 @@ import 'package:crypto/crypto.dart' as crypto;
 import 'package:cryptography/cryptography.dart';
 import 'package:dio/dio.dart';
 
-import '../core/constants/urls.dart';
-import '../core/exceptions/app_exception.dart';
-import '../core/net/github_mirror.dart';
-import '../core/services/app_logger.dart';
-import 'plugin_manager.dart';
-import '../core/constants/log_tags.dart';
+import 'package:grain_video/core/constants/urls.dart';
+import 'package:grain_video/core/exceptions/app_exception.dart';
+import 'package:grain_video/core/net/github_mirror.dart';
+import 'package:grain_video/core/services/app_logger.dart';
+import 'package:grain_video/extension/plugin_manager.dart';
+import 'package:grain_video/core/constants/log_tags.dart';
 
 /// 在线插件更新：拉清单 → 校验 sha256 + Ed25519 签名 → 安全替换安装。
 ///

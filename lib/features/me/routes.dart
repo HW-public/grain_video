@@ -2,22 +2,22 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_i18n/flutter_i18n.dart';
 import 'package:go_router/go_router.dart';
 
-import '../../core/nav/material_go_route.dart';
-import '../../core/routes.dart';
-import 'pages/about_page.dart';
-import 'pages/appearance_page.dart';
-import 'pages/cache_clear_page.dart';
-import 'pages/favorites_page.dart';
-import 'pages/feedback_page.dart';
-import 'pages/follows_page.dart';
-import 'pages/help_center_page.dart';
-import 'pages/licenses_page.dart';
-import 'pages/license_detail_page.dart';
-import 'data/license_entries.dart';
-import 'pages/logs_page.dart';
-import 'pages/me_page.dart';
-import 'pages/network_proxy_page.dart';
-import 'pages/watch_history_page.dart';
+import 'package:grain_video/core/nav/material_go_route.dart';
+import 'package:grain_video/core/routes.dart';
+import 'package:grain_video/features/me/pages/about_page.dart';
+import 'package:grain_video/features/me/pages/appearance_page.dart';
+import 'package:grain_video/features/me/pages/cache_clear_page.dart';
+import 'package:grain_video/features/me/pages/favorites_page.dart';
+import 'package:grain_video/features/me/pages/feedback_page.dart';
+import 'package:grain_video/features/me/pages/follows_page.dart';
+import 'package:grain_video/features/me/pages/help_center_page.dart';
+import 'package:grain_video/features/me/pages/licenses_page.dart';
+import 'package:grain_video/features/me/pages/license_detail_page.dart';
+import 'package:grain_video/features/me/data/license_entries.dart';
+import 'package:grain_video/features/me/pages/logs_page.dart';
+import 'package:grain_video/features/me/pages/me_page.dart';
+import 'package:grain_video/features/me/pages/network_proxy_page.dart';
+import 'package:grain_video/features/me/pages/watch_history_page.dart';
 
 /// 「我的」feature 路由：一级页挂在 /me 子路径下，由 lib/router.dart 聚合。
 /// 二级页（meSubRoutes）与扩展管理同待遇——压栈全屏、无底部导航。

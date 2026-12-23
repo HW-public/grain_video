@@ -5,8 +5,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_i18n/flutter_i18n.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../providers/player_providers.dart';
-import 'player_ep_sheet.dart';
+import 'package:grain_video/features/player/providers/player_providers.dart';
+import 'package:grain_video/features/player/widgets/player_ep_sheet.dart';
 
 /// 进度时间格式化：h:mm:ss / m:ss。
 String formatDuration(Duration d) {

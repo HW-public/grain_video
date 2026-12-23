@@ -1,11 +1,11 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../core/cache/app_image_cache.dart';
-import '../../../core/services/app_logger.dart';
-import '../../../core/update/app_updater.dart';
-import '../../../data/db/database.dart';
-import '../../../data/db/repositories.dart';
-import '../../../extension/plugin_manager.dart';
+import 'package:grain_video/core/cache/app_image_cache.dart';
+import 'package:grain_video/core/services/app_logger.dart';
+import 'package:grain_video/core/update/app_updater.dart';
+import 'package:grain_video/data/db/database.dart';
+import 'package:grain_video/data/db/repositories.dart';
+import 'package:grain_video/extension/plugin_manager.dart';
 
 /// 「我的-观看历史」列表：AsyncNotifier 保持三态语义。
 ///

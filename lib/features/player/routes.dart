@@ -1,11 +1,11 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:go_router/go_router.dart';
 
-import '../../core/constants/route_queries.dart';
-import '../../core/routes.dart';
-import '../../core/theme/predictive_back_page_transitions.dart';
-import 'pages/player_page.dart';
-import 'providers/player_providers.dart';
+import 'package:grain_video/core/constants/route_queries.dart';
+import 'package:grain_video/core/routes.dart';
+import 'package:grain_video/core/theme/predictive_back_page_transitions.dart';
+import 'package:grain_video/features/player/pages/player_page.dart';
+import 'package:grain_video/features/player/providers/player_providers.dart';
 
 /// 播放页路由（详情页已并入）。入参走 queryParams：
 /// src（插件 package）+ bangumi（条目 url）必填；ep（剧集 url）可选——

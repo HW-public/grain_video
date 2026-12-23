@@ -1,9 +1,9 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../core/services/app_logger.dart' show AppLogger;
-import '../../../extension/plugin_manager.dart';
-import '../../../extension/plugin_updater.dart';
-import '../../../core/constants/log_tags.dart';
+import 'package:grain_video/core/services/app_logger.dart' show AppLogger;
+import 'package:grain_video/extension/plugin_manager.dart';
+import 'package:grain_video/extension/plugin_updater.dart';
+import 'package:grain_video/core/constants/log_tags.dart';
 
 /// 站点标识：优先 webSite 主机名（去 www.），回退 package。
 /// 用于稳定矢量 icon 的哈希与日志分组标题。

@@ -1,6 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
-import '../../../core/theme/tokens.dart';
+import 'package:grain_video/core/theme/tokens.dart';
 
 /// 「状态-空态」帧（86:201）范式：浅绿底托插画 + 主文案 18/700 +
 /// 次文案 13/400 + 可选主按钮。
