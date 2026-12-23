@@ -12,6 +12,8 @@ P2 = 体验/质量（有空再做）。成本：小 / 中 / 大。
 ## P0 发版前必修
 
 ### OPT-01 go_router 不认识 material_ui 的 MaterialApp，全站路由转场静默消失
+
+- **状态**：✅ 已完成：`MaterialGoRoute` 显式包 `MaterialPage`（`lib/core/nav/material_go_route.dart`，提交 `c5907d3`），不依赖 go_router 的 MaterialApp 探测。
 - **证据**：go_router-17.0.0 的 `lib/src/pages/material.dart:12` 用
   `findAncestorWidgetOfExactType<MaterialApp>()` 判定，这里的 `MaterialApp` 来自
   `package:flutter/material.dart`；`lib/app.dart` 用的是 material_ui 的同名类（两个
@@ -27,6 +29,8 @@ P2 = 体验/质量（有空再做）。成本：小 / 中 / 大。
   `Using WidgetsApp configuration`。
 
 ### OPT-02 错误页「换个源」在从未进过搜索 tab 时丢关键词
+
+- **状态**：⏳ 未做：`SearchIntent` 常驻监听已加，但 `SearchPage.initState` 只 `addListener`，未在挂载时 `take()` 排空；`StatefulShellRoute` 分支默认不 preload，未进过搜索 tab 时通知仍会丢。
 - **证据**：`lib/features/player/pages/player_page.dart:1246` `SearchIntent.request()`
   后立即 `context.go('/search')`；`SearchPage.initState`（`search_page.dart:36`）只
   `addListener`，`take()` 仅在收到通知时执行；`StatefulShellRoute` 分支默认不 preload，
@@ -37,6 +41,8 @@ P2 = 体验/质量（有空再做）。成本：小 / 中 / 大。
 - **测试**：新增「首次进入搜索 tab 后换源」用例。
 
 ### OPT-03 起播自动重试会在退页/手动暂停后把播放重新拉起来
+
+- **状态**：✅ 已完成：`pauseOnExit` 置 `userPaused/_backgrounded` 并 pause；`_startExitWork` 取消 `_startupWatch`；看门狗回调判 `userPaused || _backgrounded` 直接返回（`player_providers.dart:640`）。
 - **证据**：`player_providers.dart:849` 的 `_startupWatch` 不判 `_userPaused`、不判页面
   存活；`player_page.dart:164` 的 dispose 只 `pauseOnExit()`，而
   `pauseOnExit()`（`player_providers.dart:1176`）不取消 `_startupWatch`；
@@ -46,6 +52,8 @@ P2 = 体验/质量（有空再做）。成本：小 / 中 / 大。
   `_startupWatch` 回调开头判 `if (_userPaused) return;`。补「退页后 30s」测试。
 
 ### OPT-04 倍速与单例 Player 脱节
+
+- **状态**：✅ 已完成：`_open` 后统一下发 `player.setRate(state.rate)`。
 - **证据**：`PlayerViewState.rate` 默认 1.0（`player_providers.dart:83`），`load()` 重建
   状态（`:476`），`_open`/`_reopenAt` 从不下发 rate；唯一写入点是 `setRate`（`:1313`）。
   media_kit 的 `stop(open:true)` 保留 rate，mpv `speed` 不会自动复位。
@@ -55,6 +63,8 @@ P2 = 体验/质量（有空再做）。成本：小 / 中 / 大。
   补「设速→退出→重进」回归测试。
 
 ### OPT-05 下载进度逐块重建整个应用根节点
+
+- **状态**：⏳ 部分完成：`_throttledProgress` 已有 300ms 节流；`app.dart` 仍 `watch(downloadManagerProvider)` 且 `_patch` 每次 `version++`。
 - **证据**：`lib/app.dart:33` 在 `HeHeApp.build` 里 `ref.watch(downloadManagerProvider)`；
   每个进度回调 `_patch` 换新列表并 `DownloadGateway.version.value++`
   （`download_manager.dart:108-144`，由 Dio `onReceiveProgress` 触发）。每次重建都会
@@ -69,6 +79,8 @@ P2 = 体验/质量（有空再做）。成本：小 / 中 / 大。
   `buildAppRouter()` 移出 build 做缓存。
 
 ### OPT-06 插件启动装载两次且旧实例泄漏
+
+- **状态**：✅ 已完成：`PluginManager.load()` 单飞（`_loading ??=`），启动重复装载已去重。
 - **证据**：`plugin_manager.dart:37-44` `build()` 里 microtask `load()`；`main.dart:86-94`
   又显式 `load()`；`load()` 无单飞，`_sync()`（`:48-53`）直接覆盖状态、不 dispose 被替换的
   实例。
@@ -78,6 +90,8 @@ P2 = 体验/质量（有空再做）。成本：小 / 中 / 大。
   差集 `dispose()`。改后跑 `plugin_manager_test.dart` / `extensions_page_test.dart`。
 
 ### OPT-07 CDN 探针每次起播重跑 + 失败时用 master 清单测速并钉死坏节点
+
+- **状态**：⏳ 部分完成：`prefer` 已有缓存选路与失败不钉死；未命中缓存时仍会重测。
 - **证据**：`cdn_proxy.dart:231` 的 `prefer()` 全程不读 `_cache`，只在探测后写缓存；
   `player_providers.dart:797/828` 每次 `_open` 无条件 await（≤3s）；`:241-249` 清单拉取
   失败时仍用原始 master URL 测吞吐（注释自认该样本无效）；`:255-259` 只要有速度就钉
@@ -89,6 +103,8 @@ P2 = 体验/质量（有空再做）。成本：小 / 中 / 大。
   `#EXTM3U`，失败记 warning。
 
 ### OPT-08 下载零重试
+
+- **状态**：✅ 已完成：分段/直链下载接入重试（`DownloadFetcher._fetchSegmentWithRetry`，2 次重试），仅超时/连接类可重试。
 - **证据**：`download_manager.dart:508-514` 分段循环直接 await，无 attempt/backoff；
   直链 `:367-392` 的两轮循环只用于 Range 回退，不覆盖网络异常。
 - **影响**：已下几百 MB 的任务遇一次 CDN 抖动即整体失败，弱网失败率放大。
@@ -99,20 +115,21 @@ P2 = 体验/质量（有空再做）。成本：小 / 中 / 大。
 
 ## P1 高价值
 
-| ID | 问题 | 证据 | 修法 |
-| --- | --- | --- | --- |
-| OPT-09 | 播完拖进度/跳段不清 `ended`：结束面板常驻、5s 落库永久跳过 | `player_providers.dart:1225/1251` 未清；`saveProgress` `:1347` 直接 return | `seekTo`/`_reopenAt` 清 `_ended`/`state.ended` 并按目标续播 |
-| OPT-10 | 桌面/大屏横屏窗口被强制套全屏壳（分支缺 `_immersive`），正文不可达、返回空转 | `player_page.dart:497-527` 条件只看 `windowLandscape`；`onBack` 写死 `_exitImmersive` | 条件加 `_immersive`；`onBack: _immersive ? _exitImmersive : maybePop` |
-| OPT-11 | 全屏没有播放/暂停按钮（竖屏暂停键全屏不渲染，注释前提不成立） | `player_immersive_controls.dart:63-124` 无暂停项；`player_video_area.dart:276` 中央键只在 `!playing` 显示 | 需按设计稿（帧 21:21）确认：ImmersiveControls 加播放/暂停项 |
-| OPT-12 | seek 重开前 `screenshot()` 无超时：原生卡住永远转圈无出口 | `player_providers.dart:1273` 直接 await，仅 catch | `.timeout(300ms, onTimeout: ()=>null)`；可顺带给 open 包超时入可重试错误态 |
-| OPT-13 | 写库后首页/我的列表不失效：返回首页进度依旧、收藏/追番计数不更新 | 列表 provider 均普通 `FutureProvider`（`home_providers.dart:15`、`me_providers.dart:15`）；`saveProgress`、`toggleFavorite/Follow` 只 invalidate 单条 | 加 data 层 `dbRevisionProvider` 由写操作 bump，列表 `ref.watch` 它；或显式 invalidate |
-| OPT-14 | 预载直链无时间戳/无失效回退：30 分钟后换集吃过期直链 | `player_providers.dart:193-211` 只存 `StreamInfo`；`:720` 命中即用 | 条目加时间（10min TTL）；打开失败且来源是预载缓存时清掉重解析一次 |
-| OPT-15 | 下载完全绕过 CDN 优选/DNS 兜底：同类源「能播不能下」 | `download_manager.dart:36` 裸 Dio，全文无 `CdnProxy` | Dio 加 findProxy（https 走本地代理，失败回退直连）；下载前 `prefer` 一次 |
-| OPT-16 | HLS 判定只认 `.m3u8`，下载侧 HEAD 不带鉴权头 | `player_providers.dart:257`；`download_manager.dart:335-353` HEAD 无 headers | 抽共享 `looksLikeHls(url, headers)`：HEAD 带头、非 2xx 回退 GET 前 1KB 看 `#EXTM3U` |
-| OPT-17 | 播放器退出后仍占 ~100MB 解码缓冲 | `player_providers.dart:224-239` 96MB 内存缓存；退出只 `pause()` 不 unload | dispose 后 `player.stop()` 释放（不 dispose Player），真机回归首帧/续播 |
-| OPT-18 | 外观行永远显示「亮色 ·」 | `me_page.dart:256` 只用 `palette.name`；`me.appearanceValue` 写死「亮色」 | 按 `themeModeProvider` 取 `me.modeLight/Dark/System`；色板名进 l10n |
-| OPT-19 | 底部导航/启动页/源主页硬编码中文 | `app_bottom_nav.dart:25` 字面量；`splash_page.dart` 未挂 i18n；`source_page.dart:65` | 接已有 `nav.*`/新增 key；启动页补 delegate；清理 30 个闲置 key |
-| OPT-20 | 下载 `doneSegments` 先于 `flush` 落库，杀进程可拼坏片 | `download_manager.dart:531-544` 先记段再 flush；恢复按 `doneSegments` 跳过 | flush 之后再持久化段号，或每段写完显式 flush |
+| ID | 问题 | 证据 | 修法 | 状态 |
+| --- | --- | --- | --- | --- |
+| OPT-09 | 播完拖进度/跳段不清 `ended`：结束面板常驻、5s 落库永久跳过 | `player_providers.dart:1225/1251` 未清；`saveProgress` `:1347` 直接 return | `seekTo`/`_reopenAt` 清 `_ended`/`state.ended` 并按目标续播 | ⏳ 部分完成：`replay`、`toggle`（ended 且未播放）、`_open`（`beginOpen` 清 `_session.ended`）会清 ended；`seekTo`/`_reopenAt` 仍不清 `_ended`/`state.ended` |
+| OPT-10 | 桌面/大屏横屏窗口被强制套全屏壳（分支缺 `_immersive`），正文不可达、返回空转 | `player_page.dart:497-527` 条件只看 `windowLandscape`；`onBack` 写死 `_exitImmersive` | 条件加 `_immersive`；`onBack: _immersive ? _exitImmersive : maybePop` | ✅ 已完成 |
+| OPT-11 | 全屏没有播放/暂停按钮（竖屏暂停键全屏不渲染，注释前提不成立） | `player_immersive_controls.dart:63-124` 无暂停项；`player_video_area.dart:276` 中央键只在 `!playing` 显示 | 需按设计稿（帧 21:21）确认：ImmersiveControls 加播放/暂停项 | ⏳ 部分完成：`0c0b1e6` 全屏双击统一暂停/播放；`ImmersiveControls` 仍无播放/暂停项（仅选集/倍速/比例/锁屏/退出），中央播放键只在暂停时显示、`PlayerCtrlRow` 的播放/暂停键只在竖屏 |
+| OPT-12 | seek 重开前 `screenshot()` 无超时：原生卡住永远转圈无出口 | `player_providers.dart:1273` 直接 await，仅 catch | `.timeout(300ms, onTimeout: ()=>null)`；可顺带给 open 包超时入可重试错误态 | ✅ 已完成 |
+| OPT-13 | 写库后首页/我的列表不失效：返回首页进度依旧、收藏/追番计数不更新 | 列表 provider 均普通 `FutureProvider`（`home_providers.dart:15`、`me_providers.dart:15`）；`saveProgress`、`toggleFavorite/Follow` 只 invalidate 单条 | 加 data 层 `dbRevisionProvider` 由写操作 bump，列表 `ref.watch` 它；或显式 invalidate | ⏳ 部分完成：历史/收藏/缓存大小已接 `refreshOnTableUpdates`；`followsProvider`（home_providers.dart:27）与 `followsListProvider`（me_providers.dart:65）未接，`FollowsRepository` 无 `watchUpdates()` |
+| OPT-14 | 预载直链无时间戳/无失效回退：30 分钟后换集吃过期直链 | `player_providers.dart:193-211` 只存 `StreamInfo`；`:720` 命中即用 | 条目加时间（10min TTL）；打开失败且来源是预载缓存时清掉重解析一次 | ⏳ 未做 |
+| OPT-15 | 下载完全绕过 CDN 优选/DNS 兜底：同类源「能播不能下」 | `download_manager.dart:36` 裸 Dio，全文无 `CdnProxy` | Dio 加 findProxy（https 走本地代理，失败回退直连）；下载前 `prefer` 一次 | ⏳ 未做 |
+| OPT-16 | HLS 判定只认 `.m3u8`，下载侧 HEAD 不带鉴权头 | `player_providers.dart:257`；`download_manager.dart:335-353` HEAD 无 headers | 抽共享 `looksLikeHls(url, headers)`：HEAD 带头、非 2xx 回退 GET 前 1KB 看 `#EXTM3U` | ⏳ 部分完成：`DownloadFetcher.looksLikeHls(url, token)` 已带 CancelToken、按 content-type/重定向识别；HEAD 不带 headers、未回退 GET 前 1KB 看 `#EXTM3U`；播放侧未共用 |
+| OPT-17 | 播放器退出后仍占 ~100MB 解码缓冲 | `player_providers.dart:224-239` 96MB 内存缓存；退出只 `pause()` 不 unload | dispose 后 `player.stop()` 释放（不 dispose Player），真机回归首帧/续播 | ✅ 已完成 |
+| OPT-18 | 外观行永远显示「亮色 ·」 | `me_page.dart:256` 只用 `palette.name`；`me.appearanceValue` 写死「亮色」 | 按 `themeModeProvider` 取 `me.modeLight/Dark/System`；色板名进 l10n | ⏳ 部分完成 |
+| OPT-19 | 底部导航/启动页/源主页硬编码中文 | `app_bottom_nav.dart:25` 字面量；`splash_page.dart` 未挂 i18n；`source_page.dart:65` | 接已有 `nav.*`/新增 key；启动页补 delegate；清理 30 个闲置 key | ⏳ 部分完成：底导已走 `nav.*` i18n；`splash/splash_body.dart:39-41` 与 `source_page.dart:65` 仍硬编码中文 |
+| OPT-20 | 下载 `doneSegments` 先于 `flush` 落库，杀进程可拼坏片 | `download_manager.dart:531-544` 先记段再 flush；恢复按 `doneSegments` 跳过 | flush 之后再持久化段号，或每段写完显式 flush | ⏳ 部分完成：finally 中 `_persist(doneSegments)` 在 `sink.flush()` 之后；但循环内每段 `_throttled(doneSegments)` 仍在 `sink.flush()` 之前（download_fetcher.dart:363 vs 370） |
+
 
 ---
 
@@ -151,6 +168,24 @@ P2 = 体验/质量（有空再做）。成本：小 / 中 / 大。
   删除 controller。
 - **OPT-35** 反馈提交失败静默（`feedback_page.dart:143`）、Toast 与 SnackBar 混用、
   非首页 tab 返回键行为待验证、源主页缺「插件已卸载」空态。
+
+
+### P2 逐项状态（2026-12-23 核对）
+- **OPT-21** ⏳ 未做：仍展示包名。
+- **OPT-22** ⏳ 未做：排序按钮无响应。
+- **OPT-23** ⏳ 未做：无显式空态。
+- **OPT-24** ⏳ 部分完成：`decodeWidth` 已加，AdaptiveCover 未用。
+- **OPT-25** ⏳ 未做：对比度未统一。
+- **OPT-26** ⏳ 未做：命中区/语义未补。
+- **OPT-27** ✅ 已完成：有上限与批写队列。
+- **OPT-28** ⏳ 部分完成：未设全插件并发池。
+- **OPT-29** ⏳ 未做：`saveProgress` 仅判 `_session.ended` 与 `state.started`；`_syncProgressTimer` 用 `state.isReady && state.started`，暂停挂页仍每 5s 落库（`player_page.dart:282-290` 的 `if (!playing) return;` 属于 `_scheduleAutoHide`）。
+- **OPT-30** ⏳ 未做：`_pick` 无单飞。
+- **OPT-31** ✅ 已完成：换集复位 retrying。
+- **OPT-32** ✅ 已完成：fill 分支统一 Transform。
+- **OPT-33** ✅ 已完成：预览回调已接入。
+- **OPT-34** ✅ 已完成：`_fs` 为展开动画控制器。
+- **OPT-35** ✅ 已完成：Toast 统一、反馈失败有提示。
 
 ---
 

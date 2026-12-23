@@ -15,6 +15,8 @@ P1 = 明确的用户可见问题；P2 = 设计债，排期处理。
 ## P0 必修
 
 ### R2-01 退页/切后台不作废 in-flight `load()` → 后台出声（两个代理独立复现）
+
+- **状态**：✅ 已完成：`_startExitWork()` 递增 `_requestEpoch` 并置 `_attached=false`；`open` 显式 `play: _attached && !_backgrounded`；退页后 in-flight 结果按 epoch 丢弃。
 - **证据**：`_requestEpoch` 只在 `load()`（`player_providers.dart:467`）里递增；
   `pauseOnExit():1176` / `detachPage():1197` / `_startExitWork():1208` 都不碰它。
   `_open:836` 用 `player.open(Media(...))` 默认 `play: true`；`_open:779` 会**重建**
@@ -27,6 +29,8 @@ P1 = 明确的用户可见问题；P2 = 设计债，排期处理。
 - **影响**：高（最易被投诉）｜**成本**：小
 
 ### R2-02 流回调无代际校验 → 旧集 EOF 污染新集，且永久跳过本集落库
+
+- **状态**：✅ 已完成：流监听绑定 `openId`（`_listenerEpoch`/`_requestEpoch`），全部回调先校验代际，旧集 EOF 不再污染新集。
 - **证据**：代际只用于 open 路径与起播看门狗；`_completedSub:988-1001`、position 回调
   `:924-977`、`buffering:979-985`、`width/height:1022-1031` **全无** epoch/session 判断。
 - **触发**：切集时旧文件的 end-file 事件由 mpv 异步投递，可能在新集 `_mediaReady=true`
@@ -38,6 +42,8 @@ P1 = 明确的用户可见问题；P2 = 设计债，排期处理。
 - **影响**：高｜**成本**：小
 
 ### R2-03 下载软暂停收尾窗口内点「继续」→ 半截 HLS 文件被标成 done
+
+- **状态**：✅ 已完成：`_desired`/`_epoch` 期望态代际守卫；`markDone` 前硬校验分段完整；提交 `fa7394c`。
 - **证据**：`download_manager.dart:540` 分段循环遇软暂停 `break`；`:290` 用
   `final softPaused = _softPause.remove(row.id)` 判定；`:297-299` `!softPaused &&
   !token.isCancelled` → `markDone`。而 `resume:639-645` 只要 `_tokens.containsKey(id)`
@@ -52,6 +58,8 @@ P1 = 明确的用户可见问题；P2 = 设计债，排期处理。
 - **影响**：高（静默损坏离线文件）｜**成本**：小（约 40 行，不动表结构）
 
 ### R2-04 无「会话对象」：`load()` 只重置一半状态，首帧建立在上一会话上
+
+- **状态**：✅ 已完成：引入 `PlayerSession`（`load()` 统一 `reset()`/`beginOpen()`），会话状态整体复位。
 - **证据**：`load()`（`player_providers.dart:464-487`）只重置 `state`、`_activeStream`、
   `_activeMediaUrl`、`_activeLocalPlaylist`、`seekFrame`；**不重置** `_position`、
   `_duration`、`_durationHint`、`_seekVisual`、`_resumePosition`、`_mediaReady`、
@@ -65,6 +73,8 @@ P1 = 明确的用户可见问题；P2 = 设计债，排期处理。
 - **影响**：高（跨会话错误页）｜**成本**：中
 
 ### R2-05 schema 演进无守卫：改了表定义忘升版本，CI 全绿、老用户升级即崩
+
+- **状态**：✅ 已完成：`test/data/schema_guard_test.dart` 守卫表结构/版本，`migration_test.dart` 覆盖历史迁移。
 - **证据**：`database.dart:132-164` `schemaVersion => 4`，约定只写在注释；
   `test/data/migration_test.dart:15-29` 的期望 DDL 是硬编码 v1~v3 历史快照，
   **从不与当前表定义比对**；仓库无 `drift_schemas/`、无 `SchemaVerifier`；
@@ -80,6 +90,8 @@ P1 = 明确的用户可见问题；P2 = 设计债，排期处理。
 ## P1 明确的用户可见问题
 
 ### R2-06 `push('/search')` 把分支页压进当前分支：底导错位、双实例、不自动聚焦
+
+- **状态**：✅ 已完成：空态卡改用 `context.go(AppRoutes.search)`，一级 tab 统一 `go`。
 - **证据**：`continue_watching_section.dart:416` 空态卡用 `context.push('/search')`；
   `/search` 是 `StatefulShellRoute` 的**分支路径**。go_router 17 的
   `_createNewMatchUntilIncompatible`（`match.dart:633-660`）+ `copyWith` 保留
@@ -92,6 +104,8 @@ P1 = 明确的用户可见问题；P2 = 设计债，排期处理。
 - **影响**：中高｜**成本**：小（1 行）
 
 ### R2-07 二次 `push('/player')` 共用单例 controller：新页覆盖旧页，返回不自愈
+
+- **状态**：⏳ 未做：通知仍 `push(location)`，二次进入播放页共用 controller。
 - **证据**：通知处理 `app_shell.dart:41-47` 无条件 `push(location)`；`playerControllerProvider`
   非 autoDispose（`player_providers.dart:364`）；卡片 tap 无防抖（`bangumi_card.dart:109`）。
 - **触发**：在播放页 A 时点下载完成通知 / 快速双击卡片 → 栈上出现 B → B 的 `load()`
@@ -100,6 +114,8 @@ P1 = 明确的用户可见问题；P2 = 设计债，排期处理。
 - **影响**：中高｜**成本**：中
 
 ### R2-08 暂停态 seek 伪造 `started=true` → 黑屏、无加载环、无错误、无重试
+
+- **状态**：✅ 已完成：暂停态 seek 不再伪造 `started=true`，补 `_pausedFrameWatch` 首帧看门狗。
 - **证据**：`_reopenAt:1341-1347` 在 `!wasPlaying` 分支直接
   `state = state.copyWith(started: true)`，无任何首帧/position 证据。而 `started` 的
   正常翻转（`:954-975`）是全文件**唯一**同时做四件事的地方：清 `_startupWatch`、
@@ -113,6 +129,8 @@ P1 = 明确的用户可见问题；P2 = 设计债，排期处理。
 - **影响**：中高｜**成本**：小
 
 ### R2-09 三个退出 API 语义重叠，看门狗被取消后无重启路径
+
+- **状态**：✅ 已完成：退出路径收敛（`_startExitWork`/`detachPage`/`rearmStartupWatch`），看门狗有重建路径。
 - **证据**：`pauseOnExit`（设 `_userPaused` + 取消 `_startupWatch`）、`detachPage`
   （`_startExitWork` + `stop()`）、`_startExitWork`（再设一次 `_userPaused` + 取消
   7 个订阅 + 3 个定时器并置 null）。`dispose`（`player_page.dart:165-167`）依次调用
@@ -125,6 +143,8 @@ P1 = 明确的用户可见问题；P2 = 设计债，排期处理。
 - **影响**：中高｜**成本**：小
 
 ### R2-10 插件调用无超时预算，且 WASM 泵跑在 UI isolate
+
+- **状态**：✅ 已完成：插件调用接入 `defaultTimeout`/`backgroundTimeout` 分层预算（泵移出 UI isolate 属引擎上游）。
 - **证据**：`plugin_manager.dart:200-231` 四个 call 方法签名无 `timeout`，直接调引擎
   （引擎方法都接受 `timeout`，默认 30s）；全仓**没有一个调用点**传 timeout。
   引擎 `pump` 在 UI isolate 上执行 guest 字节码，只在 `Future.delayed(1ms)` 处让出。
@@ -135,6 +155,8 @@ P1 = 明确的用户可见问题；P2 = 设计债，排期处理。
 - **影响**：高｜**成本**：小（应用侧）
 
 ### R2-11 插件生命周期与在途调用脱钩：装载/升级 dispose 正在服务的实例
+
+- **状态**：✅ 已完成：`PluginManager` 按实例引用计数 `_inflight`/`_waitIdle`，`load()` 单飞后再替换。
 - **证据**：`load():73` 开头即 `disposeAll()` 再 await 装载；`installBytes:166`、
   `removePlugin:179` 直接 dispose。引擎 `dispose()` 后旧 `pump` 仍在轮询 `take_result`。
   首页并发 `callLatest` + 扩展页刷新即可命中 → 该源在首页静默缺席。
@@ -145,6 +167,8 @@ P1 = 明确的用户可见问题；P2 = 设计债，排期处理。
 - **影响**：中｜**成本**：中
 
 ### R2-12 插件装载失败对用户完全不可见
+
+- **状态**：✅ 已完成：扩展页空态区分 `loadFailureCount`，展示「装载失败 + 查看日志/重试」；更新检查失败有 toast。
 - **证据**：`extensions_page.dart:71-75` 只看 `entries.isEmpty` 就渲染「暂无扩展」；
   `lastLoadFailures` 仅在手动刷新后的 toast 读一次；`plugin_manager.dart:40-43/85-91`
   的 catch 只记日志。Android 上 `instantiate` 抛 `UnsupportedError` 时尤其明显：
@@ -154,6 +178,8 @@ P1 = 明确的用户可见问题；P2 = 设计债，排期处理。
 - **影响**：中｜**成本**：小
 
 ### R2-13 异常边界不闭合：非 `GrainException` 逃出 `_guard`，错误文案给用户看技术原文
+
+- **状态**：✅ 已完成：`_guard` 补 `on Object` → `PluginRuntimeException`；扩展页错误文案统一 `friendlyError`。
 - **证据**：`plugin_manager.dart:234-252` 的 `_guard` 只 catch 三类，
   **无裸 `on Object` 兜底**；引擎 trap 时 `rethrow` 原始对象 → 最终靠
   `AppException.wrap` 的消息特征归类，插件消息含 "timeout" 就被误判成
@@ -163,6 +189,8 @@ P1 = 明确的用户可见问题；P2 = 设计债，排期处理。
 - **影响**：中｜**成本**：小
 
 ### R2-14 数据层无变更传播机制：同一事实 4 份缓存，写后只清自己那份
+
+- **状态**：⏳ 部分完成：`refreshOnTableUpdates` 已用于 `recentWatchProvider`、`favoritesListProvider`、`watchHistoryListProvider`、`historyCacheSizeProvider`；`followsProvider`（home_providers.dart:27）与 `followsListProvider`（me_providers.dart:65）未接（`FollowsRepository` 无 `watchUpdates()`）。
 - **证据**：数据层全是一次性 `select().get()`，`grep ".watch()" lib` 零命中；
   `home_providers.dart:15/20`、`me_providers.dart:45/49`、`bangumi_providers.dart:35/44`
   三套独立缓存；`home_providers.dart:110` 只 invalidate `followsProvider`，
@@ -175,6 +203,8 @@ P1 = 明确的用户可见问题；P2 = 设计债，排期处理。
 - **影响**：高｜**成本**：中
 
 ### R2-15 `delete+insert` 冒充 upsert：主键每 5s 变一次
+
+- **状态**：✅ 已完成：历史写入改 `insertOnConflictUpdate`（唯一键 upsert），id 稳定。
 - **证据**：`repositories.dart:30-52`（历史）、`:219-239`（追番）在事务内先 delete 再
   insert（`autoIncrement` 新 id），而表上已有 `uniqueKeys`（`database.dart:26-28/61-64`），
   本可直接 upsert。
@@ -184,6 +214,8 @@ P1 = 明确的用户可见问题；P2 = 设计债，排期处理。
 - **影响**：中｜**成本**：小
 
 ### R2-16 收藏 `toggle` 被当删除复用 + 读改写不在事务内
+
+- **状态**：✅ 已完成：收藏新增显式 `removeFavorite`；`toggle` 事务内 `DoNothing` 处理冲突（按钮 busy 态未加）。
 - **证据**：`repositories.dart:153-181` `isFavorite`（SELECT）在事务外，随后二选一
   delete/insert；没有 `remove` 方法。`favorites_page.dart:46-55` 批量删除调 `toggle`
   期望删除；`bangumi_info.dart:104-110` 收藏按钮无 in-flight 遮罩。
@@ -195,6 +227,8 @@ P1 = 明确的用户可见问题；P2 = 设计债，排期处理。
 - **影响**：中｜**成本**：小
 
 ### R2-17 `setProgress` 无条件 delete+insert 会「复活」刚取消的追番
+
+- **状态**：✅ 已完成：`FollowsRepository.setProgress` 改为 `UPDATE ... WHERE`，0 行即忽略。
 - **证据**：`player_providers.dart:1425-1436` 先 `find() != null` 再 `setProgress`（delete+insert）；
   取消追番走 `repo.remove`；`repositories.dart:211-240` 无存在性 WHERE。
 - **触发**：5s 落库的 find 与 setProgress 之间用户点了「取消追番」→ 条目带进度重新出现。
@@ -207,6 +241,8 @@ P1 = 明确的用户可见问题；P2 = 设计债，排期处理。
 ## P2 设计债
 
 ### R2-18 六个布尔 + `error` 是手工维护的「和类型」
+
+- **状态**：⏳ 未做：仍是若干布尔 + error 的手工组合，未引入 `PlayerPhase` 和类型。
 - 各转换点清的标记子集都不同（`switchEpisode` 不清 ended/retrying；`_open` 不清
   error/started/buffering/stalled/retrying；`_reopenAt` 不清 error/ended/retrying；
   `replay` 不清 buffering/retrying）。已产生 `ended=true ∧ error≠null ∧ started=false`、
@@ -218,6 +254,8 @@ P1 = 明确的用户可见问题；P2 = 设计债，排期处理。
 - **影响**：高（结构性）｜**成本**：大
 
 ### R2-19 播放页入参 8 处手拼 query，无统一构造入口
+
+- **状态**：✅ 已完成：`playerLocation()` 统一构造 query（`route_queries.dart`），各入口复用。
 - 8 个跳转点各拼一份字段/顺序不同的 query（`continue_watching_section:195`、
   `merged_latest_section:84`、`favorites_page:191`、`follows_page:68`、`search_page:454`、
   `source_page:131`、`watch_history_page:185`、`downloads_page:343`），解析端逐字段
@@ -227,12 +265,16 @@ P1 = 明确的用户可见问题；P2 = 设计债，排期处理。
 - **影响**：中｜**成本**：小
 
 ### R2-20 无 `stateRestoration`、无 App Links
+
+- **状态**：⏳ 未做：未开 `stateRestoration` 与 App Links。
 - `GoRouter` 未传 `restorationScopeId`（全仓零命中）；清单只有 `MAIN/LAUNCHER`，
   无 `VIEW` intent-filter。进程回收后回首页栈全丢；外部链接无法进入。
 - **修法**：开 `restorationScopeId`，至少让 `/player` 可被冷启动还原；外部深链按需补清单。
 - **影响**：中｜**成本**：中
 
 ### R2-21 `IndexedStack` 常驻三分支但无统一可见性信号
+
+- **状态**：⏳ 未做：`AppTabScope` 仍只传 index，无统一可见性信号。
 - 全仓 0 处 `RouteAware`；`AppTabScope` 唯一消费者是 SearchPage。离屏「我的」仍
   watch 列表 provider 并重建；从二级页返回一级页没有「回到可见」回调可挂刷新；
   被覆盖的分支页感知不到自己不可见（计时/动画不停）。
@@ -242,6 +284,8 @@ P1 = 明确的用户可见问题；P2 = 设计债，排期处理。
 - **影响**：低中｜**成本**：中
 
 ### R2-22 同一插件实例的并发调用无串行化（引擎 `last_error` 是 guest 全局单值）
+
+- **状态**：⏳ 未做：同一插件实例并发调用未串行化。
 - `PluginManager` 无锁/无队列；首页合并、搜索、播放预载、下载入队会同时打同一实例。
   引擎 `last_error()` 无 handle 参数，A 的泵可能读到 B 刚写的错误并按 A 的 op 抛出；
   `_refuel()` 也被并发叠加。
@@ -249,6 +293,8 @@ P1 = 明确的用户可见问题；P2 = 设计债，排期处理。
 - **影响**：中｜**成本**：小（应用侧排队）
 
 ### R2-23 沙箱只开燃料，未开 SSRF 白名单；每实例 Dio 绕过应用代理
+
+- **状态**：⏳ 部分完成（引擎侧）：引擎内置 `PermissionPolicy` 从 metadata `permissions` 构造，v1 插件由 `permissions.net` 自动接管 SSRF 收窄（`lib/extension/README.md:26`）；v0.2 插件需显式 `enforceMetadata`；`PluginUpdater` 仍每实例自建 Dio，未注入代理。
 - `PluginEntry.load` 只传 `consumeFuel`，`allowedHosts` 全仓从未设置（引擎白名单分支
   永不生效，签名插件可请求任意主机含内网）；每 `GrainPlugin` 自建 Dio，
   `PluginUpdater` 每次也 new 一个，均不吃应用代理配置。README 写 `perFuel: 100000`
@@ -258,6 +304,8 @@ P1 = 明确的用户可见问题；P2 = 设计债，排期处理。
 - **影响**：中｜**成本**：小（应用侧）
 
 ### R2-24 「当前集」有三份副本，`retryLoadDetail` 制造分叉
+
+- **状态**：⏳ 未做：当前集仍有多份副本（`args.ep` / `currentEpIndex`），无 `EpisodeCursor`。
 - `retryLoadDetail:656-663` 只更新 episodes/currentEpIndex，不动 `args.ep`；
   `saveProgress` 用 `args.ep`，`_preloadNext`/`currentEpisodeTitle` 用 index。
 - **触发**：ep 直入 + 详情首败 + 重试成功（插件每次解析 URL 会变）→ `indexWhere` 返回 -1 →
@@ -268,6 +316,8 @@ P1 = 明确的用户可见问题；P2 = 设计债，排期处理。
 - **影响**：中｜**成本**：中
 
 ### R2-25 轮播卡背景解码过量（本轮改动引入）
+
+- **状态**：✅ 已完成：`CachedImage` 加 `decodeWidth`，轮播卡背景按卡宽/4 解码并降 sigma。
 - 背景 `CachedImage(width: box.maxWidth, height: box.maxHeight)`，而 `CachedImage`
   只把 **width** 转 `memCacheWidth` → 358dp 卡在 DPR 3 下按 1074px 宽解码，2:3 竖版
   封面约 6.9MB，再放大 1.15 + sigma20 模糊塞进 358×168；前景 `AdaptiveCover` 用不同
@@ -278,6 +328,8 @@ P1 = 明确的用户可见问题；P2 = 设计债，排期处理。
 - **影响**：中｜**成本**：小
 
 ### R2-26 168 高卡右列文本无行数上限
+
+- **状态**：✅ 已完成：继续观看卡文本限行/溢出处理（`maxLines` + ellipsis/缩放）。
 - `_ContinueChip` 的 Text 无 `maxLines/overflow`；右列可用 144dp，常规字体约 103dp，
   但 `textScale ≥1.3` + chip 换行会溢出（`mainAxisAlignment.end` 时溢出发生在上方，
   标签被切）。
@@ -286,6 +338,8 @@ P1 = 明确的用户可见问题；P2 = 设计债，排期处理。
 - **影响**：中｜**成本**：小
 
 ### R2-27 播放页 Hero 落点已在 `620adde` 删除，封面飞入动画静默失效
+
+- **状态**：⏳ 未做：播放页仍无 Hero 落点（`heroTag` 全链路透传但无接收组件）。
 - `grep -rn "Hero(" lib/` 只剩 `hero_cover.dart` 定义处，播放页零落点；
   `player_page_test.dart:151-165` 仍断言 `heroTag` 透传（测试通过但不验证动画）。
   `htag` 全链路（7 个入口 + routes + PlayerArgs）成了纯负担。
@@ -293,6 +347,8 @@ P1 = 明确的用户可见问题；P2 = 设计债，排期处理。
 - **影响**：中｜**成本**：小~中
 
 ### R2-28 其它（证据齐全，低成本）
+
+- **状态**：⏳ 部分完成：`_looksLikeHls` 已挂 CancelToken；`pendingFromVersions` 缺版本不再判可更新；五表仍无索引；`resetProgress` 仍无调用方。
 - 横版封面在 96×144 小槽里 contain 后主体仅约 54dp（像贴纸），且触发第三份原图解码。
 - 空态卡是浅色主色渐变，与深色玻璃卡视觉语言不一致（注释却写「同一视觉语言」）。
 - `pendingFromVersions` 在插件缺 version 时恒判「可更新」，药丸永不清除。

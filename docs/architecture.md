@@ -94,6 +94,7 @@ lib/
 | provider | `xxxProvider`（Notifier 用 `XxxNotifier`） | `pluginManagerProvider` |
 | 路由常量 | 路径在 `AppRoutes`，feature 导出别名类 `XxxRoutes` | `PlayerRoutes.page` |
 | 私有实现 | 前缀 `_` + 留在同文件 | `_CoverPlaceholder` |
+| 页面内大组件 | 拆到本模块 `widgets/`（或 `core/widgets/<域>/`），一个文件一个公开类型 | `SplashBody`、`CacheRow` |
 
 ## 测试约定
 
@@ -105,8 +106,11 @@ lib/
 ## 强制手段
 
 - 本地门禁：`dart run tool/check_imports.dart`（分层校验）+ `flutter analyze`
-  + `dart format --set-exit-if-changed .`。
-- CI：`.github/workflows/dart.yaml` 对 main 的 push/PR 跑同一套。
+  （info 级诊断同样视为失败，不忽略提示）+ `dart format --set-exit-if-changed .`
+  + `flutter test`。
+- CI：`.github/workflows/dart.yaml` 对 main 的 push/PR 跑同一套，拆成两个独立
+  并行 job：`static`（格式、静态分析、架构规则）与 `test`（`flutter test`，
+  含 grain_wasm Linux 运行时构建缓存）。
 - 新增 pub 依赖仍需用户确认（见铁律 6）。
 - `check_imports.dart` 除分层依赖外还负责结构性规则（全部由 CI 拦截）：
   - core 不得出现业务符号；禁止相对导入、禁止直引 `flutter/material.dart`；
