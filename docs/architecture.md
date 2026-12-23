@@ -14,9 +14,8 @@ lib/
 │   ├── theme/           #   设计 token（颜色/圆角/间距的唯一来源）
 │   ├── widgets/         #   通用组件（AsyncView / EmptyState 等）
 │   └── utils/           #   纯函数工具
-├── data/                # 持久化与仓库（drift 表、repositories）
-│   ├── db/
-│   └── repositories.dart
+├── data/                # 持久化与仓库（drift 表、分文件 repository + provider）
+│   └── db/              #   database.dart / *_repository.dart / database_provider.dart
 ├── extension/           # 插件引擎适配层（plugin_manager / updater / models）
 └── features/            # 每个功能一个模块，模块内自带页面、状态、私有组件
     ├── extensions/      #   扩展管理（列表/分组/导入/删除/更新/日志）

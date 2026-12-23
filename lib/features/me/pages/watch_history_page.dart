@@ -10,7 +10,7 @@ import 'package:grain_video/core/widgets/app_dialog.dart';
 import 'package:grain_video/core/widgets/adaptive_cover.dart';
 import 'package:grain_video/core/widgets/hero_cover.dart';
 import 'package:grain_video/core/widgets/async_view.dart';
-import 'package:grain_video/core/widgets/skeleton.dart';
+import 'package:grain_video/core/widgets/skeleton_list_rows.dart';
 import 'package:grain_video/core/widgets/swipe_delete_tile.dart';
 import 'package:grain_video/data/db/database.dart';
 import 'package:grain_video/features/me/utils/date_format.dart';

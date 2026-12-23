@@ -7,11 +7,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:grain_video/core/cache/app_image_cache.dart';
 import 'package:grain_video/core/exceptions/error_text.dart';
 import 'package:grain_video/core/services/app_logger.dart';
-import 'package:grain_video/core/settings/app_settings.dart';
+import 'package:grain_video/core/settings/palette_setting.dart';
 import 'package:grain_video/core/theme/tokens.dart';
 import 'package:grain_video/core/update/app_updater.dart';
 import 'package:grain_video/core/widgets/app_dialog.dart';
-import 'package:grain_video/data/db/repositories.dart';
+import 'package:grain_video/data/db/watch_history_repository.dart';
 import 'package:grain_video/features/me/providers/me_providers.dart';
 import 'package:grain_video/core/constants/log_tags.dart';
 

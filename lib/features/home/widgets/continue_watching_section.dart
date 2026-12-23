@@ -11,10 +11,11 @@ import 'package:grain_video/core/theme/tokens.dart';
 import 'package:grain_video/core/widgets/adaptive_cover.dart';
 import 'package:grain_video/core/widgets/cached_image.dart';
 import 'package:grain_video/core/widgets/hero_cover.dart';
-import 'package:grain_video/core/widgets/skeleton.dart';
+import 'package:grain_video/core/widgets/skeleton_pulse.dart';
+import 'package:grain_video/core/widgets/skeleton_box.dart';
 import 'package:grain_video/data/db/database.dart';
 import 'package:grain_video/features/home/providers/home_providers.dart';
-import 'package:grain_video/features/home/widgets/section_header.dart';
+import 'package:grain_video/features/home/widgets/section_error.dart';
 import 'package:grain_video/core/constants/hero_tags.dart';
 import 'package:grain_video/core/constants/route_queries.dart';
 

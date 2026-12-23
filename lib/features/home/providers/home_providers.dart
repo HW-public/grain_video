@@ -6,7 +6,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:grain_video/core/services/app_logger.dart';
 
 import 'package:grain_video/data/db/database.dart';
-import 'package:grain_video/data/db/repositories.dart';
+import 'package:grain_video/data/db/refresh_on_table_updates.dart';
+import 'package:grain_video/data/db/watch_history_repository.dart';
+import 'package:grain_video/data/db/follows_repository.dart';
 import 'package:grain_video/extension/models.dart';
 import 'package:grain_video/extension/plugin_manager.dart';
 import 'package:grain_video/core/constants/log_tags.dart';

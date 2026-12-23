@@ -37,7 +37,7 @@
 | `bufferSize` | 96MB | ≈ 2.6Mbps 源可缓冲 5 分钟；原 256MB 会把 PSS 推到 ~600MB |
 | `logLevel` | debug（仅 debug 构建） | 排障需要 mpv/ffmpeg 的 HTTP、缓存日志；release 保持 error |
 
-`_tuneBuffering`（`player_providers.dart`）下发：
+`_tuneBuffering`（`player_providers.dart`，与 `playerProvider` 同文件）下发：
 
 | 属性 | 值 | 原因 |
 | --- | --- | --- |
@@ -342,7 +342,8 @@ release 构建不输出以上调试日志。
 | `lib/features/player/providers/network_routing.dart` | 按扩展 `network` 声明决定选路动作（纯函数） |
 | `lib/core/net/hls_playlist_server.dart` | 播放列表预取/过滤/本地服务、总时长解析 |
 | `lib/features/player/providers/player_providers.dart` | mpv 调优、代理接入、seek/重开/冻结帧、时间轴夹紧 |
-| `lib/features/player/widgets/player_controls.dart` | 竖屏进度条（松手提交） |
+| `lib/features/player/widgets/player_seek_bar.dart` | 竖屏进度条（松手提交） |
+| `lib/features/player/widgets/player_ctrl_row.dart` | 控制行（播放/选集/倍速/全屏） |
 | `lib/features/player/widgets/player_immersive_controls.dart` | 全屏进度条（轨道手势 + 松手提交） |
 | `lib/features/player/widgets/player_video_area.dart` | 冻结帧覆盖层 |
 

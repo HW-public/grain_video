@@ -9,6 +9,8 @@ import 'package:grain_video/core/exceptions/app_exception.dart';
 import 'package:grain_video/core/routes.dart';
 import 'package:grain_video/features/player/pages/player_page.dart';
 import 'package:grain_video/features/player/providers/player_providers.dart';
+import 'package:grain_video/features/player/providers/player_args.dart';
+import 'package:grain_video/features/player/providers/player_view_state.dart';
 import 'package:grain_video/features/player/routes.dart';
 import 'package:flutter_localizations/flutter_localizations.dart'
     show GlobalWidgetsLocalizations;

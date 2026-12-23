@@ -10,7 +10,8 @@ import 'package:grain_video/core/theme/app_theme.dart';
 import 'package:grain_video/core/theme/tokens.dart';
 import 'package:grain_video/core/widgets/app_bottom_nav.dart';
 import 'package:grain_video/data/db/database.dart';
-import 'package:grain_video/data/db/repositories.dart';
+import 'package:grain_video/data/db/database_provider.dart';
+import 'package:grain_video/data/db/watch_history_repository.dart';
 import 'package:grain_video/extension/models.dart';
 import 'package:grain_video/extension/plugin_manager.dart';
 import 'package:grain_video/features/me/pages/appearance_page.dart';
@@ -19,6 +20,7 @@ import 'package:grain_video/features/me/pages/me_page.dart';
 import 'package:grain_video/features/me/pages/watch_history_page.dart';
 import 'package:grain_video/features/me/routes.dart';
 import 'package:grain_video/features/me/widgets/theme_preview_card.dart';
+import 'package:grain_video/features/me/widgets/selected_check_badge.dart';
 import 'package:grain_video/features/player/providers/bangumi_providers.dart';
 import 'package:grain_video/router.dart';
 import 'package:flutter_localizations/flutter_localizations.dart'

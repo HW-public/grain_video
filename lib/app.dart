@@ -5,6 +5,9 @@ import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:grain_video/core/settings/app_settings.dart';
+import 'package:grain_video/core/settings/palette_setting.dart';
+import 'package:grain_video/core/settings/theme_mode_setting.dart';
+import 'package:grain_video/core/settings/font_scale_setting.dart';
 import 'package:grain_video/core/theme/app_theme.dart';
 import 'package:grain_video/features/downloads/providers/download_manager.dart';
 import 'package:grain_video/router.dart';

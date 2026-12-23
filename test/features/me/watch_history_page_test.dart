@@ -6,7 +6,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:grain_video/data/db/database.dart';
 import 'package:grain_video/core/widgets/swipe_delete_tile.dart';
-import 'package:grain_video/data/db/repositories.dart';
+import 'package:grain_video/data/db/database_provider.dart';
+import 'package:grain_video/data/db/watch_history_repository.dart';
 import 'package:grain_video/extension/plugin_manager.dart';
 import 'package:grain_video/features/me/pages/watch_history_page.dart';
 import 'package:flutter_localizations/flutter_localizations.dart'

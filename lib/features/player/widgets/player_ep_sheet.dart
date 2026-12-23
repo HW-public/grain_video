@@ -6,7 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:grain_video/core/exceptions/error_text.dart';
 import 'package:grain_video/core/services/download_gateway.dart';
-import 'package:grain_video/core/settings/app_settings.dart';
+import 'package:grain_video/core/settings/preload_next.dart';
 import 'package:grain_video/core/theme/tokens.dart';
 import 'package:grain_video/core/widgets/app_dialog.dart';
 import 'package:grain_video/extension/models.dart';

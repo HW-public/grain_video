@@ -59,7 +59,7 @@
 | 播放页自定义转场（260ms 淡入 + 200ms 淡出，边缘手势返回跟手缩小+圆角） | `lib/features/player/routes.dart` |
 | 预测性返回转场（1.0→0.94 缩放 + 24dp 圆角 + 4% 跟手位移，松手 180ms 收尾） | `lib/core/theme/predictive_back_page_transitions.dart` |
 | 封面共享元素 Hero | `lib/core/widgets/hero_cover.dart` |
-| 骨架屏呼吸、启动页动效 | `lib/core/widgets/skeleton.dart`、`splash_page.dart` |
+| 骨架屏呼吸、启动页动效 | `lib/core/widgets/skeleton_pulse.dart`、`skeleton_box.dart`、`splash_page.dart` |
 | 主题/间距/圆角 token | `lib/core/theme/tokens.dart` |
 
 主要缺口：

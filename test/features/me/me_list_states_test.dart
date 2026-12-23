@@ -6,7 +6,7 @@ import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:grain_video/core/widgets/skeleton.dart';
+import 'package:grain_video/core/widgets/skeleton_list_rows.dart';
 import 'package:grain_video/data/db/database.dart';
 import 'package:grain_video/features/me/pages/favorites_page.dart';
 import 'package:grain_video/features/me/pages/follows_page.dart';

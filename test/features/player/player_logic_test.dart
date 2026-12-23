@@ -1,6 +1,8 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:grain_video/extension/models.dart';
 import 'package:grain_video/features/player/providers/player_providers.dart';
+import 'package:grain_video/features/player/providers/player_args.dart';
+import 'package:grain_video/features/player/providers/player_view_state.dart';
 
 void main() {
   group('无 ep 入口自动选集', () {

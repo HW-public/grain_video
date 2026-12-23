@@ -1,7 +1,9 @@
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:grain_video/data/db/database.dart';
-import 'package:grain_video/data/db/repositories.dart';
+import 'package:grain_video/data/db/watch_history_repository.dart';
+import 'package:grain_video/data/db/favorites_repository.dart';
+import 'package:grain_video/data/db/follows_repository.dart';
 
 /// R2-15/16/17：仓储写路径的稳定性与并发安全。
 ///

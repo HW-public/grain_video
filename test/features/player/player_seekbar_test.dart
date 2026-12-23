@@ -1,6 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:grain_video/features/player/widgets/player_controls.dart';
+import 'package:grain_video/features/player/widgets/player_seek_bar.dart';
 
 const _bufferKey = ValueKey('seekbar-buffer');
 

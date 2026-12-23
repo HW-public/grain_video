@@ -2,7 +2,10 @@ import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:grain_video/data/db/database.dart';
-import 'package:grain_video/data/db/repositories.dart';
+import 'package:grain_video/data/db/watch_history_repository.dart';
+import 'package:grain_video/data/db/search_history_repository.dart';
+import 'package:grain_video/data/db/favorites_repository.dart';
+import 'package:grain_video/data/db/follows_repository.dart';
 
 void main() {
   late AppDatabase db;

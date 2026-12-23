@@ -9,7 +9,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:grain_video/core/theme/app_theme.dart';
 import 'package:grain_video/data/db/database.dart';
-import 'package:grain_video/data/db/repositories.dart';
+import 'package:grain_video/data/db/database_provider.dart';
 import 'package:grain_video/features/me/data/license_entries.dart';
 import 'package:grain_video/features/me/pages/license_detail_page.dart';
 import 'package:grain_video/features/me/pages/licenses_page.dart';

@@ -9,11 +9,14 @@ import 'package:flutter_riverpod/misc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:grain_video/core/services/download_gateway.dart';
 import 'package:grain_video/data/db/database.dart';
-import 'package:grain_video/data/db/repositories.dart';
+import 'package:grain_video/data/db/database_provider.dart';
+import 'package:grain_video/data/db/favorites_repository.dart';
 import 'package:grain_video/extension/models.dart';
 import 'package:grain_video/features/player/providers/bangumi_providers.dart';
 import 'package:grain_video/features/player/providers/player_providers.dart';
-import 'package:grain_video/features/player/widgets/bangumi_info.dart';
+import 'package:grain_video/features/player/providers/player_args.dart';
+import 'package:grain_video/features/player/providers/player_view_state.dart';
+import 'package:grain_video/features/player/widgets/bangumi_action_bar.dart';
 import 'package:grain_video/features/player/widgets/player_batch_download_sheet.dart';
 
 class _FakeReadyController extends PlayerController {

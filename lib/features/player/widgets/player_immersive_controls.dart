@@ -6,7 +6,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:grain_video/core/theme/tokens.dart';
 import 'package:grain_video/features/player/providers/player_providers.dart';
-import 'package:grain_video/features/player/widgets/player_controls.dart';
+import 'package:grain_video/features/player/utils/duration_format.dart';
+import 'package:grain_video/features/player/widgets/player_seek_bar.dart';
 import 'package:grain_video/features/player/widgets/player_ep_sheet.dart';
 
 /// 全屏底部：进度条 + 「选集 · 倍速 · 比例 · 锁屏 · 退出全屏」控制条

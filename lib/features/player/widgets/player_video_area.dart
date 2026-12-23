@@ -8,7 +8,9 @@ import 'package:media_kit_video/media_kit_video.dart';
 
 import 'package:grain_video/core/theme/tokens.dart';
 import 'package:grain_video/features/player/providers/player_providers.dart';
-import 'package:grain_video/features/player/widgets/player_controls.dart';
+import 'package:grain_video/features/player/providers/player_view_state.dart';
+import 'package:grain_video/features/player/widgets/player_seek_bar.dart';
+import 'package:grain_video/features/player/widgets/player_ctrl_row.dart';
 import 'package:grain_video/features/player/widgets/player_ep_sheet.dart';
 import 'package:grain_video/features/player/widgets/player_gestures.dart';
 import 'package:grain_video/features/player/widgets/player_immersive_controls.dart';

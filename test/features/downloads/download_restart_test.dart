@@ -2,7 +2,8 @@ import 'package:drift/native.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:grain_video/data/db/database.dart';
-import 'package:grain_video/data/db/repositories.dart';
+import 'package:grain_video/data/db/database_provider.dart';
+import 'package:grain_video/data/db/downloads_repository.dart';
 import 'package:grain_video/features/downloads/providers/download_manager.dart';
 import 'package:grain_video/core/constants/download_status.dart';
 

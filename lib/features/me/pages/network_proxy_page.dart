@@ -3,7 +3,9 @@ import 'package:flutter/services.dart';
 import 'package:flutter_i18n/flutter_i18n.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import 'package:grain_video/core/settings/app_settings.dart';
+import 'package:grain_video/core/settings/proxy_config.dart';
+import 'package:grain_video/core/settings/proxy_setting.dart';
+import 'package:grain_video/core/settings/palette_setting.dart';
 import 'package:grain_video/core/theme/tokens.dart';
 
 /// 设置-网络代理（Figma 320:13504）：

@@ -9,6 +9,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:grain_video/core/settings/app_settings.dart';
 import 'package:grain_video/extension/models.dart';
 import 'package:grain_video/features/player/providers/player_providers.dart';
+import 'package:grain_video/features/player/providers/player_args.dart';
+import 'package:grain_video/features/player/providers/player_view_state.dart';
 import 'package:grain_video/features/player/widgets/player_ep_sheet.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 

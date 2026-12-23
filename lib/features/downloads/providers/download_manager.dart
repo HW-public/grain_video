@@ -12,7 +12,7 @@ import 'package:grain_video/core/services/notification_service.dart';
 import 'package:grain_video/core/services/app_logger.dart';
 import 'package:grain_video/data/db/database.dart';
 import 'package:grain_video/core/services/download_gateway.dart';
-import 'package:grain_video/data/db/repositories.dart';
+import 'package:grain_video/data/db/downloads_repository.dart';
 import 'package:grain_video/extension/plugin_manager.dart';
 import 'package:grain_video/features/downloads/providers/hls_engine.dart';
 import 'package:grain_video/core/constants/download_status.dart';
