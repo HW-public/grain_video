@@ -40,6 +40,10 @@ class _SearchPageState extends ConsumerState<SearchPage> {
     super.initState();
     // 播放页错误页「换个源」：收到标题后预填并立即聚合搜索。
     SearchIntent.instance.addListener(_applyExternalSearch);
+    // 跳转前已写入的关键词（页面尚未挂载时 request）在这里补排空一次。
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _applyExternalSearch();
+    });
   }
 
   void _applyExternalSearch() {

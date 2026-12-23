@@ -4,6 +4,7 @@ import 'package:flutter_i18n/flutter_i18n.dart';
 import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:grain_video/core/search_intent.dart';
 import 'package:grain_video/core/widgets/app_tab_scope.dart';
 import 'package:grain_video/data/db/database.dart';
 import 'package:grain_video/data/db/database_provider.dart';
@@ -206,5 +207,18 @@ void main() {
     expect(find.textContaining(tr(tester, 'search.noPlugins')), findsOneWidget);
     final textField = tester.widget<TextField>(find.byType(TextField));
     expect(textField.controller?.text, '芙莉莲');
+  });
+
+  testWidgets('挂载前已写入的 SearchIntent：首次进入搜索页即排空并搜索（OPT-02）', (tester) async {
+    // 模拟播放页错误页「换个源」：SearchPage 尚未挂载时先 request。
+    SearchIntent.instance.request('孤独摇滚');
+    await tester.pumpWidget(buildSubject());
+    await tester.pumpAndSettle();
+
+    // 输入框已预填并立即提交（空插件 → 无插件提示）；pending 已消费。
+    final textField = tester.widget<TextField>(find.byType(TextField));
+    expect(textField.controller?.text, '孤独摇滚');
+    expect(find.textContaining(tr(tester, 'search.noPlugins')), findsOneWidget);
+    expect(SearchIntent.instance.take(), isNull);
   });
 }
