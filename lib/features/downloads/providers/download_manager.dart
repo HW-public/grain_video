@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:dio/dio.dart';
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path_provider/path_provider.dart';
 
@@ -81,6 +82,10 @@ class DownloadManager extends Notifier<List<Download>> {
 
   var _activeCount = 0;
   DateTime _lastWrite = DateTime.fromMillisecondsSinceEpoch(0);
+
+  /// 测试专用：观察当前 HLS 分段下载进度（用于构造软暂停阈值场景）。
+  @visibleForTesting
+  Map<int, double> get debugSegmentFractions => _segmentFraction;
 
   DownloadsRepository get _repo => ref.read(downloadsRepositoryProvider);
 
