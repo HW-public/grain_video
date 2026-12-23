@@ -6,7 +6,7 @@ on:
   pull_request:
 
 jobs:
-  analyze:
+  static:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -38,11 +38,37 @@ jobs:
       - name: Verify formatting
         run: dart format --output=none --set-exit-if-changed .
 
+      # info 级别同样视为失败：零容忍，不忽略提示级诊断。
       - name: Analyze
-        run: flutter analyze --no-fatal-infos
+        run: flutter analyze
 
       - name: Check architecture rules
         run: dart run tool/check_imports.dart
+
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Cache grain_engine release
+        id: engine-cache
+        uses: actions/cache@v4
+        with:
+          path: .deps/grain_engine
+          key: grain-engine-${{ runner.os }}-${{ hashFiles('.engine-version', 'tool/fetch_engine.sh') }}
+
+      - name: Fetch grain_engine release
+        if: steps.engine-cache.outputs.cache-hit != 'true'
+        run: bash tool/fetch_engine.sh
+
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.50.1'
+          cache: true
+          pub-cache: true
+
+      - name: Install dependencies
+        run: flutter pub get
 
       # grain_wasm 已吸收进 grain_engine，测试需要本地 Linux 原生库。
       # 发行产物按「仅运行所需文件」白名单打包，不含 Rust 源码，因此
