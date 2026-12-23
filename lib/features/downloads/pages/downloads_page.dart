@@ -5,6 +5,8 @@ import 'package:go_router/go_router.dart';
 
 import '../../../core/cache/app_image_cache.dart';
 import '../../../data/db/database.dart';
+import '../../../core/constants/download_status.dart';
+import '../../../core/constants/route_queries.dart';
 import '../../../core/routes.dart';
 import '../../../core/services/app_logger.dart';
 import '../../../core/theme/tokens.dart';
@@ -16,6 +18,8 @@ import '../../../core/widgets/hero_cover.dart';
 import '../../../core/widgets/swipe_delete_tile.dart';
 import '../../../extension/plugin_manager.dart';
 import '../providers/download_manager.dart';
+import '../../../core/constants/log_tags.dart';
+import '../../../core/constants/hero_tags.dart';
 
 /// 下载管理（Figma 98:6 范式）：汇总卡 + 三态分段 + 条目行
 /// （封面/标题/来源·集数/进度或状态/右操作）+ 底栏全部暂停·开始全部。
@@ -37,14 +41,14 @@ class _DownloadsPageState extends ConsumerState<DownloadsPage> {
     try {
       await ref.read(downloadManagerProvider.notifier).refresh();
     } on Object catch (e) {
-      AppLogger.w('download', 'refresh failed', e);
+      AppLogger.w(LogTag.download, 'refresh failed', e);
     }
   }
 
   @override
   void initState() {
     super.initState();
-    if (widget.enqueueQuery['enqueue'] == '1') {
+    if (widget.enqueueQuery[RouteQueryKeys.enqueue] == '1') {
       WidgetsBinding.instance.addPostFrameCallback((_) async {
         // 异步前取好文案，catch 里不再跨 gap 用 context。
         final failedPrefix = FlutterI18n.translate(
@@ -82,16 +86,22 @@ class _DownloadsPageState extends ConsumerState<DownloadsPage> {
         .where((d) => installed.contains(d.sourcePackage))
         .toList();
     final cs = Theme.of(context).colorScheme;
-    final downloading = items.where((d) => d.status == 'downloading').length;
-    final done = items.where((d) => d.status == 'done').length;
+    final downloading = items
+        .where(
+          (d) => DownloadStatus.parse(d.status) == DownloadStatus.downloading,
+        )
+        .length;
+    final done = items
+        .where((d) => DownloadStatus.parse(d.status) == DownloadStatus.done)
+        .length;
     // 总量 = 全部任务的已下字节（含下载中的部分文件，均占磁盘）。
     final totalBytes = items.fold<int>(0, (sum, d) => sum + d.receivedBytes);
 
     final visible = switch (_tab) {
-      1 => items.where(
-        (d) => d.status == 'downloading' || d.status == 'queued',
+      1 => items.where((d) => DownloadStatus.parse(d.status).isActive),
+      2 => items.where(
+        (d) => DownloadStatus.parse(d.status) == DownloadStatus.done,
       ),
-      2 => items.where((d) => d.status == 'done'),
       _ => items,
     }.toList();
 
@@ -342,22 +352,22 @@ class _DownloadRow extends ConsumerWidget {
   }
 
   String _statusLine(BuildContext context) {
-    switch (item.status) {
-      case 'queued':
+    switch (DownloadStatus.parse(item.status)) {
+      case DownloadStatus.queued:
         return FlutterI18n.translate(context, 'downloads.stateQueued');
-      case 'downloading':
+      case DownloadStatus.downloading:
         return '$_pct% · $_bytesLine';
-      case 'paused':
+      case DownloadStatus.paused:
         // 暂停保留进度信息（置灰展示），「已暂停」缀在最后。
         return '$_pct% · $_bytesLine · '
             '${FlutterI18n.translate(context, 'downloads.statePaused')}';
-      case 'failed':
+      case DownloadStatus.failed:
         // 错误文案分层（D5）：友好建议上界面，原始错误留在日志/数据库。
         return item.errorMsg.isEmpty
             ? FlutterI18n.translate(context, 'downloads.stateFailed')
             : '${FlutterI18n.translate(context, 'downloads.stateFailed')} · '
                   '${friendlyError(context, item.errorMsg)}';
-      default:
+      case DownloadStatus.done:
         return FlutterI18n.translate(
           context,
           'downloads.stateDone',
@@ -367,16 +377,19 @@ class _DownloadRow extends ConsumerWidget {
   }
 
   void _playLocal(BuildContext context) {
-    final ep = Uri.encodeComponent(item.localPath);
-    final title = Uri.encodeComponent(item.title);
-    final bangumi = Uri.encodeComponent(item.bangumiUrl);
     // src 占位传来源包名：本地文件分支在查插件前就返回，src 不会被使用。
-    final src = Uri.encodeComponent(item.sourcePackage);
-    final heroTag = item.cover.isEmpty ? '' : 'dl:${item.id}';
+    final heroTag = item.cover.isEmpty
+        ? ''
+        : '${HeroTagPrefixes.downloads}${item.id}';
     context.push(
-      '${AppRoutes.player}?ep=$ep&src=$src&title=$title&bangumi=$bangumi'
-      '&cover=${Uri.encodeComponent(item.cover)}'
-      '&htag=${Uri.encodeComponent(heroTag)}',
+      playerLocation(
+        ep: item.localPath,
+        src: item.sourcePackage,
+        title: item.title,
+        bangumi: item.bangumiUrl,
+        cover: item.cover,
+        htag: heroTag,
+      ),
     );
   }
 
@@ -387,8 +400,10 @@ class _DownloadRow extends ConsumerWidget {
     // 半成品试播：起下即落 localPath，有路径且有字节即可播（ts 可播到断点）。
     final canPlay = item.localPath.isNotEmpty && item.receivedBytes > 0;
 
-    final (statusColor, trailing, onTap) = switch (item.status) {
-      'downloading' => (
+    final (statusColor, trailing, onTap) = switch (DownloadStatus.parse(
+      item.status,
+    )) {
+      DownloadStatus.downloading => (
         cs.primary,
         IconButton(
           icon: Icon(Icons.pause, color: cs.primary),
@@ -396,7 +411,7 @@ class _DownloadRow extends ConsumerWidget {
         ),
         canPlay ? () => _playLocal(context) : null,
       ),
-      'queued' => (
+      DownloadStatus.queued => (
         cs.primary,
         IconButton(
           icon: Icon(Icons.pause, color: cs.primary),
@@ -404,7 +419,7 @@ class _DownloadRow extends ConsumerWidget {
         ),
         null,
       ),
-      'paused' => (
+      DownloadStatus.paused => (
         cs.onSurface.withValues(alpha: 0.65),
         IconButton(
           icon: Icon(Icons.play_arrow, color: cs.primary),
@@ -413,7 +428,7 @@ class _DownloadRow extends ConsumerWidget {
         // 有半成品点行试播（续下走右侧 ▶ 钮）；没有则点行即续下。
         canPlay ? () => _playLocal(context) : () => manager.retry(item.id),
       ),
-      'failed' => (
+      DownloadStatus.failed => (
         AppTokens.danger,
         IconButton(
           tooltip: FlutterI18n.translate(context, 'common.retry'),
@@ -423,7 +438,7 @@ class _DownloadRow extends ConsumerWidget {
         ),
         canPlay ? () => _playLocal(context) : () => manager.retry(item.id),
       ),
-      _ => (
+      DownloadStatus.done => (
         cs.onSurface.withValues(alpha: 0.65),
         IconButton(
           icon: Icon(Icons.play_circle_outline, color: cs.primary),
@@ -446,7 +461,9 @@ class _DownloadRow extends ConsumerWidget {
           children: [
             _Cover(
               url: item.cover,
-              heroTag: item.cover.isEmpty ? '' : 'dl:${item.id}',
+              heroTag: item.cover.isEmpty
+                  ? ''
+                  : '${HeroTagPrefixes.downloads}${item.id}',
             ),
             const SizedBox(width: AppTokens.space3),
             Expanded(
@@ -477,8 +494,10 @@ class _DownloadRow extends ConsumerWidget {
                     overflow: TextOverflow.ellipsis,
                   ),
                   // 下载中与已暂停都展示进度条；暂停态整体置灰（进度信息保留）。
-                  if (item.status == 'downloading' ||
-                      item.status == 'paused') ...[
+                  if (DownloadStatus.parse(item.status) ==
+                          DownloadStatus.downloading ||
+                      DownloadStatus.parse(item.status) ==
+                          DownloadStatus.paused) ...[
                     const SizedBox(height: 6),
                     ClipRRect(
                       borderRadius: BorderRadius.circular(2),
@@ -498,7 +517,8 @@ class _DownloadRow extends ConsumerWidget {
                         minHeight: 4,
                         backgroundColor: Theme.of(context).dividerColor,
                         valueColor: AlwaysStoppedAnimation(
-                          item.status == 'paused'
+                          DownloadStatus.parse(item.status) ==
+                                  DownloadStatus.paused
                               ? cs.onSurface.withValues(alpha: 0.35)
                               : cs.primary,
                         ),

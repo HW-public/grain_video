@@ -267,7 +267,12 @@ class _SettingsCard extends ConsumerWidget {
         value: FlutterI18n.translate(
           context,
           'me.appearanceValue',
-          translationParams: {'name': ref.watch(paletteProvider).name},
+          translationParams: {
+            'name': FlutterI18n.translate(
+              context,
+              ref.watch(paletteProvider).labelKey,
+            ),
+          },
         ),
         onTap: () => context.push(MeRoutes.settingsAppearance),
       ),

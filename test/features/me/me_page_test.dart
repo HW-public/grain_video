@@ -259,7 +259,7 @@ void main() {
         .where((card) => card.selected)
         .toList();
     expect(selectedCards, hasLength(1));
-    expect(selectedCards.single.palette.name, AppTokens.defaultPalette.name);
+    expect(selectedCards.single.palette.id, AppTokens.defaultPalette.id);
 
     // 切换显示模式为暗色：暗色卡出现选中对勾，亮色卡取消选中。
     await tester.tap(find.text('暗色'));

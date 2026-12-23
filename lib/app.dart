@@ -39,7 +39,7 @@ class HeHeApp extends ConsumerWidget {
       AppSettings.fontScaleValues[fontIndex],
     );
     return MaterialApp.router(
-      title: '禾禾影视',
+      onGenerateTitle: (context) => FlutterI18n.translate(context, 'appTitle'),
       theme: AppTheme.light(palette),
       darkTheme: AppTheme.dark(palette),
       themeMode: mode,

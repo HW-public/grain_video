@@ -9,6 +9,7 @@ import '../../../core/theme/tokens.dart';
 import '../../../core/widgets/app_dialog.dart';
 import '../../../extension/models.dart';
 import '../providers/bangumi_providers.dart';
+import '../../../core/constants/log_tags.dart';
 
 /// 简介：默认最多 3 行（Figma 320:13366），可展开/收起。
 class DescriptionBlock extends StatefulWidget {
@@ -112,7 +113,7 @@ class BangumiActionBar extends ConsumerWidget {
           icon: favorite ? Icons.star_border : Icons.check,
         );
       } on Object catch (e) {
-        AppLogger.w('player', 'toggle favorite failed', e);
+        AppLogger.w(LogTag.player, 'toggle favorite failed', e);
         if (!context.mounted) return;
         showAppToast(
           context,

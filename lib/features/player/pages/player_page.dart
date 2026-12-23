@@ -25,6 +25,7 @@ import '../widgets/bangumi_info.dart';
 import '../widgets/gesture_hint_overlay.dart';
 import '../widgets/player_batch_download_sheet.dart';
 import '../widgets/player_video_area.dart';
+import '../../../core/constants/log_tags.dart';
 
 /// 播放页：竖屏（视频区 + 标题/剧集信息 body）⇄ 横屏（全屏沉浸）。
 ///
@@ -329,7 +330,7 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
   /// - [landscape] = true：横屏全屏——立即请求系统横屏；系统拒绝
   ///   （大屏/分屏）时用内容虚拟旋转兜底。
   Future<void> _enterImmersive({bool landscape = false}) async {
-    AppLogger.i('player', 'enterImmersive landscape=$landscape');
+    AppLogger.i(LogTag.player, 'enterImmersive landscape=$landscape');
     setState(() {
       _immersive = true;
       _controlsVisible = true;
@@ -348,7 +349,7 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
     Timer(const Duration(milliseconds: 700), () {
       if (!mounted || !_immersive) return;
       final size = MediaQuery.sizeOf(context);
-      AppLogger.d('player', 'fullscreen rotate check size=$size');
+      AppLogger.d(LogTag.player, 'fullscreen rotate check size=$size');
       if (size.width <= size.height) {
         setState(() => _virtualRotate = true);
         _fs.value = 1;

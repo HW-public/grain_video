@@ -7,6 +7,7 @@ import '../widgets/app_dialog.dart';
 import 'app_release.dart';
 import 'app_updater.dart';
 import 'update_dialog.dart';
+import '../constants/log_tags.dart';
 
 /// 手动检查更新进行中状态：跨页面共享，退出关于页再进入仍保持转圈，并阻止并发重复检查。
 final manualUpdateChecking = ValueNotifier<bool>(false);
@@ -43,7 +44,10 @@ Future<void> _runCheck(BuildContext context, {required bool silent}) async {
   }
 
   try {
-    AppLogger.i('update', 'check update (${silent ? 'silent' : 'manual'})');
+    AppLogger.i(
+      LogTag.update,
+      'check update (${silent ? 'silent' : 'manual'})',
+    );
     final release = await AppUpdater.fetchLatestRelease(forceRefresh: !silent);
     // null = 仓库尚无发布，视同已最新。
     final newer =
@@ -51,25 +55,25 @@ Future<void> _runCheck(BuildContext context, {required bool silent}) async {
     availableUpdate.value = newer ? release : null;
     if (release == null || !newer) {
       AppLogger.i(
-        'update',
+        LogTag.update,
         'no update (release=${release?.tagName ?? 'null'})',
       );
       if (!silent) feedback('me.aboutUpToDate', isError: false);
       return;
     }
     AppLogger.i(
-      'update',
+      LogTag.update,
       'update available tag=${release.tagName} force=${release.force}',
     );
     // 「不再自动检查」只静默普通更新；强制更新必须提示，否则强更机制形同虚设。
     if (silent && !AppSettings.autoCheckUpdate && !release.force) {
-      AppLogger.i('update', 'auto-check disabled, skip non-forced prompt');
+      AppLogger.i(LogTag.update, 'auto-check disabled, skip non-forced prompt');
       return;
     }
     await AppUpdateDialog.show(release);
   } on Object catch (e) {
     // L2：静默检查失败仅留痕；手动检查才给用户反馈。
-    AppLogger.w('update', 'check update failed', e);
+    AppLogger.w(LogTag.update, 'check update failed', e);
     if (!silent) feedback('update.checkFailed', isError: true);
   }
 }

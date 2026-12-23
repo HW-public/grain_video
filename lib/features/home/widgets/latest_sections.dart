@@ -10,6 +10,9 @@ import '../../../core/widgets/sliver_poster_grid.dart';
 import '../../../core/widgets/skeleton.dart';
 import '../providers/home_providers.dart';
 import 'section_header.dart';
+import '../../../core/constants/log_tags.dart';
+import '../../../core/constants/hero_tags.dart';
+import '../../../core/constants/route_queries.dart';
 
 /// 单个扩展的「扩展名 · 最近更新」分区（首页 sliver，K-08）。
 ///
@@ -64,7 +67,7 @@ class SourceLatestSection extends ConsumerWidget {
                   // 去该源主页（「最新+搜索」一体），不是全局搜索页。
                   onTap: () => pushOnce(
                     context,
-                    '${AppRoutes.source}?src=${Uri.encodeComponent(package)}',
+                    '${AppRoutes.source}?${RouteQueryKeys.src}=${Uri.encodeComponent(package)}',
                   ),
                   child: Text(
                     FlutterI18n.translate(context, 'home.more'),
@@ -85,11 +88,14 @@ class SourceLatestSection extends ConsumerWidget {
                 // 诊断：封面为空时只剩占位图，需能分清是插件没给
                 // cover 还是 URL 不可达。
                 if (item.cover.isEmpty) {
-                  AppLogger.w('home', 'empty cover: $package ${item.title}');
+                  AppLogger.w(
+                    LogTag.home,
+                    'empty cover: $package ${item.title}',
+                  );
                 }
                 final heroTag = item.cover.isEmpty
                     ? ''
-                    : 'ml:$package:${item.cover}';
+                    : '${HeroTagPrefixes.latest}$package:${item.cover}';
                 return BangumiCard(
                   coverUrl: item.cover,
                   title: item.title,
@@ -98,12 +104,13 @@ class SourceLatestSection extends ConsumerWidget {
                   heroTag: heroTag,
                   onTap: () => pushOnce(
                     context,
-                    '${AppRoutes.player}'
-                    '?bangumi=${Uri.encodeComponent(item.url)}'
-                    '&src=${Uri.encodeComponent(package)}'
-                    '&title=${Uri.encodeComponent(item.title)}'
-                    '&cover=${Uri.encodeComponent(item.cover)}'
-                    '&htag=${Uri.encodeComponent(heroTag)}',
+                    playerLocation(
+                      bangumi: item.url,
+                      src: package,
+                      title: item.title,
+                      cover: item.cover,
+                      htag: heroTag,
+                    ),
                   ),
                 );
               },

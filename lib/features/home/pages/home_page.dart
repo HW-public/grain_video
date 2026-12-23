@@ -12,6 +12,7 @@ import '../../../extension/plugin_manager.dart';
 import '../providers/home_providers.dart';
 import '../widgets/continue_watching_section.dart';
 import '../widgets/latest_sections.dart';
+import '../../../core/constants/log_tags.dart';
 
 /// 首页（设计稿「首页」4:31，无 AppBar）：
 /// 继续观看 hero → 追更提醒 → 各插件「最近更新」两列网格 → 底部导航。
@@ -33,7 +34,7 @@ class HomePage extends ConsumerWidget {
     } on Object catch (e) {
       // RefreshIndicator 不会消费 onRefresh 的错误；这里兜底留痕，
       // 失败本身由各分区的错误态呈现。
-      AppLogger.w('home', 'refresh failed', e);
+      AppLogger.w(LogTag.home, 'refresh failed', e);
     }
   }
 

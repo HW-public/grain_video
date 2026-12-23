@@ -14,5 +14,7 @@ abstract final class AppRoutes {
   static const me = '/me';
   static const meFollows = '/me/follows';
   static const meHelp = '/me/help';
+  static const meLogs = '/me/logs';
+  static const onboarding = '/onboarding';
   static const extensions = '/extensions';
 }

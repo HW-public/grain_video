@@ -16,6 +16,8 @@ import '../../../data/db/database.dart';
 import '../utils/date_format.dart';
 import '../providers/me_providers.dart';
 import '../widgets/me_empty_state.dart';
+import '../../../core/constants/hero_tags.dart';
+import '../../../core/constants/route_queries.dart';
 
 /// 我的历史列表，按 Figma 帧 233:1298「我的-历史」还原：
 /// 红色清空（确认后清空）+ 副标题 + 今天/昨天/日期分组 +
@@ -208,14 +210,17 @@ class WatchHistoryPage extends ConsumerWidget {
   }
 
   void _play(BuildContext context, WatchHistory item) {
-    final heroTag = item.cover.isEmpty ? '' : 'hs:${item.id}';
-    final location =
-        '${AppRoutes.player}?ep=${Uri.encodeComponent(item.episodeUrl)}'
-        '&src=${Uri.encodeComponent(item.sourcePackage)}'
-        '&title=${Uri.encodeComponent(item.title)}'
-        '&bangumi=${Uri.encodeComponent(item.bangumiUrl)}'
-        '&cover=${Uri.encodeComponent(item.cover)}'
-        '&htag=${Uri.encodeComponent(heroTag)}';
+    final heroTag = item.cover.isEmpty
+        ? ''
+        : '${HeroTagPrefixes.history}${item.id}';
+    final location = playerLocation(
+      ep: item.episodeUrl,
+      src: item.sourcePackage,
+      title: item.title,
+      bangumi: item.bangumiUrl,
+      cover: item.cover,
+      htag: heroTag,
+    );
     pushOnce(context, location);
   }
 }
@@ -299,7 +304,9 @@ class _HistoryItem extends StatelessWidget {
           children: [
             _Cover(
               url: item.cover,
-              heroTag: item.cover.isEmpty ? '' : 'hs:${item.id}',
+              heroTag: item.cover.isEmpty
+                  ? ''
+                  : '${HeroTagPrefixes.history}${item.id}',
             ),
             const SizedBox(width: AppTokens.space3),
             Expanded(

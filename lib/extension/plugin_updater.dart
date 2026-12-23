@@ -7,10 +7,12 @@ import 'package:crypto/crypto.dart' as crypto;
 import 'package:cryptography/cryptography.dart';
 import 'package:dio/dio.dart';
 
+import '../core/constants/urls.dart';
 import '../core/exceptions/app_exception.dart';
 import '../core/net/github_mirror.dart';
 import '../core/services/app_logger.dart';
 import 'plugin_manager.dart';
+import '../core/constants/log_tags.dart';
 
 /// 在线插件更新：拉清单 → 校验 sha256 + Ed25519 签名 → 安全替换安装。
 ///
@@ -39,9 +41,7 @@ class PluginUpdater {
   /// grain_plugins 已取消 `plugins-latest` 滚动发布，发插件版本一律打 `v*`
   /// tag；清单里每条插件的 `url` 也随之固化为该版本地址，因此「清单是哪个
   /// 版本、wasm 就下哪个版本」天然一致，不会出现清单与产物错配。
-  static const String defaultManifestUrl =
-      'https://github.com/HW-public/grain_plugins/releases/latest/download/'
-      'manifest.json';
+  static const String defaultManifestUrl = AppUrls.pluginManifest;
 
   /// 由官方 Release URL 生成镜像链（可用镜像前缀 + 官方直连兜底）。
   /// jsDelivr 只代理仓库文件，不代理 Release 附件，故不使用。
@@ -80,13 +80,13 @@ class PluginUpdater {
             cancelToken: cancelToken,
           ),
         );
-        AppLogger.i('plugins', 'manifest <- $host');
+        AppLogger.i(LogTag.plugin, 'manifest <- $host');
         return releases;
       } on Object catch (e) {
         errors.add('$host: $e');
       }
     }
-    AppLogger.w('plugins', 'manifest failed: ${errors.join(' | ')}');
+    AppLogger.w(LogTag.plugin, 'manifest failed: ${errors.join(' | ')}');
     throw PluginUpdateException(
       '拉取插件清单失败（${errors.length} 个来源均不可用）'
       '${errors.isEmpty ? '' : ': ${errors.first}'}',
@@ -285,7 +285,7 @@ class PluginUpdater {
               _downloadFrom(url, timeout: timeout, cancelToken: cancelToken),
         );
         if (bytes.isNotEmpty) {
-          AppLogger.i('plugins', 'wasm ${release.file} <- $host');
+          AppLogger.i(LogTag.plugin, 'wasm ${release.file} <- $host');
           return bytes;
         }
         errors.add('$host: 空响应');
@@ -294,7 +294,7 @@ class PluginUpdater {
       }
     }
     AppLogger.w(
-      'plugins',
+      LogTag.plugin,
       'wasm ${release.file} failed: ${errors.join(' | ')}',
     );
     throw PluginUpdateException(

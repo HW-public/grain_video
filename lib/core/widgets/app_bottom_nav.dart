@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
+import 'package:flutter_i18n/flutter_i18n.dart';
 
 /// 共享底部导航：悬浮胶囊栏 + 选中底托交叉缩放（首页 / 搜索 / 我的）。
 ///
@@ -31,7 +32,7 @@ class AppBottomNav extends StatefulWidget {
     Icons.search_rounded,
     Icons.person_rounded,
   ];
-  static const _labels = ['首页', '搜索', '我的'];
+  static const _labelKeys = ['nav.home', 'nav.search', 'nav.me'];
 
   @override
   State<AppBottomNav> createState() => _AppBottomNavState();
@@ -168,7 +169,10 @@ class _AppBottomNavState extends State<AppBottomNav>
                           child: _NavItem(
                             icon: AppBottomNav._icons[i],
                             selectedIcon: AppBottomNav._selectedIcons[i],
-                            label: AppBottomNav._labels[i],
+                            label: FlutterI18n.translate(
+                              context,
+                              AppBottomNav._labelKeys[i],
+                            ),
                             selected: i == widget.currentIndex,
                             onTap: () => widget.onSelect(i),
                           ),

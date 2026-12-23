@@ -13,13 +13,14 @@ import '../exceptions/app_exception.dart';
 import '../net/github_mirror.dart';
 import '../services/app_logger.dart';
 import 'app_release.dart';
+import '../constants/log_tags.dart';
+import '../../core/constants/urls.dart';
 
 /// App 自升级：远端检查（GitHub Releases，镜像链兜底）→ 下载 APK → 系统安装器。
 ///
 /// 强制更新标记：release body 以 `[force]` 行开头（CI 发版时写）。
 abstract final class AppUpdater {
-  static const _repoApi =
-      'https://api.github.com/repos/HW-public/grain_video/releases/latest';
+  static const _repoApi = AppUrls.releasesApi;
 
   /// 走镜像链（可用镜像优先，官方直连兜底）。注意：镜像站对 api.github.com
   /// 的路由常回 404/403 —— 不能当作「无发布」，官方源 404 才算无发布
@@ -77,7 +78,7 @@ abstract final class AppUpdater {
         jsonDecode(body) as Map<String, dynamic>,
       );
       if (release != null) {
-        AppLogger.i('update', 'latest <- cache tag=${release.tagName}');
+        AppLogger.i(LogTag.update, 'latest <- cache tag=${release.tagName}');
       }
       return (hit: true, release: release);
     } on Object {
@@ -114,29 +115,29 @@ abstract final class AppUpdater {
             .timeout(_requestTimeout);
         final release = AppRelease.fromGitHubJson(res.data!);
         if (release != null) {
-          AppLogger.i('update', 'latest <- $host tag=${release.tagName}');
+          AppLogger.i(LogTag.update, 'latest <- $host tag=${release.tagName}');
           await _writeCache(jsonEncode(res.data));
           return release;
         }
         // 有响应但挑不出 APK 资产：可能是镜像缓存了残缺数据，继续下一源。
         lastError = StateError('$host: release 无 APK 资产');
-        AppLogger.w('update', 'latest <- $host 无 APK 资产');
+        AppLogger.w(LogTag.update, 'latest <- $host 无 APK 资产');
       } on DioException catch (e) {
         final status = e.response?.statusCode;
         // 只有官方源 404 才代表仓库尚无发布；镜像 404 是路由不支持。
         if (status == 404 && prefix.isEmpty) {
-          AppLogger.i('update', 'no release yet (404)');
+          AppLogger.i(LogTag.update, 'no release yet (404)');
           await _writeCache('null');
           return null;
         }
         lastError = e;
         AppLogger.w(
-          'update',
+          LogTag.update,
           'check via $host failed (${status ?? e.type.name})',
         );
       } on Object catch (e) {
         lastError = e;
-        AppLogger.w('update', 'check via $host failed', e);
+        AppLogger.w(LogTag.update, 'check via $host failed', e);
       }
     }
     throw StateError('检查更新失败: $lastError');
@@ -147,7 +148,7 @@ abstract final class AppUpdater {
     final current = await currentVersion();
     final newer = isNewerVersion(current: current, latest: release.version);
     AppLogger.i(
-      'update',
+      LogTag.update,
       'current=$current latest=${release.version} newer=$newer',
     );
     return newer;
@@ -189,7 +190,7 @@ abstract final class AppUpdater {
       final sourceWatch = Stopwatch()..start();
       Timer? deadlineTimer;
       try {
-        AppLogger.i('update', 'apk download via $host');
+        AppLogger.i(LogTag.update, 'apk download via $host');
         // 先归零：换源时进度条不能停在上一源的数值，连接阶段也要有反馈。
         onProgress?.call(0);
         // 绝对截止：即便 onReceiveProgress 不再回调（对端停发/涓流），
@@ -197,7 +198,7 @@ abstract final class AppUpdater {
         deadlineTimer = Timer(_perSourceDownloadBudget, () {
           if (!cancel.isCancelled) {
             AppLogger.w(
-              'update',
+              LogTag.update,
               'apk $host exceeded ${_perSourceDownloadBudget.inMinutes}min, cancel',
             );
             cancel.cancel('per-source timeout');
@@ -221,7 +222,7 @@ abstract final class AppUpdater {
             if (milestone != lastMilestone) {
               lastMilestone = milestone;
               AppLogger.i(
-                'update',
+                LogTag.update,
                 'apk $host $milestone% (${sourceWatch.elapsed.inSeconds}s)',
               );
             }
@@ -229,13 +230,13 @@ abstract final class AppUpdater {
           },
         );
         if (await file.exists() && await file.length() > 0) {
-          AppLogger.i('update', 'apk <- $host ${await file.length()}B');
+          AppLogger.i(LogTag.update, 'apk <- $host ${await file.length()}B');
           return file;
         }
         lastError = StateError('$host: 下载文件为空');
       } on Object catch (e) {
         lastError = e;
-        AppLogger.w('update', 'apk download via $host failed', e);
+        AppLogger.w(LogTag.update, 'apk download via $host failed', e);
         // 取消后残留的半截文件必须清掉，否则下一源拿它当完整产物校验。
         try {
           if (await file.exists()) await file.delete();
@@ -246,7 +247,7 @@ abstract final class AppUpdater {
         deadlineTimer?.cancel();
       }
     }
-    AppLogger.e('update', 'apk download failed', lastError);
+    AppLogger.e(LogTag.update, 'apk download failed', lastError);
     // 类型化异常：UI 走 friendlyError，不再把 "Bad state: ..." 原文抛给用户。
     throw NetworkException('下载失败', lastError);
   }

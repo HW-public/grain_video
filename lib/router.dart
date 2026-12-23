@@ -3,6 +3,7 @@ import 'package:flutter_i18n/flutter_i18n.dart';
 import 'package:go_router/go_router.dart';
 
 import 'app_shell.dart';
+import 'core/routes.dart';
 import 'core/widgets/app_dialog.dart';
 import 'features/downloads/routes.dart';
 import 'features/extensions/routes.dart';
@@ -62,7 +63,7 @@ GoRouter buildAppRouter({String? initialLocation}) {
               Text(FlutterI18n.translate(context, 'error.unknown')),
               const SizedBox(height: 12),
               FilledButton(
-                onPressed: () => context.go('/'),
+                onPressed: () => context.go(AppRoutes.home),
                 child: Text(FlutterI18n.translate(context, 'common.backHome')),
               ),
             ],

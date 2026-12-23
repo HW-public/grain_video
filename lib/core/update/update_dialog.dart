@@ -13,6 +13,8 @@ import '../theme/tokens.dart';
 import '../widgets/app_dialog.dart';
 import 'app_release.dart';
 import 'app_updater.dart';
+import '../constants/log_tags.dart';
+import '../../core/constants/urls.dart';
 
 /// 更新弹窗（Figma 320:13892 关于-升级对话框 / 320:14623 关于-强制更新对话框）：
 /// - 普通版：圆形箭头图标 + 标题 + 版本胶囊/日期 + 「更新内容」分类标签卡
@@ -439,27 +441,27 @@ class _AppUpdateDialogState extends State<AppUpdateDialog> {
       try {
         unawaited(
           router.push<void>(AppRoutes.meHelp).catchError((Object e) {
-            AppLogger.w('update', 'open in-app help failed', e);
+            AppLogger.w(LogTag.update, 'open in-app help failed', e);
           }),
         );
         return;
       } on Object catch (e) {
-        AppLogger.w('update', 'open in-app help failed', e);
+        AppLogger.w(LogTag.update, 'open in-app help failed', e);
       }
     }
     try {
       await launchUrl(
-        Uri.parse('https://github.com/HW-public/grain_video/issues'),
+        Uri.parse(AppUrls.issues),
         mode: LaunchMode.externalApplication,
       );
     } on Object catch (e) {
-      AppLogger.w('update', 'open help failed', e);
+      AppLogger.w(LogTag.update, 'open help failed', e);
     }
   }
 
   Future<void> _downloadAndInstall() async {
     try {
-      AppLogger.i('update', 'tap install ${widget.release.tagName}');
+      AppLogger.i(LogTag.update, 'tap install ${widget.release.tagName}');
       setState(() => _progress = 0);
       final apk = await AppUpdater.downloadApk(
         widget.release,
@@ -469,7 +471,10 @@ class _AppUpdateDialogState extends State<AppUpdateDialog> {
       );
       if (mounted) Navigator.of(context).pop();
       final result = await AppUpdater.installApk(apk);
-      AppLogger.i('update', 'installer ${result.type.name}: ${result.message}');
+      AppLogger.i(
+        LogTag.update,
+        'installer ${result.type.name}: ${result.message}',
+      );
       if (result.type != ResultType.done) {
         // 弹窗已 pop，失败提示要挂在根 Overlay 上继续显示。
         final target = appRootNavigatorKey?.currentState?.overlay?.context;
@@ -482,7 +487,7 @@ class _AppUpdateDialogState extends State<AppUpdateDialog> {
         );
       }
     } on Object catch (e) {
-      AppLogger.e('update', 'download/install failed', e);
+      AppLogger.e(LogTag.update, 'download/install failed', e);
       if (!mounted) return;
       setState(() => _progress = null);
       final target = appRootNavigatorKey?.currentState?.overlay?.context;

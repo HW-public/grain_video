@@ -15,6 +15,9 @@ import '../../../core/services/download_gateway.dart';
 import '../../../data/db/repositories.dart';
 import '../../../extension/plugin_manager.dart';
 import 'hls_engine.dart';
+import '../../../core/constants/download_status.dart';
+import '../../../core/constants/route_queries.dart';
+import '../../../core/constants/log_tags.dart';
 
 /// 下载引擎（riverpod 3 Notifier）：队列 + HLS 分段/直连文件双模式 +
 /// 暂停/续下/重试/删除 + 全部暂停/开始。文件存应用文档 downloads/。
@@ -74,8 +77,6 @@ class DownloadManager extends Notifier<List<Download>> {
   static const _fileIdleTimeout = Duration(seconds: 30);
   static const _fileRetries = 2;
 
-  static const _activeStates = {'queued', 'downloading'};
-
   DownloadsRepository get _repo => ref.read(downloadsRepositoryProvider);
 
   @override
@@ -86,7 +87,7 @@ class DownloadManager extends Notifier<List<Download>> {
       (d) =>
           d.sourcePackage == package &&
           d.episodeUrl == episodeUrl &&
-          d.status != 'failed',
+          d.status != DownloadStatus.failed.name,
     );
     // 「我的」入口卡数量：读当前记录数（配合 version 触发重建）。
     // 与下载页一致按已安装插件过滤；调用时读（非 build 时快照），
@@ -106,19 +107,24 @@ class DownloadManager extends Notifier<List<Download>> {
     try {
       final rows = await _repo.list();
       state = rows;
-      final interrupted = rows.where((d) => _activeStates.contains(d.status));
+      final interrupted = rows.where(
+        (d) => DownloadStatus.parse(d.status).isActive,
+      );
       var recovered = 0;
       for (final row in interrupted) {
-        await _repo.updateStatus(row.id, 'paused');
-        _patch(row.id, status: 'paused');
+        await _repo.updateStatus(row.id, DownloadStatus.paused);
+        _patch(row.id, status: DownloadStatus.paused);
         recovered++;
       }
       if (recovered > 0) {
-        AppLogger.i('download', 'recovered $recovered interrupted task(s)');
+        AppLogger.i(
+          LogTag.download,
+          'recovered $recovered interrupted task(s)',
+        );
       }
     } on Object catch (e) {
       // 启动恢复失败不能让「下载」页永远空白：留痕并继续发布版本号。
-      AppLogger.e('download', 'restore interrupted tasks failed', e);
+      AppLogger.e(LogTag.download, 'restore interrupted tasks failed', e);
     }
     DownloadGateway.version.value++; // 首载/恢复完成：入口卡等监听方重建
   }
@@ -137,31 +143,31 @@ class DownloadManager extends Notifier<List<Download>> {
     if (epoch != null && !_ownsLoop(id, epoch)) {
       if (_desired[id] == _Desired.stop && state.any((d) => d.id == id)) {
         // 用户恰好点了暂停：按暂停收尾，不把主动停止报成失败。
-        AppLogger.i('download', '#$id stop wins over failure: $message');
-        _patch(id, status: 'paused', errorMsg: '');
+        AppLogger.i(LogTag.download, '#$id stop wins over failure: $message');
+        _patch(id, status: DownloadStatus.paused, errorMsg: '');
         try {
-          await _repo.updateStatus(id, 'paused', errorMsg: '');
+          await _repo.updateStatus(id, DownloadStatus.paused, errorMsg: '');
         } on Object catch (e) {
-          AppLogger.e('download', '#$id persist pause failed', e);
+          AppLogger.e(LogTag.download, '#$id persist pause failed', e);
         }
       } else {
-        AppLogger.i('download', '#$id stale failure dropped: $message');
+        AppLogger.i(LogTag.download, '#$id stale failure dropped: $message');
       }
       return;
     }
-    AppLogger.e('download', '#$id failed: $message');
+    AppLogger.e(LogTag.download, '#$id failed: $message');
     // 先更新内存态：DB 写失败也要让 UI 离开「下载中」，避免永久卡住。
-    _patch(id, status: 'failed', errorMsg: message);
+    _patch(id, status: DownloadStatus.failed, errorMsg: message);
     try {
-      await _repo.updateStatus(id, 'failed', errorMsg: message);
+      await _repo.updateStatus(id, DownloadStatus.failed, errorMsg: message);
     } on Object catch (e) {
-      AppLogger.e('download', '#$id persist failure state failed', e);
+      AppLogger.e(LogTag.download, '#$id persist failure state failed', e);
     }
   }
 
   void _patch(
     int id, {
-    String? status,
+    DownloadStatus? status,
     String? errorMsg,
     int? receivedBytes,
     int? totalBytes,
@@ -183,7 +189,7 @@ class DownloadManager extends Notifier<List<Download>> {
             streamUrl: d.streamUrl,
             headersJson: d.headersJson,
             localPath: localPath ?? d.localPath,
-            status: status ?? d.status,
+            status: status?.name ?? d.status,
             totalBytes: totalBytes ?? d.totalBytes,
             receivedBytes: receivedBytes ?? d.receivedBytes,
             totalSegments: totalSegments ?? d.totalSegments,
@@ -236,7 +242,8 @@ class DownloadManager extends Notifier<List<Download>> {
   }) async {
     final existing = await _repo.findByEpisode(sourcePackage, episodeUrl);
     if (existing != null) {
-      if (existing.status == 'paused' || existing.status == 'failed') {
+      if (DownloadStatus.parse(existing.status) == DownloadStatus.paused ||
+          DownloadStatus.parse(existing.status) == DownloadStatus.failed) {
         return resume(existing.id);
       }
       return; // queued/downloading/done 直接去列表。
@@ -266,19 +273,19 @@ class DownloadManager extends Notifier<List<Download>> {
     DownloadGateway.version.value++;
     // 首次入队请求通知权限（Android 13+；拒绝也只是没通知）。
     unawaited(NotificationService.requestPermissionIfNeeded());
-    AppLogger.i('download', '#${row.id} enqueued: ${row.streamUrl}');
+    AppLogger.i(LogTag.download, '#${row.id} enqueued: ${row.streamUrl}');
     unawaited(_start(row));
   }
 
   /// 动作路由入口：播放器选集弹层带参跳入时由页面调用。
   Future<void> enqueueFromQuery(Map<String, String> query) async {
     await enqueue(
-      sourcePackage: query['pkg'] ?? '',
-      bangumiUrl: query['bangumi'] ?? '',
-      episodeUrl: query['ep'] ?? '',
-      title: query['title'] ?? '',
-      cover: query['cover'] ?? '',
-      episodeTitle: query['eptitle'] ?? '',
+      sourcePackage: query[RouteQueryKeys.pkg] ?? '',
+      bangumiUrl: query[RouteQueryKeys.bangumi] ?? '',
+      episodeUrl: query[RouteQueryKeys.ep] ?? '',
+      title: query[RouteQueryKeys.title] ?? '',
+      cover: query[RouteQueryKeys.cover] ?? '',
+      episodeTitle: query[RouteQueryKeys.eptitle] ?? '',
     );
   }
 
@@ -293,12 +300,14 @@ class DownloadManager extends Notifier<List<Download>> {
         if (_desired[row.id] == _Desired.stop) return;
         await Future<void>.delayed(const Duration(milliseconds: 500));
         final latest = await _byId(row.id);
-        if (latest == null || !_activeStates.contains(latest.status)) return;
+        if (latest == null || !DownloadStatus.parse(latest.status).isActive) {
+          return;
+        }
       }
     } on Object catch (e) {
       // K-07：闸内 DB 读取异常若逸出，unawaited(_start) 会静默丢弃，
       // 任务永久停在 queued 且不占槽位。这里显式落 failed 给用户出口。
-      AppLogger.e('download', '#${row.id} queue gate failed', e);
+      AppLogger.e(LogTag.download, '#${row.id} queue gate failed', e);
       await _fail(row.id, 'queue wait failed: $e', epoch: _epoch[row.id] ?? 0);
       return;
     } finally {
@@ -314,8 +323,8 @@ class DownloadManager extends Notifier<List<Download>> {
     final epoch = _epoch[row.id] ?? 0;
     // 状态更新失败也必须归还并发名额，否则队列永久卡在「排队中」。
     try {
-      await _repo.updateStatus(row.id, 'downloading');
-      _patch(row.id, status: 'downloading');
+      await _repo.updateStatus(row.id, DownloadStatus.downloading);
+      _patch(row.id, status: DownloadStatus.downloading);
     } on Object catch (e) {
       _tokens.remove(row.id);
       _activeCount--;
@@ -345,7 +354,7 @@ class DownloadManager extends Notifier<List<Download>> {
           (jsonDecode(row.headersJson.isEmpty ? '{}' : row.headersJson) as Map)
               .cast<String, String>();
       AppLogger.i(
-        'download',
+        LogTag.download,
         '#${row.id} start (${isHls ? 'hls' : 'file'})-> ${file.path}',
       );
       // HLS 返回收尾快照（是否在分段边界软停、实际完成分段数）；直连文件
@@ -366,7 +375,7 @@ class DownloadManager extends Notifier<List<Download>> {
       // （完成的文件就是预期结果，不会产生半截离线文件）。
       if (complete && exists && _desired[row.id] != _Desired.stop) {
         await _repo.markDone(row.id, file.path);
-        _patch(row.id, status: 'done', localPath: file.path);
+        _patch(row.id, status: DownloadStatus.done, localPath: file.path);
         unawaited(
           NotificationService.showDownloadDone(
             row.id,
@@ -374,15 +383,18 @@ class DownloadManager extends Notifier<List<Download>> {
                 ? row.title
                 : '${row.title} · ${row.episodeTitle}',
             openParams: {
-              'ep': file.path,
-              'src': row.sourcePackage,
-              'title': row.title,
-              'bangumi': row.bangumiUrl,
-              'cover': row.cover,
+              RouteQueryKeys.ep: file.path,
+              RouteQueryKeys.src: row.sourcePackage,
+              RouteQueryKeys.title: row.title,
+              RouteQueryKeys.bangumi: row.bangumiUrl,
+              RouteQueryKeys.cover: row.cover,
             },
           ),
         );
-        AppLogger.i('download', '#${row.id} done: ${file.lengthSync()} bytes');
+        AppLogger.i(
+          LogTag.download,
+          '#${row.id} done: ${file.lengthSync()} bytes',
+        );
         _desired.remove(row.id);
         _epoch.remove(row.id);
         return;
@@ -392,7 +404,7 @@ class DownloadManager extends Notifier<List<Download>> {
       // 唯一例外是用户当前明确要停——此时写 paused 正是其意图（软暂停就是
       // 靠这个在分段边界落库），但绝不可能写 done/failed。
       if (!_mayWritePaused(row.id, epoch) || !exists) {
-        AppLogger.i('download', '#${row.id} stale terminal write dropped');
+        AppLogger.i(LogTag.download, '#${row.id} stale terminal write dropped');
         return;
       }
       // 收尾：软暂停降级为 paused 不报错；分段不全（不应发生）也降级 paused
@@ -401,21 +413,25 @@ class DownloadManager extends Notifier<List<Download>> {
           ? null
           : (outcome.softStopped ? null : '分段不完整，已暂停');
       AppLogger.i(
-        'download',
+        LogTag.download,
         '#${row.id} paused (${outcome == null ? 'file' : '${outcome.done}/${outcome.total} segments'})',
       );
-      await _repo.updateStatus(row.id, 'paused', errorMsg: message ?? '');
-      _patch(row.id, status: 'paused', errorMsg: message ?? '');
+      await _repo.updateStatus(
+        row.id,
+        DownloadStatus.paused,
+        errorMsg: message ?? '',
+      );
+      _patch(row.id, status: DownloadStatus.paused, errorMsg: message ?? '');
     } on DioException catch (e) {
       if (e.type == DioExceptionType.cancel) {
         // 硬暂停（取消请求）：代际未变或用户仍要停才落 paused。
         if (_mayWritePaused(row.id, epoch) &&
             state.any((d) => d.id == row.id)) {
-          AppLogger.i('download', '#${row.id} paused');
-          await _repo.updateStatus(row.id, 'paused', errorMsg: '');
-          _patch(row.id, status: 'paused', errorMsg: '');
+          AppLogger.i(LogTag.download, '#${row.id} paused');
+          await _repo.updateStatus(row.id, DownloadStatus.paused, errorMsg: '');
+          _patch(row.id, status: DownloadStatus.paused, errorMsg: '');
         } else {
-          AppLogger.i('download', '#${row.id} stale cancel dropped');
+          AppLogger.i(LogTag.download, '#${row.id} stale cancel dropped');
         }
       } else {
         await _fail(row.id, 'network: ${e.message}', epoch: epoch);
@@ -432,11 +448,11 @@ class DownloadManager extends Notifier<List<Download>> {
         _epoch.remove(row.id);
         _segmentFraction.remove(row.id);
       } else if (_desired[row.id] == _Desired.run &&
-          _activeStates.contains(latest.status)) {
+          DownloadStatus.parse(latest.status).isActive) {
         // 收尾窗口内点了继续：本次终态写入已被代际闸丢弃，但状态仍停留在
         // downloading（resume 写的）。这里无条件续跑一遍，避免半截任务
         // 永久挂在「下载中」；若新循环已占位，_starting/_tokens 会让它空转退出。
-        AppLogger.i('download', '#${row.id} repump after stale loop');
+        AppLogger.i(LogTag.download, '#${row.id} repump after stale loop');
         unawaited(_start(latest));
       }
     }
@@ -500,7 +516,7 @@ class DownloadManager extends Notifier<List<Download>> {
       final idleWatch = Timer.periodic(const Duration(seconds: 5), (_) {
         if (finished || attemptToken.isCancelled) return;
         if (DateTime.now().difference(lastActivity) >= _fileIdleTimeout) {
-          AppLogger.w('download', '#${row.id} file download idle timeout');
+          AppLogger.w(LogTag.download, '#${row.id} file download idle timeout');
           attemptToken.cancel('idle timeout');
         }
       });
@@ -555,9 +571,9 @@ class DownloadManager extends Notifier<List<Download>> {
         final backoff = Duration(seconds: 1 << retries);
         retries++;
         AppLogger.w(
-          'download',
+          LogTag.download,
           '#${row.id} file download retry $retries/$_fileRetries '
-              'in ${backoff.inSeconds}s: ${e.message}',
+          'in ${backoff.inSeconds}s: ${e.message}',
         );
         await Future<void>.delayed(backoff);
         // 续段：从当前已落盘长度继续。
@@ -633,7 +649,7 @@ class DownloadManager extends Notifier<List<Download>> {
     // 清单解析走纯函数引擎（hls_engine.dart，表驱动单测覆盖）。
     final plan = parseMediaPlaylist(playlist, base);
     final segments = plan.segments;
-    AppLogger.d('download', '#${row.id} hls: ${segments.length} segments');
+    AppLogger.d(LogTag.download, '#${row.id} hls: ${segments.length} segments');
     // 断点续传：文件在则跳过已下分段追加，文件丢则整下。
     var skip = row.doneSegments;
     if (!file.existsSync()) skip = 0;
@@ -733,7 +749,7 @@ class DownloadManager extends Notifier<List<Download>> {
       try {
         await sink.close();
       } on Object catch (e) {
-        AppLogger.w('download', '#${row.id} sink close failed', e);
+        AppLogger.w(LogTag.download, '#${row.id} sink close failed', e);
       }
       try {
         // 暂停/失败也要落精确分段数（不走节流）：续传按 doneSegments 跳段，
@@ -744,7 +760,7 @@ class DownloadManager extends Notifier<List<Download>> {
           receivedBytes: received,
         );
       } on Object catch (e) {
-        AppLogger.w('download', '#${row.id} persist progress failed', e);
+        AppLogger.w(LogTag.download, '#${row.id} persist progress failed', e);
       }
       _patch(row.id, doneSegments: done, receivedBytes: received);
     }
@@ -804,9 +820,9 @@ class DownloadManager extends Notifier<List<Download>> {
         final backoff = Duration(seconds: 1 << attempts);
         attempts++;
         AppLogger.w(
-          'download',
+          LogTag.download,
           '#$rowId segment retry $attempts/$_segmentRetries '
-              'in ${backoff.inSeconds}s: $e',
+          'in ${backoff.inSeconds}s: $e',
         );
         await Future<void>.delayed(backoff);
         if (token.isCancelled) rethrow;
@@ -881,8 +897,8 @@ class DownloadManager extends Notifier<List<Download>> {
       token.cancel();
       return;
     }
-    unawaited(_repo.updateStatus(id, 'paused', errorMsg: ''));
-    _patch(id, status: 'paused', errorMsg: '');
+    unawaited(_repo.updateStatus(id, DownloadStatus.paused, errorMsg: ''));
+    _patch(id, status: DownloadStatus.paused, errorMsg: '');
   }
 
   Future<void> resume(int id) async {
@@ -892,17 +908,20 @@ class DownloadManager extends Notifier<List<Download>> {
     _epoch[id] = (_epoch[id] ?? 0) + 1;
     _desired[id] = _Desired.run;
     final row = await _byId(id);
-    if (row == null || row.status == 'done') return;
+    if (row == null ||
+        DownloadStatus.parse(row.status) == DownloadStatus.done) {
+      return;
+    }
     if (_tokens.containsKey(id)) {
       // 循环仍在跑：软暂停的 break 会因期望态变回 run 而不发生；已在收尾
       // 的循环则由 finally 自行重启。这里不重开，避免双开下载循环。
-      await _repo.updateStatus(id, 'downloading', errorMsg: '');
-      _patch(id, status: 'downloading', errorMsg: '');
+      await _repo.updateStatus(id, DownloadStatus.downloading, errorMsg: '');
+      _patch(id, status: DownloadStatus.downloading, errorMsg: '');
       return;
     }
     // 断点续传：保留进度，_download* 按文件长度/已下分段续下。
-    await _repo.updateStatus(id, 'queued', errorMsg: '');
-    _patch(id, status: 'queued', errorMsg: '');
+    await _repo.updateStatus(id, DownloadStatus.queued, errorMsg: '');
+    _patch(id, status: DownloadStatus.queued, errorMsg: '');
     unawaited(_start(row));
   }
 
@@ -932,7 +951,11 @@ class DownloadManager extends Notifier<List<Download>> {
         await File(row.localPath).delete();
       } on Object catch (e) {
         // 文件已不存在可忽略；其余失败留痕。
-        AppLogger.w('download', '#$id delete file failed: ${row.localPath}', e);
+        AppLogger.w(
+          LogTag.download,
+          '#$id delete file failed: ${row.localPath}',
+          e,
+        );
       }
     }
   }
@@ -945,7 +968,7 @@ class DownloadManager extends Notifier<List<Download>> {
       ..._tokens.keys,
       ..._starting,
       for (final d in state)
-        if (_activeStates.contains(d.status)) d.id,
+        if (DownloadStatus.parse(d.status).isActive) d.id,
     };
     for (final id in ids) {
       pause(id);
@@ -954,7 +977,9 @@ class DownloadManager extends Notifier<List<Download>> {
 
   Future<void> startAll() async {
     for (final d in state.where(
-      (d) => d.status == 'paused' || d.status == 'failed',
+      (d) =>
+          DownloadStatus.parse(d.status) == DownloadStatus.paused ||
+          DownloadStatus.parse(d.status) == DownloadStatus.failed,
     )) {
       await resume(d.id);
     }

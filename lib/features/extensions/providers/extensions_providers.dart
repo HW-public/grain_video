@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/services/app_logger.dart' show AppLogger;
 import '../../../extension/plugin_manager.dart';
 import '../../../extension/plugin_updater.dart';
+import '../../../core/constants/log_tags.dart';
 
 /// 站点标识：优先 webSite 主机名（去 www.），回退 package。
 /// 用于稳定矢量 icon 的哈希与日志分组标题。
@@ -104,7 +105,7 @@ class PendingUpdatesNotifier extends Notifier<Map<String, PluginRelease>> {
       state = {for (final r in pending) r.package: r};
       return true;
     } on Object catch (e) {
-      AppLogger.w('extensions', 'check updates failed', e);
+      AppLogger.w(LogTag.extensions, 'check updates failed', e);
       return false;
     }
   }

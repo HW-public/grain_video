@@ -18,6 +18,7 @@ import '../../../extension/models.dart';
 import '../../../extension/plugin_manager.dart';
 import 'bangumi_providers.dart';
 import 'network_routing.dart';
+import '../../../core/constants/log_tags.dart';
 
 /// 播放页入参（queryParams：ep/src/title/bangumi/cover/htag）。
 class PlayerArgs {
@@ -325,18 +326,18 @@ Future<void> _tuneBuffering(Player player) async {
       );
     } on Object catch (err) {
       failed++;
-      AppLogger.w('player', 'mpv tune failed: $key', err);
+      AppLogger.w(LogTag.player, 'mpv tune failed: $key', err);
     }
   }
 
   await Future.wait([for (final e in props.entries) apply(e.key, e.value)]);
   if (failed == 0) {
-    AppLogger.i('player', 'mpv buffering tuned (${props.length} props)');
+    AppLogger.i(LogTag.player, 'mpv buffering tuned (${props.length} props)');
   } else {
     AppLogger.w(
-      'player',
+      LogTag.player,
       'mpv buffering tuned with $failed/${props.length} '
-          'failures',
+      'failures',
     );
   }
   // 回读关键项：mpv 对无效属性不抛错，只有读回值能证明设置真的生效。
@@ -354,9 +355,9 @@ Future<void> _tuneBuffering(Player player) async {
       );
       readback.add('$key=$value');
     }
-    AppLogger.i('player', 'mpv readback ${readback.join(' ')}');
+    AppLogger.i(LogTag.player, 'mpv readback ${readback.join(' ')}');
   } on Object catch (e) {
-    AppLogger.w('player', 'mpv readback failed', e);
+    AppLogger.w(LogTag.player, 'mpv readback failed', e);
   }
 }
 
@@ -580,7 +581,7 @@ class PlayerController extends Notifier<PlayerViewState> {
         );
       } on Object catch (e) {
         if (epoch != _requestEpoch) return;
-        AppLogger.e('player', 'load local file failed', e);
+        AppLogger.e(LogTag.player, 'load local file failed', e);
         state = state.copyWith(loading: false, error: e);
       }
       return;
@@ -619,7 +620,7 @@ class PlayerController extends Notifier<PlayerViewState> {
           await loadDetail();
         } on Object catch (e) {
           // detail 失败（如插件 fuel 耗尽）直接抛给错误页，不伪装成无选集。
-          AppLogger.e('player', 'load detail failed', e);
+          AppLogger.e(LogTag.player, 'load detail failed', e);
           state = state.copyWith(loading: false, error: e);
           return;
         }
@@ -664,7 +665,7 @@ class PlayerController extends Notifier<PlayerViewState> {
       } on Object catch (e) {
         // 已拿到 stream，详情失败不阻断播放；标记失败让 UI 提供
         // 「重试加载选集」入口（episodes 此时为空）。
-        AppLogger.w('player', 'load detail after watch failed', e);
+        AppLogger.w(LogTag.player, 'load detail after watch failed', e);
         state = state.copyWith(detailFailed: true);
       }
       if (title.isNotEmpty) args = args.copyWith(title: title);
@@ -698,7 +699,7 @@ class PlayerController extends Notifier<PlayerViewState> {
       unawaited(_preloadNext(entry));
     } on Object catch (e) {
       if (epoch != _requestEpoch) return;
-      AppLogger.e('player', 'load failed', e);
+      AppLogger.e(LogTag.player, 'load failed', e);
       state = state.copyWith(loading: false, error: e);
     }
   }
@@ -712,7 +713,10 @@ class PlayerController extends Notifier<PlayerViewState> {
         .where((e) => e.info.package == args.src)
         .firstOrNull;
     if (entry == null) {
-      AppLogger.w('player', 'retry detail skipped: plugin missing ${args.src}');
+      AppLogger.w(
+        LogTag.player,
+        'retry detail skipped: plugin missing ${args.src}',
+      );
       return;
     }
     state = state.copyWith(detailFailed: false);
@@ -721,7 +725,7 @@ class PlayerController extends Notifier<PlayerViewState> {
           .read(pluginManagerProvider.notifier)
           .callDetail(entry, args.bangumi);
       if (detail == null) {
-        AppLogger.w('player', 'retry detail returned null');
+        AppLogger.w(LogTag.player, 'retry detail returned null');
         state = state.copyWith(detailFailed: true);
         return;
       }
@@ -734,7 +738,7 @@ class PlayerController extends Notifier<PlayerViewState> {
         detailFailed: false,
       );
     } on Object catch (e) {
-      AppLogger.w('player', 'retry detail failed', e);
+      AppLogger.w(LogTag.player, 'retry detail failed', e);
       state = state.copyWith(detailFailed: true);
     }
   }
@@ -802,7 +806,7 @@ class PlayerController extends Notifier<PlayerViewState> {
       unawaited(_preloadNext(entry));
     } on Object catch (e) {
       if (epoch != _requestEpoch) return;
-      AppLogger.e('player', 'switch episode failed', e);
+      AppLogger.e(LogTag.player, 'switch episode failed', e);
       state = state.copyWith(loading: false, error: e);
     }
   }
@@ -831,7 +835,7 @@ class PlayerController extends Notifier<PlayerViewState> {
       ref.read(preloadedStreamsProvider.notifier).store(nextUrl, stream);
     } on Object catch (e) {
       // L2：预载失败不影响当前播放，留痕。
-      AppLogger.w('player', 'preload next failed', e);
+      AppLogger.w(LogTag.player, 'preload next failed', e);
     }
   }
 
@@ -877,9 +881,9 @@ class PlayerController extends Notifier<PlayerViewState> {
 
     if (stream.hasNetwork) {
       AppLogger.i(
-        'player',
+        LogTag.player,
         'network: resolve=${stream.resolve.name} '
-            'hosts=${stream.declaredHosts.length}',
+        'hosts=${stream.declaredHosts.length}',
       );
     }
     // 每次 open 先重置代理侧的解析策略（单例播放器，上一集的声明不延续）。
@@ -960,7 +964,7 @@ class PlayerController extends Notifier<PlayerViewState> {
           )
           .timeout(const Duration(seconds: 15));
     } on TimeoutException catch (e) {
-      AppLogger.w('player', 'open timeout after 15s', e);
+      AppLogger.w(LogTag.player, 'open timeout after 15s', e);
       _stopStaleMediaAfterTimeout(player, epoch);
       throw const SourceException('起播超时，请重试');
     }
@@ -1034,7 +1038,7 @@ class PlayerController extends Notifier<PlayerViewState> {
           return;
       }
     } on Object catch (e) {
-      AppLogger.d('player', 'background network warm failed: $e');
+      AppLogger.d(LogTag.player, 'background network warm failed: $e');
     }
   }
 
@@ -1050,7 +1054,7 @@ class PlayerController extends Notifier<PlayerViewState> {
         viaProxy: stream.resolve != StreamResolve.none,
       );
     } on Object catch (e) {
-      AppLogger.d('player', 'background playlist warm failed: $e');
+      AppLogger.d(LogTag.player, 'background playlist warm failed: $e');
     }
   }
 
@@ -1070,7 +1074,10 @@ class PlayerController extends Notifier<PlayerViewState> {
       // 慢/抖源自动重开：每次重开由 _reopenAt 重新挂看门狗。
       if (_startupRetries < 2) {
         _startupRetries++;
-        AppLogger.i('player', 'startup timeout, auto retry $_startupRetries/2');
+        AppLogger.i(
+          LogTag.player,
+          'startup timeout, auto retry $_startupRetries/2',
+        );
         state = state.copyWith(retrying: true, error: null, stalled: false);
         unawaited(retryPlayback());
         return;
@@ -1096,7 +1103,7 @@ class PlayerController extends Notifier<PlayerViewState> {
     if (await _playlistAlive(stream.url, stream.headers)) return stream;
     final downgraded = stream.url.replaceFirst('https://', 'http://');
     if (!await _playlistAlive(downgraded, stream.headers)) return stream;
-    AppLogger.i('player', 'https dead, downgrade to http: ${stream.url}');
+    AppLogger.i(LogTag.player, 'https dead, downgrade to http: ${stream.url}');
     return StreamInfo(
       url: downgraded,
       headers: stream.headers,
@@ -1153,12 +1160,12 @@ class PlayerController extends Notifier<PlayerViewState> {
       invoked = call();
     } on Object catch (e) {
       // 播放器实例构造失败（测试环境未初始化 media_kit）等同步异常。
-      AppLogger.w('player', '$label failed', e);
+      AppLogger.w(LogTag.player, '$label failed', e);
       return;
     }
     unawaited(
       invoked.timeout(timeout).catchError((Object e) {
-        AppLogger.w('player', '$label failed', e);
+        AppLogger.w(LogTag.player, '$label failed', e);
       }),
     );
   }
@@ -1170,7 +1177,7 @@ class PlayerController extends Notifier<PlayerViewState> {
     if (epoch != _requestEpoch) return;
     unawaited(
       player.stop().timeout(const Duration(seconds: 5)).catchError((Object e) {
-        AppLogger.w('player', 'stop after open timeout failed', e);
+        AppLogger.w(LogTag.player, 'stop after open timeout failed', e);
       }),
     );
   }
@@ -1338,7 +1345,10 @@ class PlayerController extends Notifier<PlayerViewState> {
       if (openId != _requestEpoch) return;
       if (buffering != state.buffering) {
         // 真机排查用：欠载进入/恢复的频率就是「断断续续」的直接证据。
-        AppLogger.d('player', buffering ? 'cache underrun' : 'cache recovered');
+        AppLogger.d(
+          LogTag.player,
+          buffering ? 'cache underrun' : 'cache recovered',
+        );
         // 反馈闭环：已起播后的欠载是节点劣化的实证（吞吐探测只看建连那一
         // 刻）。短窗口内多次欠载由 CdnProxy 排除当前节点并重选，下一次
         // 分片请求就会走新节点，不用等 30s 起播看门狗。
@@ -1366,7 +1376,7 @@ class PlayerController extends Notifier<PlayerViewState> {
     _completedSub = player.stream.completed.listen((completed) {
       if (openId != _requestEpoch) return;
       if (!completed) return;
-      AppLogger.d('player', 'playback completed');
+      AppLogger.d(LogTag.player, 'playback completed');
       // 播完先记一次最终进度，再停掉周期落库。
       unawaited(saveProgress());
       _ended = true;
@@ -1389,7 +1399,7 @@ class PlayerController extends Notifier<PlayerViewState> {
           !lower.contains('ffmpeg')) {
         return;
       }
-      AppLogger.d('mpv', '${log.prefix}/${log.level}: ${log.text}');
+      AppLogger.d(LogTag.mpv, '${log.prefix}/${log.level}: ${log.text}');
     });
     // 缓存健康度采样（仅 debug）：cache-time 长期贴近 0 说明网络跟不上码率。
     if (kDebugMode) {
@@ -1421,7 +1431,7 @@ class PlayerController extends Notifier<PlayerViewState> {
       // 超时等），mpv 会自行重试，画面/声音通常还在继续。此时升级成
       // 整页错误会把正在播放的页面顶掉，故只留日志。
       if (state.started) {
-        AppLogger.w('player', 'transient stream error', message);
+        AppLogger.w(LogTag.player, 'transient stream error', message);
         return;
       }
       // 换集/加载中：旧媒体残留的错误事件不算到新请求头上。
@@ -1497,9 +1507,9 @@ class PlayerController extends Notifier<PlayerViewState> {
       read('ao'),
     ]);
     AppLogger.d(
-      'player',
+      LogTag.player,
       'cache pos=${_position.inSeconds}s dur=${_duration.inSeconds}s '
-          '${parts.join(' ')}',
+      '${parts.join(' ')}',
     );
   }
 
@@ -1540,7 +1550,7 @@ class PlayerController extends Notifier<PlayerViewState> {
   /// 的短路起播）；起播失败点重试时才探测并替换成 http 地址。
   Future<void> retryPlayback() async {
     if (_activeMediaUrl != null && _activeStream != null) {
-      AppLogger.d('player', 'retry in place');
+      AppLogger.d(LogTag.player, 'retry in place');
       state = state.copyWith(error: null, stalled: false, buffering: false);
       final active = _activeStream!;
       final downgraded = await _downgradeToHttpIfDead(active);
@@ -1715,9 +1725,9 @@ class PlayerController extends Notifier<PlayerViewState> {
     _lastProgressAt = DateTime.now();
     final target = _clampPosition(position);
     AppLogger.d(
-      'player',
+      LogTag.player,
       'seek ${target.inSeconds}s (from ${_position.inSeconds}s, '
-          'total ${(_durationHint ?? _duration).inSeconds}s)',
+      'total ${(_durationHint ?? _duration).inSeconds}s)',
     );
     _seekVisual = target;
     _seekVisualAt = DateTime.now();
@@ -1734,7 +1744,7 @@ class PlayerController extends Notifier<PlayerViewState> {
           .seek(target)
           .timeout(const Duration(seconds: 5));
     } on TimeoutException catch (e) {
-      AppLogger.w('player', 'seek timeout after 5s', e);
+      AppLogger.w(LogTag.player, 'seek timeout after 5s', e);
     } on Object {
       // 平台未初始化（测试）时忽略。
     }
@@ -1749,7 +1759,7 @@ class PlayerController extends Notifier<PlayerViewState> {
     // 重开即换媒体：流回调必须重绑到新代际，否则新流的 tick 全被旧
     // 回调的代际守卫丢掉，画面永久定格（R2-02）。
     _attachStreamListeners(player);
-    AppLogger.d('player', 'reopen @ ${target.inSeconds}s');
+    AppLogger.d(LogTag.player, 'reopen @ ${target.inSeconds}s');
     _mediaReady = false;
     _mediaFrameReady = false;
     _position = target;
@@ -1777,7 +1787,7 @@ class PlayerController extends Notifier<PlayerViewState> {
             .screenshot(format: 'image/jpeg')
             .timeout(const Duration(seconds: 1));
       } on Object catch (e) {
-        AppLogger.d('player', 'seek screenshot failed: $e');
+        AppLogger.d(LogTag.player, 'seek screenshot failed: $e');
         frame = null;
       }
       if (epoch != _requestEpoch) return;
@@ -1790,7 +1800,7 @@ class PlayerController extends Notifier<PlayerViewState> {
             )
             .timeout(const Duration(seconds: 15));
       } on TimeoutException catch (e) {
-        AppLogger.w('player', 'reopen open timeout after 15s', e);
+        AppLogger.w(LogTag.player, 'reopen open timeout after 15s', e);
         _stopStaleMediaAfterTimeout(player, epoch);
         if (epoch != _requestEpoch) return;
         // 放弃等待：给可重试错误出口，不留永久定格/转圈。
@@ -1830,7 +1840,7 @@ class PlayerController extends Notifier<PlayerViewState> {
         }),
       );
     } on Object catch (e) {
-      AppLogger.w('player', 'reopen seek failed', e);
+      AppLogger.w(LogTag.player, 'reopen seek failed', e);
       _mediaReady = true;
       seekFrame.value = null;
       state = state.copyWith(error: const SourceException('拖动进度失败，请重试'));
@@ -1900,7 +1910,7 @@ class PlayerController extends Notifier<PlayerViewState> {
           .timeout(const Duration(seconds: 5));
     } on Object catch (e) {
       // 超时/平台未初始化：UI 倍速已更新，播放器下轮 open 会重新下发。
-      AppLogger.w('player', 'setRate failed', e);
+      AppLogger.w(LogTag.player, 'setRate failed', e);
     }
   }
 

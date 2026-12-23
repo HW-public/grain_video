@@ -4,6 +4,7 @@ import 'package:drift/drift.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'database.dart';
+import '../../core/constants/download_status.dart';
 
 /// 数据库单例（随 ProviderContainer 生命周期关闭）。
 final databaseProvider = Provider<AppDatabase>((ref) {
@@ -460,10 +461,10 @@ class DownloadsRepository {
     )..orderBy([(t) => OrderingTerm.desc(t.createdAt)])).get();
   }
 
-  Future<void> updateStatus(int id, String status, {String? errorMsg}) {
+  Future<void> updateStatus(int id, DownloadStatus status, {String? errorMsg}) {
     return (_db.update(_db.downloads)..where((t) => t.id.equals(id))).write(
       DownloadsCompanion(
-        status: Value(status),
+        status: Value(status.name),
         errorMsg: errorMsg == null ? const Value.absent() : Value(errorMsg),
       ),
     );
@@ -504,7 +505,7 @@ class DownloadsRepository {
   Future<void> markDone(int id, String localPath) {
     return (_db.update(_db.downloads)..where((t) => t.id.equals(id))).write(
       DownloadsCompanion(
-        status: const Value('done'),
+        status: Value(DownloadStatus.done.name),
         localPath: Value(localPath),
       ),
     );
@@ -512,8 +513,8 @@ class DownloadsRepository {
 
   Future<void> resetProgress(int id) {
     return (_db.update(_db.downloads)..where((t) => t.id.equals(id))).write(
-      const DownloadsCompanion(
-        status: Value('queued'),
+      DownloadsCompanion(
+        status: Value(DownloadStatus.queued.name),
         receivedBytes: Value(0),
         doneSegments: Value(0),
       ),

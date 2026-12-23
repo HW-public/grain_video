@@ -4,7 +4,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/exceptions/error_text.dart';
 import '../../../core/nav/push_guard.dart';
-import '../../../core/routes.dart';
 import '../../../core/services/app_logger.dart';
 import '../../../core/theme/tokens.dart';
 import '../../../core/widgets/adaptive_cover.dart';
@@ -17,6 +16,9 @@ import '../../../data/db/repositories.dart';
 import '../utils/date_format.dart';
 import '../providers/me_providers.dart';
 import '../widgets/me_empty_state.dart';
+import '../../../core/constants/log_tags.dart';
+import '../../../core/constants/hero_tags.dart';
+import '../../../core/constants/route_queries.dart';
 
 /// 我的收藏列表，按 Figma 帧 233:1264「我的-收藏」还原：
 /// 副标题计数 + 封面行（来源/收藏时间/⋮）+ 编辑多选删除 + 本机保存页脚。
@@ -43,7 +45,7 @@ class _FavoritesPageState extends ConsumerState<FavoritesPage> {
     try {
       final _ = await ref.refresh(favoritesListProvider.future);
     } on Object catch (e) {
-      AppLogger.w('me', 'refresh favorites failed', e);
+      AppLogger.w(LogTag.me, 'refresh favorites failed', e);
     }
   }
 
@@ -63,7 +65,7 @@ class _FavoritesPageState extends ConsumerState<FavoritesPage> {
       ref.invalidate(favoritesListProvider);
       _toggleEdit();
     } on Object catch (e) {
-      AppLogger.w('me', 'remove favorites failed', e);
+      AppLogger.w(LogTag.me, 'remove favorites failed', e);
       if (!mounted) return;
       showAppToast(
         context,
@@ -204,7 +206,7 @@ class _FavoritesPageState extends ConsumerState<FavoritesPage> {
                           );
                       ref.invalidate(favoritesListProvider);
                     } on Object catch (e) {
-                      AppLogger.w('me', 'remove favorite failed', e);
+                      AppLogger.w(LogTag.me, 'remove favorite failed', e);
                       if (!context.mounted) return;
                       showAppToast(
                         context,
@@ -225,15 +227,16 @@ class _FavoritesPageState extends ConsumerState<FavoritesPage> {
   void _openDetail(BuildContext context, Favorite item) {
     final heroTag = item.cover.isEmpty
         ? ''
-        : 'fv:${item.sourcePackage}:${item.cover}';
+        : '${HeroTagPrefixes.favorites}${item.sourcePackage}:${item.cover}';
     pushOnce(
       context,
-      '${AppRoutes.player}'
-      '?bangumi=${Uri.encodeComponent(item.bangumiUrl)}'
-      '&src=${Uri.encodeComponent(item.sourcePackage)}'
-      '&title=${Uri.encodeComponent(item.title)}'
-      '&cover=${Uri.encodeComponent(item.cover)}'
-      '&htag=${Uri.encodeComponent(heroTag)}',
+      playerLocation(
+        bangumi: item.bangumiUrl,
+        src: item.sourcePackage,
+        title: item.title,
+        cover: item.cover,
+        htag: heroTag,
+      ),
     );
   }
 }
@@ -310,7 +313,7 @@ class _FavoriteItem extends StatelessWidget {
               url: item.cover,
               heroTag: item.cover.isEmpty
                   ? ''
-                  : 'fv:${item.sourcePackage}:${item.cover}',
+                  : '${HeroTagPrefixes.favorites}${item.sourcePackage}:${item.cover}',
             ),
             const SizedBox(width: AppTokens.space3),
             Expanded(

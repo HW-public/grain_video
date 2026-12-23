@@ -13,6 +13,7 @@ import '../../../core/update/app_updater.dart';
 import '../../../core/widgets/app_dialog.dart';
 import '../../../data/db/repositories.dart';
 import '../providers/me_providers.dart';
+import '../../../core/constants/log_tags.dart';
 
 /// 设置-缓存清理（Figma 320:11802）：
 /// 环形总量卡（含已选占比条）→ 智能清理建议 → 4 类可勾选明细
@@ -107,7 +108,7 @@ class _CacheClearPageState extends ConsumerState<CacheClearPage> {
         icon: Icons.check_circle_outline,
       );
     } on Object catch (e) {
-      AppLogger.w('me', 'clear cache failed', e);
+      AppLogger.w(LogTag.me, 'clear cache failed', e);
       if (!mounted) return;
       showAppToast(
         context,

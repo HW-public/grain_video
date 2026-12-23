@@ -13,6 +13,7 @@ import '../../../extension/plugin_manager.dart';
 import '../../../extension/plugin_updater.dart';
 import '../providers/extensions_providers.dart';
 import '../widgets/plugin_icon.dart';
+import '../../../core/constants/log_tags.dart';
 
 /// 扩展仓库（Figma 131:146 范式）：搜索 pill + 仓库清单卡
 /// （icon 48/名称/作者·版本/右侧状态药丸：安装/更新/已安装/安装中）。
@@ -88,7 +89,7 @@ class _ExtensionsRepoPageState extends ConsumerState<ExtensionsRepoPage> {
       final _ = await ref.refresh(repoManifestProvider.future);
       await ref.read(pendingUpdatesProvider.notifier).refresh();
     } on Object catch (e) {
-      AppLogger.w('extensions', 'repo refresh failed', e);
+      AppLogger.w(LogTag.extensions, 'repo refresh failed', e);
     }
   }
 

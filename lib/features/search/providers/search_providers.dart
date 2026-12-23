@@ -6,6 +6,7 @@ import '../../../core/services/app_logger.dart';
 import '../../../data/db/repositories.dart';
 import '../../../extension/models.dart';
 import '../../../extension/plugin_manager.dart';
+import '../../../core/constants/log_tags.dart';
 
 /// 搜索页状态编排。
 ///
@@ -102,7 +103,7 @@ final searchResultsProvider = FutureProvider.autoDispose
           firstError ??= err;
           // 单源失败不影响其它源，但必须留痕（L2）。
           AppLogger.w(
-            'search',
+            LogTag.search,
             'plugin search failed: ${entry.info.package}',
             err,
           );
@@ -212,7 +213,7 @@ class SourceLatest extends AsyncNotifier<List<BangumiItem>> {
         ...next.where((e) => !seen.contains(e.url)),
       ]);
     } on Object catch (e, st) {
-      AppLogger.w('source', 'load more failed: ${_entry.info.package}', e);
+      AppLogger.w(LogTag.source, 'load more failed: ${_entry.info.package}', e);
       // 翻页失败不能把已加载的列表整体替换成错误页：保留现有数据，
       // 下次触底会再次尝试。
       if (current.isEmpty) {

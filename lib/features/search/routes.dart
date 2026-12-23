@@ -1,6 +1,7 @@
 import 'package:go_router/go_router.dart';
 
 import '../../core/nav/material_go_route.dart';
+import '../../core/constants/route_queries.dart';
 import '../../core/routes.dart';
 import 'pages/search_page.dart';
 import 'pages/source_page.dart';
@@ -21,7 +22,8 @@ final List<RouteBase> searchRoutes = [
 final List<RouteBase> sourceRoutes = [
   MaterialGoRoute(
     path: AppRoutes.source,
-    builder: (context, state) =>
-        SourcePage(package: state.uri.queryParameters['src'] ?? ''),
+    builder: (context, state) => SourcePage(
+      package: state.uri.queryParameters[RouteQueryKeys.src] ?? '',
+    ),
   ),
 ];

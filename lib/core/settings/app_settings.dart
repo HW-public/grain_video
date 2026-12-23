@@ -36,7 +36,7 @@ abstract final class AppSettings {
   static int proxyPort = 0;
 
   /// 外观：主题色板名 / 显示模式 / 字号档位（0 小 ~ 3 特大，1=标准）/ 圆角风格。
-  static String paletteName = AppTokens.defaultPalette.name;
+  static String paletteName = AppTokens.defaultPalette.id;
   static ThemeMode themeMode = ThemeMode.light;
   static int fontScaleIndex = 1;
 
@@ -164,10 +164,15 @@ abstract final class AppSettings {
   }
 }
 
-/// 按名称取色板（外观设置持久化存名称，回退默认）。
-AppPalette paletteByName(String name) {
+/// 历史版本持久化的中文颜色名 → 稳定 id 兼容映射。
+const _legacyPaletteNames = {'粉橘': 'sakura', '珊瑚橙': 'coral', '薄荷绿': 'mint'};
+
+/// 按稳定 id 取色板（外观设置持久化存 id，回退默认）。
+/// 旧版本存的是中文名，按别名表兼容。
+AppPalette paletteByName(String id) {
+  final normalized = _legacyPaletteNames[id] ?? id;
   for (final p in [AppTokens.sakura, AppTokens.coral, AppTokens.mint]) {
-    if (p.name == name) return p;
+    if (p.id == normalized) return p;
   }
   return AppTokens.defaultPalette;
 }
@@ -287,7 +292,7 @@ class PaletteSetting extends SettingNotifier<AppPalette> {
 
   @override
   Future<void> persist(AppPalette value) =>
-      AppSettings.setPaletteName(value.name);
+      AppSettings.setPaletteName(value.id);
 
   /// 兼容旧调用名（select == set）。
   Future<void> select(AppPalette value) => set(value);

@@ -9,6 +9,7 @@ import 'package:path_provider/path_provider.dart';
 import '../core/exceptions/app_exception.dart' as app;
 import '../core/services/app_logger.dart' hide LogEntry;
 import 'models.dart';
+import '../core/constants/log_tags.dart';
 
 export 'package:grain_engine/grain_engine.dart' show LogEntry;
 
@@ -60,7 +61,7 @@ class PluginManager extends Notifier<List<PluginEntry>> {
         await load();
       } on Object catch (e) {
         // L2：保持空表，扩展页手动刷新可重试，留痕。
-        AppLogger.w('plugin', 'startup load failed', e);
+        AppLogger.w(LogTag.plugin, 'startup load failed', e);
       }
     });
     return const [];
@@ -85,7 +86,7 @@ class PluginManager extends Notifier<List<PluginEntry>> {
       final remaining = deadline.difference(DateTime.now());
       if (remaining <= Duration.zero) {
         AppLogger.w(
-          'plugin',
+          LogTag.plugin,
           'dispose wait timeout (${timeout.inSeconds}s): ${e.info.package}',
         );
         return;
@@ -95,7 +96,7 @@ class PluginManager extends Notifier<List<PluginEntry>> {
         await done.timeout(remaining);
       } on TimeoutException {
         AppLogger.w(
-          'plugin',
+          LogTag.plugin,
           'dispose wait timeout (${timeout.inSeconds}s): ${e.info.package}',
         );
         return;
@@ -177,7 +178,7 @@ class PluginManager extends Notifier<List<PluginEntry>> {
           Object e,
         ) {
           failures++;
-          AppLogger.w('plugin', 'load failed: ${f.path}', e);
+          AppLogger.w(LogTag.plugin, 'load failed: ${f.path}', e);
           return null;
         }),
     ]);
@@ -189,9 +190,9 @@ class PluginManager extends Notifier<List<PluginEntry>> {
     // 成功装载也要留痕：首页「只加载到一个扩展」这类问题，先要能分清是
     // 「没装够」还是「装了但调用失败」。
     AppLogger.i(
-      'plugin',
+      LogTag.plugin,
       'loaded ${files.length - failures}/${files.length}: '
-          '${state.map((e) => e.info.package).join(', ')}',
+      '${state.map((e) => e.info.package).join(', ')}',
     );
   }
 
@@ -403,14 +404,18 @@ class PluginManager extends Notifier<List<PluginEntry>> {
     try {
       return await run();
     } on GrainException catch (e) {
-      AppLogger.w('plugin', '$op failed: ${entry.info.package}', e);
+      AppLogger.w(LogTag.plugin, '$op failed: ${entry.info.package}', e);
       throw _mapGrainException(e);
     } on PluginException catch (e) {
       // 引擎兼容层的旧式错误（v0 错误信封）。
-      AppLogger.w('plugin', '$op failed (legacy): ${entry.info.package}', e);
+      AppLogger.w(
+        LogTag.plugin,
+        '$op failed (legacy): ${entry.info.package}',
+        e,
+      );
       throw app.PluginRuntimeException(e.message, e);
     } on FormatException catch (e) {
-      AppLogger.w('plugin', '$op bad payload: ${entry.info.package}', e);
+      AppLogger.w(LogTag.plugin, '$op bad payload: ${entry.info.package}', e);
       throw app.PluginRuntimeException(e.message, e);
     } on app.AppException {
       // 已是应用异常体系（理论上不会从引擎逃出）：保持原类型。
@@ -420,7 +425,11 @@ class PluginManager extends Notifier<List<PluginEntry>> {
       // 类型化）。必须在边界定性为插件域异常，否则会逃到
       // AppException.wrap 的消息特征归类（含 "timeout" 的插件消息
       // 会被误判成 NetworkException）。
-      AppLogger.w('plugin', '$op failed (untyped): ${entry.info.package}', e);
+      AppLogger.w(
+        LogTag.plugin,
+        '$op failed (untyped): ${entry.info.package}',
+        e,
+      );
       throw app.PluginRuntimeException('$e', e);
     } finally {
       _exitInflight(entry);

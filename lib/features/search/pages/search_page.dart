@@ -5,7 +5,6 @@ import 'package:flutter_staggered_grid_view/flutter_staggered_grid_view.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../core/layout/breakpoints.dart';
-import '../../../core/routes.dart';
 import '../../../core/search_intent.dart';
 import '../../../core/theme/tokens.dart';
 import '../../../core/widgets/app_bottom_nav.dart';
@@ -17,6 +16,8 @@ import '../../../extension/plugin_manager.dart';
 import '../providers/search_providers.dart';
 import '../widgets/search_input_bar.dart';
 import '../widgets/source_filter_bar.dart';
+import '../../../core/constants/hero_tags.dart';
+import '../../../core/constants/route_queries.dart';
 
 /// 搜索页（一级页，底部导航 index=1，Figma 21:19）。
 ///
@@ -455,7 +456,7 @@ class _ResultView extends ConsumerWidget {
                             final hit = visible[i];
                             final heroTag = hit.item.cover.isEmpty
                                 ? ''
-                                : 'sr:${hit.source.package}:${hit.item.cover}';
+                                : '${HeroTagPrefixes.search}${hit.source.package}:${hit.item.cover}';
                             return BangumiCard(
                               coverUrl: hit.item.cover,
                               title: hit.item.title,
@@ -464,12 +465,13 @@ class _ResultView extends ConsumerWidget {
                               width: cardWidth,
                               heroTag: heroTag,
                               onTap: () => context.push(
-                                '${AppRoutes.player}'
-                                '?bangumi=${Uri.encodeComponent(hit.item.url)}'
-                                '&src=${Uri.encodeComponent(hit.source.package)}'
-                                '&title=${Uri.encodeComponent(hit.item.title)}'
-                                '&cover=${Uri.encodeComponent(hit.item.cover)}'
-                                '&htag=${Uri.encodeComponent(heroTag)}',
+                                playerLocation(
+                                  bangumi: hit.item.url,
+                                  src: hit.source.package,
+                                  title: hit.item.title,
+                                  cover: hit.item.cover,
+                                  htag: heroTag,
+                                ),
                               ),
                             );
                           },

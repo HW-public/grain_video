@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../core/exceptions/error_text.dart';
+import '../../../core/routes.dart';
 import '../../../core/services/app_logger.dart' hide LogEntry;
 import '../../../core/theme/tokens.dart';
 import '../../../core/widgets/app_dialog.dart';
@@ -16,6 +17,7 @@ import '../providers/extensions_providers.dart';
 import '../routes.dart';
 import '../widgets/plugin_log_sheet.dart';
 import '../widgets/plugin_tile.dart';
+import '../../../core/constants/log_tags.dart';
 
 /// 扩展管理（Figma 27:210 范式）：
 /// 副标题计数 → 平铺条目卡（无站点分组、无「设置 ›」）→
@@ -272,7 +274,7 @@ class _ExtensionsPageState extends ConsumerState<ExtensionsPage> {
                   children: [
                     TextButton(
                       // 运行日志是「我的」二级页；扩展页只压栈导航。
-                      onPressed: () => context.push('/me/logs'),
+                      onPressed: () => context.push(AppRoutes.meLogs),
                       child: Text(
                         FlutterI18n.translate(context, 'extensions.viewLogs'),
                       ),
@@ -316,7 +318,7 @@ class _ExtensionsPageState extends ConsumerState<ExtensionsPage> {
       failed = ref.read(pluginManagerProvider.notifier).lastLoadFailures;
       message = failed > 0 ? partialText(failed) : reloadedText;
     } on Object catch (e) {
-      AppLogger.w('extensions', 'reload failed', e);
+      AppLogger.w(LogTag.extensions, 'reload failed', e);
       if (!context.mounted) return;
       isError = true;
       message = errorText(e);
@@ -345,7 +347,7 @@ class _ExtensionsPageState extends ConsumerState<ExtensionsPage> {
     try {
       await action();
     } on Object catch (e) {
-      AppLogger.w('extensions', 'action failed ($prefix)', e);
+      AppLogger.w(LogTag.extensions, 'action failed ($prefix)', e);
       if (!context.mounted) return;
       _toast(context, '$prefix: ${errorText(e)}', error: true);
     }

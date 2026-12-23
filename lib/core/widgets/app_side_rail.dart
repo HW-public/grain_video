@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:flutter_i18n/flutter_i18n.dart';
 
 import '../theme/tokens.dart';
 
@@ -53,7 +54,7 @@ class AppSideRail extends StatelessWidget {
     Icons.search,
     Icons.person_outline,
   ];
-  static const _labels = ['首页', '搜索', '我的'];
+  static const _labelKeys = ['nav.home', 'nav.search', 'nav.me'];
 
   @override
   Widget build(BuildContext context) {
@@ -101,14 +102,14 @@ class AppSideRail extends StatelessWidget {
                   ),
                   if (extended) ...[
                     const SizedBox(width: AppTokens.space2),
-                    const Expanded(
+                    Expanded(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         mainAxisSize: MainAxisSize.min,
                         children: [
                           Text(
-                            '禾禾影视',
-                            style: TextStyle(
+                            FlutterI18n.translate(context, 'appTitle'),
+                            style: const TextStyle(
                               fontSize: 14,
                               fontWeight: FontWeight.w600,
                               color: AppTokens.textPrimary,
@@ -118,8 +119,8 @@ class AppSideRail extends StatelessWidget {
                             overflow: TextOverflow.ellipsis,
                           ),
                           Text(
-                            '聚合播放',
-                            style: TextStyle(
+                            FlutterI18n.translate(context, 'appTagline'),
+                            style: const TextStyle(
                               fontSize: 11,
                               color: AppTokens.textTertiary,
                               height: 1.4,
@@ -139,7 +140,7 @@ class AppSideRail extends StatelessWidget {
             for (var i = 0; i < _icons.length; i++) ...[
               _RailItem(
                 icon: _icons[i],
-                label: _labels[i],
+                label: FlutterI18n.translate(context, _labelKeys[i]),
                 selected: i == currentIndex,
                 extended: extended,
                 onTap: () => onSelect(i),

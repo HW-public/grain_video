@@ -2,7 +2,6 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/nav/push_guard.dart';
-import '../../../core/routes.dart';
 import '../../../core/services/app_logger.dart';
 import '../../../core/theme/tokens.dart';
 import '../../../core/widgets/async_view.dart';
@@ -12,6 +11,9 @@ import '../../../extension/models.dart';
 import '../../../extension/plugin_manager.dart';
 import '../providers/search_providers.dart';
 import '../widgets/search_input_bar.dart';
+import '../../../core/constants/log_tags.dart';
+import '../../../core/constants/hero_tags.dart';
+import '../../../core/constants/route_queries.dart';
 
 /// 源主页（用户拍板 2026-11-23）：单个插件的「最新 + 搜索」一体页。
 ///
@@ -110,7 +112,7 @@ Widget _posterGrid({
           final item = items[i];
           final heroTag = item.cover.isEmpty
               ? ''
-              : 'sp:$sourcePackage:${item.cover}';
+              : '${HeroTagPrefixes.source}$sourcePackage:${item.cover}';
           return BangumiCard(
             coverUrl: item.cover,
             title: item.title,
@@ -119,12 +121,13 @@ Widget _posterGrid({
             heroTag: heroTag,
             onTap: () => pushOnce(
               context,
-              '${AppRoutes.player}'
-              '?bangumi=${Uri.encodeComponent(item.url)}'
-              '&src=${Uri.encodeComponent(sourcePackage)}'
-              '&title=${Uri.encodeComponent(item.title)}'
-              '&cover=${Uri.encodeComponent(item.cover)}'
-              '&htag=${Uri.encodeComponent(heroTag)}',
+              playerLocation(
+                bangumi: item.url,
+                src: sourcePackage,
+                title: item.title,
+                cover: item.cover,
+                htag: heroTag,
+              ),
             ),
           );
         },
@@ -265,7 +268,7 @@ class _LatestGridState extends ConsumerState<_LatestGrid> {
                 sourceLatestProvider(widget.entry).future,
               );
             } on Object catch (e) {
-              AppLogger.w('source', 'refresh failed', e);
+              AppLogger.w(LogTag.source, 'refresh failed', e);
             }
           },
           child: NotificationListener<ScrollNotification>(

@@ -13,6 +13,7 @@ import '../routes.dart' show MeRoutes;
 import '../widgets/me_list_card.dart';
 import '../widgets/me_list_row.dart';
 import '../../../core/widgets/sprout_logo.dart';
+import '../../../core/constants/urls.dart';
 
 /// 关于页（spec 02）：品牌区 + 功能列表组 + 底部小字。
 ///
@@ -82,11 +83,11 @@ class AboutPage extends StatelessWidget {
               MeListRow(
                 icon: Icons.code,
                 title: FlutterI18n.translate(context, 'me.aboutGithub'),
-                subtitle: 'HW-public/grain_video',
+                subtitle: AppUrls.repoSlug,
                 showChevron: false,
                 onTap: () => unawaited(
                   launchUrl(
-                    Uri.parse('https://github.com/HW-public/grain_video'),
+                    Uri.parse(AppUrls.repo),
                     mode: LaunchMode.externalApplication,
                   ),
                 ),
@@ -119,7 +120,7 @@ class AboutPage extends StatelessWidget {
                 onTap: () => unawaited(
                   Share.share(
                     '禾禾影视 · 追番一个 App 就够了 '
-                    'https://github.com/HW-public/grain_video',
+                    '${AppUrls.repo}',
                   ),
                 ),
               ),

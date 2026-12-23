@@ -15,6 +15,8 @@ import '../../../core/widgets/skeleton.dart';
 import '../../../data/db/database.dart';
 import '../providers/home_providers.dart';
 import 'section_header.dart';
+import '../../../core/constants/hero_tags.dart';
+import '../../../core/constants/route_queries.dart';
 
 /// 「继续观看」hero 大卡（设计稿 4:31 / 节点 5:34，帧 390×844 坐标系）：
 /// 纯色主色圆角大卡（高184/圆角24），左上标签+标题+上次看到+进度条，
@@ -191,18 +193,19 @@ class _HeroCard extends StatelessWidget {
     // 共享元素 tag（同屏唯一：分区前缀 + 源 + 封面）。
     final heroTag = item.cover.isEmpty
         ? ''
-        : 'cw:${item.sourcePackage}:${item.cover}';
+        : '${HeroTagPrefixes.continueWatching}${item.sourcePackage}:${item.cover}';
     return Material(
       color: Colors.transparent,
       child: InkWell(
         onTap: () => pushOnce(
           context,
-          '${AppRoutes.player}'
-          '?bangumi=${Uri.encodeComponent(item.bangumiUrl)}'
-          '&src=${Uri.encodeComponent(item.sourcePackage)}'
-          '&title=${Uri.encodeComponent(item.title)}'
-          '&cover=${Uri.encodeComponent(item.cover)}'
-          '&htag=${Uri.encodeComponent(heroTag)}',
+          playerLocation(
+            bangumi: item.bangumiUrl,
+            src: item.sourcePackage,
+            title: item.title,
+            cover: item.cover,
+            htag: heroTag,
+          ),
         ),
         borderRadius: BorderRadius.circular(_radius),
         child: LayoutBuilder(

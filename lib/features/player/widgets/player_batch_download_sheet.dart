@@ -12,6 +12,7 @@ import '../../../core/widgets/episode_list.dart';
 import '../../../extension/models.dart';
 import '../providers/player_providers.dart';
 import 'player_ep_sheet.dart';
+import '../../../core/constants/route_queries.dart';
 
 Future<void> showPlayerBatchDownloadSheet(BuildContext context) {
   final container = ProviderScope.containerOf(context);
@@ -22,12 +23,12 @@ Future<void> showPlayerBatchDownloadSheet(BuildContext context) {
     child: _BatchDownloadBody(
       episodes: state.episodes,
       paramsOf: (e) => {
-        'pkg': state.args.src,
-        'bangumi': state.args.bangumi,
-        'ep': e.url,
-        'title': state.args.title,
-        'cover': state.cover,
-        'eptitle': e.title,
+        RouteQueryKeys.pkg: state.args.src,
+        RouteQueryKeys.bangumi: state.args.bangumi,
+        RouteQueryKeys.ep: e.url,
+        RouteQueryKeys.title: state.args.title,
+        RouteQueryKeys.cover: state.cover,
+        RouteQueryKeys.eptitle: e.title,
       },
     ),
   );
@@ -49,7 +50,7 @@ class _BatchDownloadBodyState extends State<_BatchDownloadBody> {
 
   bool _enqueued(int i) =>
       DownloadGateway.isEnqueued?.call(
-        widget.paramsOf(widget.episodes[i])['pkg'] ?? '',
+        widget.paramsOf(widget.episodes[i])[RouteQueryKeys.pkg] ?? '',
         widget.episodes[i].url,
       ) ??
       false;

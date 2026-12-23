@@ -3,7 +3,6 @@ import 'package:flutter_i18n/flutter_i18n.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
-import '../../../core/routes.dart';
 import '../../../core/theme/tokens.dart';
 import '../../../core/widgets/adaptive_cover.dart';
 import '../../../core/widgets/hero_cover.dart';
@@ -13,6 +12,8 @@ import '../../../data/db/database.dart';
 import '../utils/date_format.dart';
 import '../providers/me_providers.dart';
 import '../widgets/me_empty_state.dart';
+import '../../../core/constants/hero_tags.dart';
+import '../../../core/constants/route_queries.dart';
 
 /// 追番列表：2:3 封面行 + 进度文案 + 空态（「状态-空态」帧范式）。
 ///
@@ -63,14 +64,15 @@ class FollowsPage extends ConsumerWidget {
   void _openDetail(BuildContext context, Follow item) {
     final heroTag = item.cover.isEmpty
         ? ''
-        : 'fo:${item.sourcePackage}:${item.cover}';
+        : '${HeroTagPrefixes.follows}${item.sourcePackage}:${item.cover}';
     context.push(
-      '${AppRoutes.player}'
-      '?bangumi=${Uri.encodeComponent(item.bangumiUrl)}'
-      '&src=${Uri.encodeComponent(item.sourcePackage)}'
-      '&title=${Uri.encodeComponent(item.title)}'
-      '&cover=${Uri.encodeComponent(item.cover)}'
-      '&htag=${Uri.encodeComponent(heroTag)}',
+      playerLocation(
+        bangumi: item.bangumiUrl,
+        src: item.sourcePackage,
+        title: item.title,
+        cover: item.cover,
+        htag: heroTag,
+      ),
     );
   }
 }
@@ -94,7 +96,7 @@ class _FollowItem extends StatelessWidget {
             url: item.cover,
             heroTag: item.cover.isEmpty
                 ? ''
-                : 'fo:${item.sourcePackage}:${item.cover}',
+                : '${HeroTagPrefixes.follows}${item.sourcePackage}:${item.cover}',
           ),
           const SizedBox(width: AppTokens.space3),
           Expanded(

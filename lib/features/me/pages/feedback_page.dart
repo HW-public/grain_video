@@ -13,6 +13,7 @@ import '../../../core/theme/tokens.dart';
 import '../../../core/update/app_updater.dart';
 import '../../../core/widgets/app_dialog.dart';
 import '../widgets/feedback_svgs.dart';
+import '../../../core/constants/urls.dart';
 
 /// 问题反馈（Figma 320:15470）：
 /// 副标题 → 自动附带诊断信息卡（开关，默认开）→ 表单白卡
@@ -213,7 +214,7 @@ class _FeedbackPageState extends State<FeedbackPage> {
         ..writeln('**${_t('feedback.shotLabel')}**: $text');
     }
     if (!mounted) return;
-    final uri = Uri.https('github.com', '/HW-public/grain_video/issues/new', {
+    final uri = AppUrls.issuesNewUri({
       'title': title,
       'body': buffer.toString(),
     });

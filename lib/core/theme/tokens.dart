@@ -11,7 +11,8 @@ abstract final class AppTokens {
 
   /// 粉橘 Sakura：暖春粉橘，柔和治愈（预览顶条 #FDAFA6）。
   static const AppPalette sakura = AppPalette(
-    name: '粉橘',
+    id: 'sakura',
+    labelKey: 'me.themeSakuraName',
     primary: Color(0xFFFDAFA6),
     primarySoft: Color(0xFFF6CFC4),
     primaryContainer: Color(0xFFFBE0D8),
@@ -21,7 +22,8 @@ abstract final class AppTokens {
 
   /// 珊瑚橙 Coral：活力珊瑚，暖阳氛围（预览顶条 #FA8469）。
   static const AppPalette coral = AppPalette(
-    name: '珊瑚橙',
+    id: 'coral',
+    labelKey: 'me.themeCoralName',
     primary: Color(0xFFFA8469),
     primarySoft: Color(0xFFF5C4B2),
     primaryContainer: Color(0xFFFBD9CC),
@@ -31,7 +33,8 @@ abstract final class AppTokens {
 
   /// 薄荷绿 Mint：清新薄荷，默认主题（预览顶条 #6DE4B4）。
   static const AppPalette mint = AppPalette(
-    name: '薄荷绿',
+    id: 'mint',
+    labelKey: 'me.themeMintName',
     primary: Color(0xFF6DE4B4),
     primarySoft: Color(0xFF6CE5B0),
     primaryContainer: Color(0xFFD5F5E7),
@@ -358,7 +361,8 @@ abstract final class AppTokens {
 /// 中性色/暗夜色所有主题共享（见 [AppTokens]）。
 class AppPalette {
   const AppPalette({
-    required this.name,
+    required this.id,
+    required this.labelKey,
     required this.primary,
     required this.primarySoft,
     required this.primaryContainer,
@@ -366,8 +370,11 @@ class AppPalette {
     required this.pageBg,
   });
 
-  /// 主题名（粉橘/珊瑚橙/薄荷绿）。
-  final String name;
+  /// 稳定标识（持久化键，不随语言/显示名变化）。
+  final String id;
+
+  /// 显示名 l10n key（粉橘/珊瑚橙/薄荷绿，随语言切换）。
+  final String labelKey;
 
   /// 深主色：激活文字、图标、进度 100%、主题卡预览顶条。
   final Color primary;

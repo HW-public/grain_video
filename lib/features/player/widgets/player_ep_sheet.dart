@@ -11,6 +11,7 @@ import '../../../core/theme/tokens.dart';
 import '../../../core/widgets/app_dialog.dart';
 import '../../../extension/models.dart';
 import '../providers/player_providers.dart';
+import '../../../core/constants/route_queries.dart';
 
 /// 亮底弹层骨架（选集/播放设置/批量下载共用，Figma 320:11203）：
 /// 40×4 拖拽把手 + 左对齐标题/副标题 + 右侧关闭钮。
@@ -200,12 +201,12 @@ class _EpisodeListState extends ConsumerState<_EpisodeList> {
               // 当前集也显示（单集番剧否则永远看不到下载入口）。
               _EnqueueDownloadIcon(
                 params: {
-                  'pkg': state.args.src,
-                  'bangumi': state.args.bangumi,
-                  'ep': episodes[i].url,
-                  'title': state.args.title,
-                  'eptitle': episodes[i].title,
-                  'cover': state.cover,
+                  RouteQueryKeys.pkg: state.args.src,
+                  RouteQueryKeys.bangumi: state.args.bangumi,
+                  RouteQueryKeys.ep: episodes[i].url,
+                  RouteQueryKeys.title: state.args.title,
+                  RouteQueryKeys.eptitle: episodes[i].title,
+                  RouteQueryKeys.cover: state.cover,
                 },
               ),
             ],
@@ -429,8 +430,8 @@ class _EnqueueDownloadIconState extends State<_EnqueueDownloadIcon> {
       builder: (context, _, child) {
         final enqueued =
             DownloadGateway.isEnqueued?.call(
-              widget.params['pkg'] ?? '',
-              widget.params['ep'] ?? '',
+              widget.params[RouteQueryKeys.pkg] ?? '',
+              widget.params[RouteQueryKeys.ep] ?? '',
             ) ??
             false;
         // _done 的 900ms 内保持显示对勾动画，否则入队瞬间就被隐藏、

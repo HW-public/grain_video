@@ -13,21 +13,9 @@ class AppearancePage extends ConsumerWidget {
   const AppearancePage({super.key});
 
   static const _palettes = [
-    (
-      palette: AppTokens.mint,
-      nameKey: 'me.themeMintName',
-      descKey: 'me.themeMintDesc',
-    ),
-    (
-      palette: AppTokens.sakura,
-      nameKey: 'me.themeSakuraName',
-      descKey: 'me.themeSakuraDesc',
-    ),
-    (
-      palette: AppTokens.coral,
-      nameKey: 'me.themeCoralName',
-      descKey: 'me.themeCoralDesc',
-    ),
+    (palette: AppTokens.mint, descKey: 'me.themeMintDesc'),
+    (palette: AppTokens.sakura, descKey: 'me.themeSakuraDesc'),
+    (palette: AppTokens.coral, descKey: 'me.themeCoralDesc'),
   ];
 
   static const _modes = [
@@ -75,12 +63,15 @@ class AppearancePage extends ConsumerWidget {
                 Expanded(
                   child: ThemePreviewCard(
                     palette: _palettes[i].palette,
-                    name: FlutterI18n.translate(context, _palettes[i].nameKey),
+                    name: FlutterI18n.translate(
+                      context,
+                      _palettes[i].palette.labelKey,
+                    ),
                     description: FlutterI18n.translate(
                       context,
                       _palettes[i].descKey,
                     ),
-                    selected: _palettes[i].palette.name == palette.name,
+                    selected: _palettes[i].palette.id == palette.id,
                     onTap: () => ref
                         .read(paletteProvider.notifier)
                         .select(_palettes[i].palette),

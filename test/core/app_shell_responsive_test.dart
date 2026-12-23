@@ -10,6 +10,9 @@ void main() {
   Finder labelLike(String zh, String en) => find.byWidgetPredicate(
     (w) => w is Text && (w.data == zh || w.data == en),
   );
+  Finder homeLabel() => labelLike('首页', 'Home');
+  Finder searchLabel() => labelLike('搜索', 'Search');
+  Finder meLabel() => labelLike('我的', 'Me');
   Future<void> pumpAt(WidgetTester tester, Size size) async {
     tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 1;
@@ -37,12 +40,12 @@ void main() {
     expect(find.byType(AppSideRail), findsOneWidget);
     expect(find.byType(AppBottomNav), findsNothing);
     // 平板横屏 Rail 紧凑：只有图标 + 短标签，没有品牌名与副标题。
-    expect(find.text('禾禾影视'), findsNothing);
-    expect(find.text('聚合播放'), findsNothing);
+    expect(labelLike('禾禾影视', 'Grain Video'), findsNothing);
+    expect(labelLike('聚合播放', 'All-in-one player'), findsNothing);
     // 三个一级入口仍在。
-    expect(find.text('首页'), findsOneWidget);
-    expect(find.text('搜索'), findsOneWidget);
-    expect(find.text('我的'), findsOneWidget);
+    expect(homeLabel(), findsOneWidget);
+    expect(searchLabel(), findsOneWidget);
+    expect(meLabel(), findsOneWidget);
     // 宽屏多出的「我的」快捷入口（用户拍板 2026-12-14）。
     // 测试环境默认 en，故中英文都算命中。
     expect(labelLike('扩展管理', 'Extensions'), findsOneWidget);
@@ -61,20 +64,19 @@ void main() {
     final indicator = find.byKey(const ValueKey('bottom-nav-indicator'));
     expect(indicator, findsOneWidget);
 
-    for (final label in ['首页', '搜索', '我的', '首页']) {
-      await tester.tap(
-        find.descendant(
-          of: find.byType(AppBottomNav),
-          matching: find.text(label),
-        ),
+    for (final label in [homeLabel(), searchLabel(), meLabel(), homeLabel()]) {
+      final navLabel = find.descendant(
+        of: find.byType(AppBottomNav),
+        matching: label,
       );
+      await tester.tap(navLabel);
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 400));
       await tester.pump(const Duration(milliseconds: 100));
       expect(
         tester.getCenter(indicator).dx,
-        moreOrLessEquals(tester.getCenter(find.text(label)).dx, epsilon: 0.5),
-        reason: '$label 底托应与槽位居中',
+        moreOrLessEquals(tester.getCenter(navLabel).dx, epsilon: 0.5),
+        reason: '底托应与槽位居中',
       );
       expect(tester.takeException(), isNull);
     }
@@ -89,7 +91,7 @@ void main() {
     expect(outgoing, findsNothing);
 
     await tester.tap(
-      find.descendant(of: find.byType(AppBottomNav), matching: find.text('我的')),
+      find.descendant(of: find.byType(AppBottomNav), matching: meLabel()),
     );
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 60));
@@ -118,8 +120,8 @@ void main() {
     await pumpAt(tester, const Size(1440, 900));
     expect(find.byType(AppSideRail), findsOneWidget);
     expect(find.byType(AppBottomNav), findsNothing);
-    expect(find.text('禾禾影视'), findsOneWidget);
-    expect(find.text('聚合播放'), findsOneWidget);
+    expect(labelLike('禾禾影视', 'Grain Video'), findsOneWidget);
+    expect(labelLike('聚合播放', 'All-in-one player'), findsOneWidget);
   });
 
   testWidgets('各宽度下首页网格都无溢出', (tester) async {

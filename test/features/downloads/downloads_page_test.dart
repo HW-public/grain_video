@@ -8,6 +8,7 @@ import 'package:grain_video/data/db/database.dart';
 import 'package:grain_video/data/db/repositories.dart';
 import 'package:grain_video/extension/plugin_manager.dart';
 import 'package:grain_video/features/downloads/pages/downloads_page.dart';
+import 'package:grain_video/core/constants/download_status.dart';
 import 'package:flutter_localizations/flutter_localizations.dart'
     show GlobalWidgetsLocalizations;
 
@@ -83,7 +84,11 @@ void main() {
       title: '测试番剧',
       episodeTitle: '第1集',
     );
-    await repo.updateStatus(row.id, 'failed', errorMsg: 'network: offline');
+    await repo.updateStatus(
+      row.id,
+      DownloadStatus.failed,
+      errorMsg: 'network: offline',
+    );
 
     await tester.pumpWidget(
       ProviderScope(

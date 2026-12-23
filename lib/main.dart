@@ -9,6 +9,8 @@ import 'package:media_kit/media_kit.dart';
 import 'package:window_manager/window_manager.dart';
 
 import 'app.dart';
+import 'core/constants/app_title.dart';
+import 'core/routes.dart';
 import 'core/services/app_logger.dart';
 import 'core/services/notification_service.dart';
 import 'core/services/proxy_service.dart';
@@ -18,6 +20,7 @@ import 'core/widgets/splash_page.dart';
 import 'extension/plugin_manager.dart';
 import 'features/downloads/providers/download_manager.dart';
 import 'features/home/providers/home_providers.dart';
+import 'core/constants/log_tags.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -25,10 +28,10 @@ Future<void> main() async {
   // 返回 false 保留默认上报行为（release 下落 logcat），不吞掉。
   FlutterError.onError = (details) {
     FlutterError.presentError(details);
-    AppLogger.e('flutter', details.exceptionAsString(), details.exception);
+    AppLogger.e(LogTag.flutter, details.exceptionAsString(), details.exception);
   };
   PlatformDispatcher.instance.onError = (error, stack) {
-    AppLogger.e('async', '$error', error);
+    AppLogger.e(LogTag.async, '$error', error);
     return false;
   };
   // Android 15+（含 Android 17）强制边到边：页面铺满全屏，
@@ -75,7 +78,7 @@ Future<void> main() async {
       unawaited(windowManager.show());
       unawaited(windowManager.focus());
     } on Object catch (e) {
-      AppLogger.w('startup', 'windowManager init failed', e);
+      AppLogger.w(LogTag.startup, 'windowManager init failed', e);
     }
   }
 
@@ -84,7 +87,11 @@ Future<void> main() async {
   try {
     await AppSettings.load().timeout(const Duration(seconds: 3));
   } on Object catch (e) {
-    AppLogger.w('startup', 'AppSettings.load timeout/failed, use defaults', e);
+    AppLogger.w(
+      LogTag.startup,
+      'AppSettings.load timeout/failed, use defaults',
+      e,
+    );
   }
   splashProgress.value = 0.15;
   ProxyService.update(
@@ -126,12 +133,13 @@ Future<void> main() async {
 
   if (isDesktop) {
     // 窗口参数后台补齐，不阻塞启动页露出。
+    final title = await localizedAppTitle();
     unawaited(
       windowManager
           .setSize(const Size(1080, 720))
           .then((_) => windowManager.setMinimumSize(const Size(1080, 720)))
           .then((_) => windowManager.center())
-          .then((_) => windowManager.setTitle('禾禾影视')),
+          .then((_) => windowManager.setTitle(title)),
     );
   }
 
@@ -144,7 +152,9 @@ Future<void> main() async {
       container: container,
       // 首次启动先进引导页，完成引导后写标记，之后冷启动直达首页。
       child: HeHeApp(
-        initialLocation: AppSettings.onboardingDone ? null : '/onboarding',
+        initialLocation: AppSettings.onboardingDone
+            ? null
+            : AppRoutes.onboarding,
       ),
     ),
   );

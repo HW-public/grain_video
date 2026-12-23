@@ -9,6 +9,7 @@ import '../../../data/db/database.dart';
 import '../../../data/db/repositories.dart';
 import '../../../extension/models.dart';
 import '../../../extension/plugin_manager.dart';
+import '../../../core/constants/log_tags.dart';
 
 /// 最近观看历史（首页「继续观看」横滑条数据源）。
 /// 常驻不自动销毁：切底部 tab 回来保持缓存，仅下拉刷新重新拉取。
@@ -50,7 +51,7 @@ final pluginLatestProvider = FutureProvider.family<List<BangumiItem>, String>((
       .read(pluginManagerProvider.notifier)
       .callLatest(entry, 1, timeout: PluginManager.backgroundTimeout);
   // 每源单独留痕：「首页少了某个扩展」要能分清是没拉到还是没渲染。
-  AppLogger.i('home', 'latest $package=${items.length}');
+  AppLogger.i(LogTag.home, 'latest $package=${items.length}');
   return items;
 });
 
@@ -97,11 +98,11 @@ Future<void> _refreshFollowsSilently(WidgetRef ref) async {
         }
       } on Object catch (e) {
         // L2：单条失败静默留痕，不影响其余条目。
-        AppLogger.w('home', 'refresh follow failed: ${f.title}', e);
+        AppLogger.w(LogTag.home, 'refresh follow failed: ${f.title}', e);
       }
     }
     if (changed) ref.invalidate(followsProvider);
   } on Object catch (e) {
-    AppLogger.w('home', 'refresh follows failed', e);
+    AppLogger.w(LogTag.home, 'refresh follows failed', e);
   }
 }

@@ -5,6 +5,7 @@ import 'dart:math';
 import 'dart:typed_data';
 
 import '../services/app_logger.dart';
+import '../constants/log_tags.dart';
 
 /// 本地 CONNECT 代理：给 mpv 的 HTTPS 媒体连接做 CDN 优选。
 ///
@@ -137,7 +138,7 @@ class CdnProxy {
     _systemDns.add(key);
     _cache.remove(key);
     _avoid.remove(key);
-    AppLogger.i('cdnproxy', '$key: system DNS (extension declared)');
+    AppLogger.i(LogTag.cdnProxy, '$key: system DNS (extension declared)');
   }
 
   /// 连续连接失败的 host（host → 失败记录）。死节点上 mpv 会持续重试，
@@ -210,7 +211,7 @@ class CdnProxy {
     _stalls[key] = _StallSignal(0, now, now);
     _cache.remove(key);
     if (bad != null) _avoid[key] = bad;
-    AppLogger.i('cdnproxy', 'stall x$count on $key, reselect (drop $bad)');
+    AppLogger.i(LogTag.cdnProxy, 'stall x$count on $key, reselect (drop $bad)');
     // 探测要带原请求的 UA/Referer：防盗链源缺头会直接 403，测不出吞吐。
     unawaited(prefer(url, headers, exclude: bad));
   }
@@ -229,7 +230,7 @@ class CdnProxy {
           // 本次按「代理不可用」降级（调用方回退直连）。
           onError: (Object e) {
             _starting = null;
-            AppLogger.w('cdnproxy', 'start timeout', e);
+            AppLogger.w(LogTag.cdnProxy, 'start timeout', e);
             return null;
           },
         );
@@ -242,14 +243,14 @@ class CdnProxy {
       _server = server;
       server.listen(
         (client) => unawaited(_handle(client)),
-        onError: (Object e) => AppLogger.w('cdnproxy', 'server error', e),
+        onError: (Object e) => AppLogger.w(LogTag.cdnProxy, 'server error', e),
       );
       final url = 'http://127.0.0.1:${server.port}';
       _url = url;
-      AppLogger.i('cdnproxy', 'listening $url');
+      AppLogger.i(LogTag.cdnProxy, 'listening $url');
       return url;
     } on Object catch (e) {
-      AppLogger.w('cdnproxy', 'start failed', e);
+      AppLogger.w(LogTag.cdnProxy, 'start failed', e);
       return null;
     }
   }
@@ -266,7 +267,7 @@ class CdnProxy {
         try {
           hasNext = await iterator.moveNext().timeout(_ioTimeout);
         } on TimeoutException {
-          AppLogger.d('cdnproxy', 'client head read timed out');
+          AppLogger.d(LogTag.cdnProxy, 'client head read timed out');
           client.destroy();
           return;
         }
@@ -341,7 +342,7 @@ class CdnProxy {
       // 该 host 连续连不通：已确认是死节点/线路问题，快速失败让播放器
       // 立刻报错（用户点重试或换源），不再逐次等满连接超时。
       if (_isFastFailing(target.host)) {
-        AppLogger.d('cdnproxy', 'fast-fail ${target.host}');
+        AppLogger.d(LogTag.cdnProxy, 'fast-fail ${target.host}');
         client.write('HTTP/1.1 502 Bad Gateway\r\nConnection: close\r\n\r\n');
         await _flush(client);
         await iterator.cancel();
@@ -352,7 +353,7 @@ class CdnProxy {
       try {
         upstream = await _connectUpstream(target.host, target.port);
       } on Object catch (e) {
-        AppLogger.d('cdnproxy', 'CONNECT ${target.host} failed: $e');
+        AppLogger.d(LogTag.cdnProxy, 'CONNECT ${target.host} failed: $e');
         client.write('HTTP/1.1 502 Bad Gateway\r\nConnection: close\r\n\r\n');
         await _flush(client);
         await iterator.cancel();
@@ -360,7 +361,7 @@ class CdnProxy {
         return;
       }
       AppLogger.d(
-        'cdnproxy',
+        LogTag.cdnProxy,
         'CONNECT ${target.host} -> ${_cache[_cacheKey(target.host, target.port)]?.ip ?? '-'}',
       );
       client.write('HTTP/1.1 200 Connection Established\r\n\r\n');
@@ -375,7 +376,7 @@ class CdnProxy {
       unawaited(_upstreamToClient(upstream, client));
       await _clientToUpstream(iterator, upstream);
     } on Object catch (e) {
-      AppLogger.d('cdnproxy', 'tunnel failed: $e');
+      AppLogger.d(LogTag.cdnProxy, 'tunnel failed: $e');
     } finally {
       try {
         await iterator.cancel();
@@ -393,7 +394,7 @@ class CdnProxy {
       await client.flush().timeout(_ioTimeout);
       return true;
     } on TimeoutException {
-      AppLogger.d('cdnproxy', 'client flush timed out');
+      AppLogger.d(LogTag.cdnProxy, 'client flush timed out');
       return false;
     } on Object {
       return true; // 写失败：后续读写自会失败，交由外层清理。
@@ -421,7 +422,7 @@ class CdnProxy {
     try {
       upstream = await _connectUpstream(uri.host, port);
     } on Object catch (e) {
-      AppLogger.d('cdnproxy', 'http ${uri.host} failed: $e');
+      AppLogger.d(LogTag.cdnProxy, 'http ${uri.host} failed: $e');
       client.write('HTTP/1.1 502 Bad Gateway\r\nConnection: close\r\n\r\n');
       await _flush(client);
       await iterator.cancel();
@@ -439,7 +440,7 @@ class CdnProxy {
     final rest = head.sublist(end);
     if (rest.isNotEmpty) upstream.add(rest);
     AppLogger.d(
-      'cdnproxy',
+      LogTag.cdnProxy,
       'http forward ${uri.host}:$port -> ${_cache[_cacheKey(uri.host, port)]?.ip ?? '-'}',
     );
     unawaited(_upstreamToClient(upstream, client));
@@ -517,7 +518,7 @@ class CdnProxy {
     upstream.add(latin1.encode(rewritten));
     final rest = head.sublist(end);
     if (rest.isNotEmpty) upstream.add(rest);
-    AppLogger.d('cdnproxy', 'local forward $port$path');
+    AppLogger.d(LogTag.cdnProxy, 'local forward $port$path');
     unawaited(_upstreamToClient(upstream, client));
     await _clientToUpstream(iterator, upstream);
     return true;
@@ -571,7 +572,7 @@ class CdnProxy {
         : await _verifyTcp(port, declared);
     if (verified.isEmpty) {
       AppLogger.w(
-        'cdnproxy',
+        LogTag.cdnProxy,
         '$host: declared hosts all failed verification (${declared.length})',
       );
       return null;
@@ -583,7 +584,7 @@ class CdnProxy {
     // 声明了具体 IP 就不该再按系统 DNS 直连。
     _systemDns.remove(_cacheKey(host, port));
     AppLogger.i(
-      'cdnproxy',
+      LogTag.cdnProxy,
       '$host:$port -> $chosen (declared, ${verified.length}/${declared.length})',
     );
     return chosen;
@@ -644,14 +645,17 @@ class CdnProxy {
       final kept = all.where((ip) => ip != exclude && ip != avoid).toList();
       if (kept.isEmpty) {
         // 全部被排除：劣化判断可能过于激进，退回用全部候选。
-        AppLogger.d('cdnproxy', 'prefer $host: exclude covers all');
+        AppLogger.d(LogTag.cdnProxy, 'prefer $host: exclude covers all');
         _avoid.remove(key);
       } else if (kept.length == 1) {
         // 只有一个可选节点：直接用它，不再测速（测出来也没得挑），
         // 同时保证真能从坏节点换走。
         _cache[key] = _Choice(kept.first, DateTime.now());
         _avoid.remove(key);
-        AppLogger.i('cdnproxy', 'prefer $host:$port -> ${kept.first} (only)');
+        AppLogger.i(
+          LogTag.cdnProxy,
+          'prefer $host:$port -> ${kept.first} (only)',
+        );
         return;
       }
       final candidates = kept.isEmpty ? all : kept;
@@ -680,9 +684,9 @@ class CdnProxy {
         // mpv 打到实测已失败的 IP 上（否则每次连接都白等一次握手超时）。
         _cache.remove(key);
         AppLogger.w(
-          'cdnproxy',
+          LogTag.cdnProxy,
           'prefer $host:$port: all ${candidates.length} candidate(s) failed, '
-              'fall back to direct',
+          'fall back to direct',
         );
         return;
       }
@@ -690,12 +694,12 @@ class CdnProxy {
       _cache[key] = _Choice(best.ip, DateTime.now());
       _avoid.remove(key);
       AppLogger.i(
-        'cdnproxy',
+        LogTag.cdnProxy,
         'prefer $host:$port -> ${best.ip} (${best.speed ~/ 1024}KB/s of '
-            '${valid.length}/${candidates.length})',
+        '${valid.length}/${candidates.length})',
       );
     } on Object catch (e) {
-      AppLogger.d('cdnproxy', 'prefer $host failed: $e');
+      AppLogger.d(LogTag.cdnProxy, 'prefer $host failed: $e');
     }
   }
 
@@ -775,7 +779,7 @@ class CdnProxy {
       watch.stop();
       channel.destroy();
       if (timedOut) {
-        AppLogger.d('cdnproxy', 'measure $ip timed out ($total bytes)');
+        AppLogger.d(LogTag.cdnProxy, 'measure $ip timed out ($total bytes)');
       }
       if (total <= 0) return -1;
       // 非 200/206（如 403/404 的错误页）不能当吞吐有效样本，否则会把
@@ -858,7 +862,7 @@ class CdnProxy {
     try {
       await Future.wait(sources).timeout(_resolveBudget);
     } on TimeoutException {
-      AppLogger.d('cdnproxy', '$host: resolve budget exceeded, partial');
+      AppLogger.d(LogTag.cdnProxy, '$host: resolve budget exceeded, partial');
     } finally {
       open = false;
     }
@@ -883,15 +887,15 @@ class CdnProxy {
     final trusted = {...agreed, ...verified};
     if (trusted.isEmpty) {
       AppLogger.w(
-        'cdnproxy',
+        LogTag.cdnProxy,
         '$host: no IP passed agreement or TLS verify '
-            '(${groups.length} sources, ${all.length} candidates)',
+        '(${groups.length} sources, ${all.length} candidates)',
       );
     } else {
       AppLogger.i(
-        'cdnproxy',
+        LogTag.cdnProxy,
         '$host: trusted ${trusted.length}/${all.length} '
-            '(agreed=${agreed.length}, tls=${verified.length})',
+        '(agreed=${agreed.length}, tls=${verified.length})',
       );
     }
     return trusted;
@@ -910,7 +914,7 @@ class CdnProxy {
       }
       return result;
     } on Object catch (e) {
-      AppLogger.d('cdnproxy', 'system lookup $host failed: $e');
+      AppLogger.d(LogTag.cdnProxy, 'system lookup $host failed: $e');
       return const [];
     }
   }
@@ -1014,7 +1018,7 @@ class CdnProxy {
       }
       return result;
     } on Object catch (e) {
-      AppLogger.d('cdnproxy', 'doh $endpoint failed: $e');
+      AppLogger.d(LogTag.cdnProxy, 'doh $endpoint failed: $e');
       return const [];
     } finally {
       client.close(force: true);
@@ -1049,12 +1053,15 @@ class CdnProxy {
     // 探测全部连不上：返回 null 让调用方按域名直连，不把流量打到握手
     // 都失败的 IP 上。
     if (best == null) {
-      AppLogger.d('cdnproxy', '$host:$port: no reachable candidate, direct');
+      AppLogger.d(
+        LogTag.cdnProxy,
+        '$host:$port: no reachable candidate, direct',
+      );
       return null;
     }
     _cache[key] = _Choice(best, now);
     AppLogger.i(
-      'cdnproxy',
+      LogTag.cdnProxy,
       '$host:$port -> $best (${candidates.length} candidates)',
     );
     return best;

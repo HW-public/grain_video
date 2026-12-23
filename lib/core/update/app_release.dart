@@ -1,4 +1,5 @@
 import 'dart:ffi' show Abi;
+import '../../core/constants/urls.dart';
 
 /// GitHub Release 解析与版本比较。
 class AppRelease {
@@ -17,8 +18,7 @@ class AppRelease {
   final String? date;
 
   /// Release 页面地址（弹窗「更新日志」外链）。
-  String get pageUrl =>
-      'https://github.com/HW-public/grain_video/releases/tag/$tagName';
+  String get pageUrl => AppUrls.releaseTag(tagName);
 
   /// Release notes（body 去掉 [force] 标记行）。
   final String notes;

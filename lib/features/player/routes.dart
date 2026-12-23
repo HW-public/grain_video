@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../core/constants/route_queries.dart';
 import '../../core/routes.dart';
 import '../../core/theme/predictive_back_page_transitions.dart';
 import 'pages/player_page.dart';
@@ -35,12 +36,12 @@ final List<RouteBase> playerRoutes = [
         },
         child: PlayerPage(
           args: PlayerArgs(
-            ep: q['ep'] ?? '',
-            src: q['src'] ?? '',
-            title: q['title'] ?? '',
-            bangumi: q['bangumi'] ?? '',
-            cover: q['cover'] ?? '',
-            heroTag: q['htag'] ?? '',
+            ep: q[RouteQueryKeys.ep] ?? '',
+            src: q[RouteQueryKeys.src] ?? '',
+            title: q[RouteQueryKeys.title] ?? '',
+            bangumi: q[RouteQueryKeys.bangumi] ?? '',
+            cover: q[RouteQueryKeys.cover] ?? '',
+            heroTag: q[RouteQueryKeys.htag] ?? '',
           ),
         ),
       );

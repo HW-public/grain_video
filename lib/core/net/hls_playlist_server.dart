@@ -4,6 +4,7 @@ import 'dart:io';
 
 import '../services/app_logger.dart';
 import 'cdn_proxy.dart';
+import '../constants/log_tags.dart';
 
 /// 预取 HLS 播放列表、过滤广告断点段，再由本地 HTTP 提供给 mpv。
 ///
@@ -115,14 +116,14 @@ class HlsPlaylistServer {
       );
       _cache[url] = _Cached(prepared, DateTime.now());
       AppLogger.i(
-        'hlsfilter',
+        LogTag.hlsFilter,
         '${isFiltered ? 'filtered' : 'mirrored'} '
-            '${playlistUrl.host}${playlistUrl.path} -> $local '
-            '(${prepared.duration.inSeconds}s)',
+        '${playlistUrl.host}${playlistUrl.path} -> $local '
+        '(${prepared.duration.inSeconds}s)',
       );
       return prepared;
     } on Object catch (e) {
-      AppLogger.w('hlsfilter', 'prepare failed', e);
+      AppLogger.w(LogTag.hlsFilter, 'prepare failed', e);
       return null;
     }
   }
@@ -164,9 +165,9 @@ class HlsPlaylistServer {
       final response = await request.close().timeout(_fetchTimeout);
       if (response.statusCode != 200) {
         AppLogger.w(
-          'hlsfilter',
+          LogTag.hlsFilter,
           'fetch ${uri.host} -> ${response.statusCode}'
-              '${proxyUrl == null ? '' : ' (proxy)'}',
+          '${proxyUrl == null ? '' : ' (proxy)'}',
         );
         await response.drain<void>().timeout(_fetchTimeout).catchError((_) {});
         return null;
@@ -181,7 +182,7 @@ class HlsPlaylistServer {
       return _FetchedPlaylist(text, finalUrl);
     } on Object catch (e) {
       AppLogger.d(
-        'hlsfilter',
+        LogTag.hlsFilter,
         'fetch ${uri.host} failed${proxyUrl == null ? '' : ' (proxy)'}: $e',
       );
       return null;
@@ -235,9 +236,9 @@ class HlsPlaylistServer {
         final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
         _server = server;
         server.listen(_handle);
-        AppLogger.i('hlsfilter', 'serving on 127.0.0.1:${server.port}');
+        AppLogger.i(LogTag.hlsFilter, 'serving on 127.0.0.1:${server.port}');
       } on Object catch (e) {
-        AppLogger.w('hlsfilter', 'server start failed', e);
+        AppLogger.w(LogTag.hlsFilter, 'server start failed', e);
       }
     }();
     _starting = future;

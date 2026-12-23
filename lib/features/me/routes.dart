@@ -35,7 +35,7 @@ abstract final class MeRoutes {
   static const String feedback = '/me/feedback';
   static const String licenses = '/me/licenses';
   static String licenseDetailFor(String id) => '$licenses/$id';
-  static const String logs = '/me/logs';
+  static const String logs = AppRoutes.meLogs;
 }
 
 /// 一级「我的」页（壳内分支，挂底部导航）。

@@ -1,11 +1,12 @@
 import 'package:go_router/go_router.dart';
 
 import '../../core/nav/material_go_route.dart';
+import '../../core/routes.dart';
 import 'pages/onboarding_page.dart';
 
 /// 首次引导路由（壳外全屏，仅首启可见）。
 abstract final class OnboardingRoutes {
-  static const String page = '/onboarding';
+  static const String page = AppRoutes.onboarding;
 }
 
 final List<RouteBase> onboardingRoutes = [
