@@ -6,6 +6,7 @@ import 'dart:typed_data';
 
 import 'package:grain_video/core/services/app_logger.dart';
 import 'package:grain_video/core/constants/log_tags.dart';
+import 'package:grain_video/core/net/cdn_routing_policy.dart';
 
 /// 本地 CONNECT 代理：给 mpv 的 HTTPS 媒体连接做 CDN 优选。
 ///
@@ -47,7 +48,6 @@ class CdnProxy {
   static const _probeTimeout = Duration(milliseconds: 700);
   static const _dnsTimeout = Duration(milliseconds: 1200);
   static const _dohTimeout = Duration(milliseconds: 2500);
-  static const _cacheTtl = Duration(minutes: 10);
 
   /// 系统 DNS 解析超时。`InternetAddress.lookup` 本身没有超时，链路黑洞时
   /// 会无限挂住，而这正是每个新域名首连必经的第一段。
@@ -103,74 +103,38 @@ class CdnProxy {
   ServerSocket? _server;
   String? _url;
   Future<String?>? _starting;
-  final Map<String, _Choice> _cache = {};
 
-  /// 播放反馈：缓存欠载（卡顿）累计。一次性吞吐探测只能反映建连那一刻，
-  /// 会话中途节点被限速/调度到差线路时探测不出来，用户就一直卡。播放器
-  /// 把 mpv 的欠载事件报进来，短窗口内多次即判定节点劣化并换节点。
-  final Map<String, _StallSignal> _stalls = {};
-  static const _stallWindow = Duration(seconds: 60);
-  static const _stallLimit = 3;
-  static const _stallCooldown = Duration(minutes: 2);
+  /// 每 `host:port` 的选路状态（优选缓存/劣化/失败/系统 DNS/解析候选）。
+  final CdnRoutingPolicy _policy = CdnRoutingPolicy();
 
-  /// 被判定劣化、暂时不要再用的节点（`host:port` → ip）。
-  /// 只从缓存里删掉不够：下次连接走 [_pick] 的 RTT 探测可能又挑回同一个
-  /// 节点（它往往延迟低、只是带宽差）。选路成功或实际连通后清除。
-  final Map<String, String> _avoid = {};
-
-  /// 扩展声明按系统 DNS 直连的播放地址（`network.resolve = "system"`）。
-  /// 这些 `host:port` 不做多源解析、不优选，[_pick] 直接返回 null 让上游
-  /// 按域名建连；代理仍照常转发（分片转发与本地播放列表需要它）。
-  final Set<String> _systemDns = {};
+  /// 最近一次由播放器声明为 system DNS 的键：换源时只撤销自己声明的那条，
+  /// 不清空其他域名（并行预取/图片请求的策略保持不变）。
+  String? _lastSystemDnsKey;
 
   /// 声明该播放地址跳过宿主解析与优选，按系统 DNS 连接。
   ///
-  /// 每次 open 前整组替换（[url] 为 null 即清空）：播放器是单例、同一时刻
-  /// 只播一路，粘性记录反而会在换源到同名域名时把 `trusted` 也误降级。
+  /// 播放器是单例、同一时刻只播一路：每次 open 前只替换上一次声明的键；
+  /// 粘性记录反而会在换源到同名域名时把 `trusted` 也误降级。
   void useSystemDns(Uri? url) {
-    _systemDns.clear();
+    final prev = _lastSystemDnsKey;
+    if (prev != null) _policy.setSystemDns(prev, enabled: false);
+    _lastSystemDnsKey = null;
     if (url == null) return;
     if (url.scheme != 'https' && url.scheme != 'http') return;
     final host = url.host;
-    if (_isIPv4(host)) return;
+    if (_isIPv4(host) || _isLoopbackHost(host)) return;
     final port = url.port == 0 ? (url.scheme == 'https' ? 443 : 80) : url.port;
     final key = _cacheKey(host, port);
-    _systemDns.add(key);
-    _cache.remove(key);
-    _avoid.remove(key);
+    _policy.setSystemDns(key, enabled: true);
+    _lastSystemDnsKey = key;
     AppLogger.i(LogTag.cdnProxy, '$key: system DNS (extension declared)');
   }
 
-  /// 连续连接失败的 host（host → 失败记录）。死节点上 mpv 会持续重试，
-  /// 每次都要等满 5s 超时；连续失败达到阈值后直接回 502 快速失败，
-  /// 让播放器尽快走错误/换源路径，而不是让用户对着转圈干等几十秒。
-  ///
-  /// 记录带时间戳并在 [_failTtl] 后自然过期：没有过期的话，一次网络抖动
-  /// 就会让该 host 在本进程生命周期内永久 502，源恢复了也播不了。
-  final Map<String, _FailStreak> _failStreak = {};
-  static const _failLimit = 2;
-  static const _failTtl = Duration(seconds: 30);
-
   /// 当前该 host 是否处于快速失败窗口内；过期即清除。
-  bool _isFastFailing(String host) {
-    final streak = _failStreak[host];
-    if (streak == null) return false;
-    if (DateTime.now().difference(streak.at) > _failTtl) {
-      _failStreak.remove(host);
-      return false;
-    }
-    return streak.count >= _failLimit;
-  }
+  bool _isFastFailing(String host) =>
+      _policy.isFastFailing(host, DateTime.now());
 
-  void _noteFailure(String host) {
-    final prev = _failStreak[host];
-    // 窗口外重新从 1 计数（上一轮失败的余温不该累计）。
-    final count =
-        (prev == null || DateTime.now().difference(prev.at) > _failTtl)
-        ? 1
-        : prev.count + 1;
-    _failStreak[host] = _FailStreak(count, DateTime.now());
-  }
+  void _noteFailure(String host) => _policy.noteFailure(host, DateTime.now());
 
   /// 解析 host 并返回经过交叉验证的候选 IP（可能为空）。
   ///
@@ -191,29 +155,14 @@ class CdnProxy {
     if (url.scheme != 'https' && url.scheme != 'http') return;
     final port = url.port == 0 ? (url.scheme == 'https' ? 443 : 80) : url.port;
     final key = _cacheKey(url.host, port);
-    final now = DateTime.now();
-    final prev = _stalls[key];
-    // 冷却期内忽略：最近刚换过节点，再抖几下不足以证明新节点也差。
-    if (prev != null &&
-        prev.lastRetry != null &&
-        now.difference(prev.lastRetry!) < _stallCooldown) {
-      return;
-    }
-    final count = (prev == null || now.difference(prev.at) > _stallWindow)
-        ? 1
-        : prev.count + 1;
-    if (count < _stallLimit) {
-      _stalls[key] = _StallSignal(count, now, prev?.lastRetry);
-      return;
-    }
-    // 达到阈值：排除当前节点并重选。
-    final bad = _cache[key]?.ip;
-    _stalls[key] = _StallSignal(0, now, now);
-    _cache.remove(key);
-    if (bad != null) _avoid[key] = bad;
-    AppLogger.i(LogTag.cdnProxy, 'stall x$count on $key, reselect (drop $bad)');
+    final signal = _policy.noteStall(key, DateTime.now());
+    if (!signal.reselect) return;
+    AppLogger.i(
+      LogTag.cdnProxy,
+      'stall x${signal.count} on $key, reselect (drop ${signal.bad})',
+    );
     // 探测要带原请求的 UA/Referer：防盗链源缺头会直接 403，测不出吞吐。
-    unawaited(prefer(url, headers, exclude: bad));
+    unawaited(prefer(url, headers, exclude: signal.bad));
   }
 
   Future<String?> ensureStarted() {
@@ -362,7 +311,7 @@ class CdnProxy {
       }
       AppLogger.d(
         LogTag.cdnProxy,
-        'CONNECT ${target.host} -> ${_cache[_cacheKey(target.host, target.port)]?.ip ?? '-'}',
+        'CONNECT ${target.host} -> ${_policy.ipOf(_cacheKey(target.host, target.port)) ?? '-'}',
       );
       client.write('HTTP/1.1 200 Connection Established\r\n\r\n');
       if (!await _flush(client)) {
@@ -441,7 +390,7 @@ class CdnProxy {
     if (rest.isNotEmpty) upstream.add(rest);
     AppLogger.d(
       LogTag.cdnProxy,
-      'http forward ${uri.host}:$port -> ${_cache[_cacheKey(uri.host, port)]?.ip ?? '-'}',
+      'http forward ${uri.host}:$port -> ${_policy.ipOf(_cacheKey(uri.host, port)) ?? '-'}',
     );
     unawaited(_upstreamToClient(upstream, client));
     await _clientToUpstream(iterator, upstream);
@@ -460,8 +409,8 @@ class CdnProxy {
         port,
         timeout: const Duration(seconds: 5),
       );
-      _failStreak.remove(host);
-      _avoid.remove(_cacheKey(host, port));
+      _policy.clearFailure(host);
+      _policy.removeAvoid(_cacheKey(host, port));
       return socket;
     } on Object {
       if (ip == null) {
@@ -470,8 +419,8 @@ class CdnProxy {
       }
       // 缓存节点失效：清掉缓存与劣化标记后重选，让它能挑回任何候选
       // （此时连不上是硬失败，比带宽劣化更严重）。
-      _cache.remove(_cacheKey(host, port));
-      _avoid.remove(_cacheKey(host, port));
+      _policy.removeChoice(_cacheKey(host, port));
+      _policy.removeAvoid(_cacheKey(host, port));
       ip = await _pick(host, port);
       try {
         final socket = await Socket.connect(
@@ -479,8 +428,8 @@ class CdnProxy {
           port,
           timeout: const Duration(seconds: 5),
         );
-        _failStreak.remove(host);
-        _avoid.remove(_cacheKey(host, port));
+        _policy.clearFailure(host);
+        _policy.removeAvoid(_cacheKey(host, port));
         return socket;
       } on Object {
         _noteFailure(host);
@@ -579,10 +528,9 @@ class CdnProxy {
     }
     // 按扩展给出的顺序取第一个通过验证的。
     final chosen = declared.firstWhere(verified.contains);
-    _cache[_cacheKey(host, port)] = _Choice(chosen, DateTime.now());
-    _avoid.remove(_cacheKey(host, port));
+    _policy.cacheChoice(_cacheKey(host, port), chosen, DateTime.now());
     // 声明了具体 IP 就不该再按系统 DNS 直连。
-    _systemDns.remove(_cacheKey(host, port));
+    _policy.removeSystemDns(_cacheKey(host, port));
     AppLogger.i(
       LogTag.cdnProxy,
       '$host:$port -> $chosen (declared, ${verified.length}/${declared.length})',
@@ -636,22 +584,21 @@ class CdnProxy {
       final port = url.port == 0
           ? (url.scheme == 'https' ? 443 : 80)
           : url.port;
-      if (_systemDns.contains(_cacheKey(host, port))) return;
+      if (_policy.isSystemDns(_cacheKey(host, port))) return;
       final all = await _candidates(host, port);
       if (all.isEmpty) return;
       final key = _cacheKey(host, port);
-      final avoid = _avoid[key];
+      final avoid = _policy.avoidIp(key);
       // 同时排除本次传入的坏节点与上次播放反馈标记的劣化节点。
       final kept = all.where((ip) => ip != exclude && ip != avoid).toList();
       if (kept.isEmpty) {
         // 全部被排除：劣化判断可能过于激进，退回用全部候选。
         AppLogger.d(LogTag.cdnProxy, 'prefer $host: exclude covers all');
-        _avoid.remove(key);
+        _policy.removeAvoid(key);
       } else if (kept.length == 1) {
         // 只有一个可选节点：直接用它，不再测速（测出来也没得挑），
         // 同时保证真能从坏节点换走。
-        _cache[key] = _Choice(kept.first, DateTime.now());
-        _avoid.remove(key);
+        _policy.cacheChoice(key, kept.first, DateTime.now());
         AppLogger.i(
           LogTag.cdnProxy,
           'prefer $host:$port -> ${kept.first} (only)',
@@ -682,7 +629,7 @@ class CdnProxy {
         // 所有候选的真实取流都失败（TLS 被断/超时）。此时**绝不能**再留
         // 一个缓存节点：宁可清掉缓存让后续连接按域名直连，也不要主动把
         // mpv 打到实测已失败的 IP 上（否则每次连接都白等一次握手超时）。
-        _cache.remove(key);
+        _policy.removeChoice(key);
         AppLogger.w(
           LogTag.cdnProxy,
           'prefer $host:$port: all ${candidates.length} candidate(s) failed, '
@@ -691,8 +638,7 @@ class CdnProxy {
         return;
       }
       final best = valid.first;
-      _cache[key] = _Choice(best.ip, DateTime.now());
-      _avoid.remove(key);
+      _policy.cacheChoice(key, best.ip, DateTime.now());
       AppLogger.i(
         LogTag.cdnProxy,
         'prefer $host:$port -> ${best.ip} (${best.speed ~/ 1024}KB/s of '
@@ -795,18 +741,6 @@ class CdnProxy {
     }
   }
 
-  /// 解析结果的短期缓存与在途去重。
-  ///
-  /// mpv 每个分片都会新建连接、走一次 [_pick]，不做缓存的话每个分片都要
-  /// 打 4 次 DNS/DoH，代价过高且会被对端限流。
-  final Map<String, _CandidateSet> _resolved = {};
-  static const _resolveTtl = Duration(minutes: 3);
-
-  /// 空结果（全部来源失败/超时）只缓存一小会儿：死源下次仍要可重试，
-  /// 但 30s 内不必每次首连都重走全链。
-  static const _negativeTtl = Duration(seconds: 30);
-  final Map<String, Future<Set<String>>> _resolving = {};
-
   /// 收集候选 IP，并剔除疑似被 DNS 污染的结果。
   ///
   /// 两个判据叠加（满足其一即采信）：
@@ -820,22 +754,15 @@ class CdnProxy {
   /// 只有单个来源时不采信，返回空让调用方按域名直连。
   Future<Set<String>> _candidates(String host, int port) {
     final key = _cacheKey(host, port);
-    final cached = _resolved[key];
-    if (cached != null) {
-      final ttl = cached.ips.isEmpty ? _negativeTtl : _resolveTtl;
-      if (DateTime.now().difference(cached.at) < ttl) {
-        return Future.value(cached.ips);
-      }
-    }
-    return _resolving[key] ??= () async {
-      try {
-        final ips = await _resolveCandidates(host, port);
-        _resolved[key] = _CandidateSet(ips, DateTime.now());
-        return ips;
-      } finally {
-        _resolving.remove(key);
-      }
-    }();
+    // mpv 每个分片都会新建连接、走一次 [_pick]，不做缓存的话每个分片都要
+    // 打 4 次 DNS/DoH；空结果只缓存 30s，死源下次仍可重试。
+    final cached = _policy.cachedCandidates(key, DateTime.now());
+    if (cached != null) return Future.value(cached);
+    return _policy.trackResolve(key, () async {
+      final ips = await _resolveCandidates(host, port);
+      _policy.cacheCandidates(key, ips, DateTime.now());
+      return ips;
+    });
   }
 
   Future<Set<String>> _resolveCandidates(String host, int port) async {
@@ -1033,18 +960,16 @@ class CdnProxy {
     if (_isIPv4(host)) return host;
     final key = _cacheKey(host, port);
     // 扩展声明按系统 DNS：不做多源解析，返回 null 让上游按域名建连。
-    if (_systemDns.contains(key)) return null;
-    final cached = _cache[key];
+    if (_policy.isSystemDns(key)) return null;
     final now = DateTime.now();
-    if (cached != null && now.difference(cached.at) < _cacheTtl) {
-      return cached.ip;
-    }
+    final cached = _policy.cachedIp(key, now);
+    if (cached != null) return cached;
 
     final all = await _candidates(host, port);
     if (all.isEmpty) return null;
     // 播放反馈标记的劣化节点不参与 RTT 探测：它往往延迟低但带宽差，
     // 不排除的话换节点后会立刻又选中它。
-    final avoid = _avoid[key];
+    final avoid = _policy.avoidIp(key);
     final kept = all.where((ip) => ip != avoid).toList();
     final candidates = kept.isEmpty ? all : kept;
     final best = candidates.length == 1
@@ -1059,7 +984,7 @@ class CdnProxy {
       );
       return null;
     }
-    _cache[key] = _Choice(best, now);
+    _policy.cacheChoice(key, best, now);
     AppLogger.i(
       LogTag.cdnProxy,
       '$host:$port -> $best (${candidates.length} candidates)',
@@ -1126,38 +1051,6 @@ class CdnProxy {
       ..sort((a, b) => a.$2.compareTo(b.$2));
     return valid.isEmpty ? null : valid.first.$1;
   }
-}
-
-class _Choice {
-  const _Choice(this.ip, this.at);
-
-  final String ip;
-  final DateTime at;
-}
-
-/// 某 host 的连续连接失败记录（带最后失败时间，用于过期判定）。
-class _FailStreak {
-  const _FailStreak(this.count, this.at);
-
-  final int count;
-  final DateTime at;
-}
-
-/// 某 host 的播放卡顿累计（窗口计数 + 上次换节点时间）。
-class _StallSignal {
-  const _StallSignal(this.count, this.at, this.lastRetry);
-
-  final int count;
-  final DateTime at;
-  final DateTime? lastRetry;
-}
-
-/// 某 host 的交叉验证后候选 IP（带解析时间，用于短期缓存）。
-class _CandidateSet {
-  const _CandidateSet(this.ips, this.at);
-
-  final Set<String> ips;
-  final DateTime at;
 }
 
 int _headerEnd(List<int> bytes) {

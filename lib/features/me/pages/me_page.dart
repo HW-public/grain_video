@@ -5,7 +5,7 @@ import 'package:go_router/go_router.dart';
 
 import 'package:grain_video/core/layout/content_bounds.dart';
 import 'package:grain_video/core/routes.dart';
-import 'package:grain_video/core/services/download_gateway.dart';
+import 'package:grain_video/data/download_gateway.dart';
 import 'package:grain_video/core/settings/proxy_setting.dart';
 import 'package:grain_video/core/settings/palette_setting.dart';
 import 'package:grain_video/core/theme/tokens.dart';

@@ -3,7 +3,8 @@
 // 用法：dart run tool/check_imports.dart   （违规时退出码 1）
 //
 // 规则：
-//   core       → 仅 core（+ Dart/Flutter/pub 包）
+//   core       → 仅 core（+ Dart/Flutter/pub 包），且不得出现业务符号
+//                （下载网关/插件管理器/选集业务组件）
 //   data       → core, data
 //   extension  → core, extension（+ package:grain_engine）
 //   features/x → core, data, extension, features/x（禁止跨 feature）
@@ -19,6 +20,11 @@ void main() {
     exit(2);
   }
 
+  const coreForbiddenTokens = [
+    'DownloadGateway',
+    'SliverEpisodeGrid',
+    'pluginManagerProvider',
+  ];
   final violations = <String>[];
   final files = lib
       .listSync(recursive: true)
@@ -31,6 +37,15 @@ void main() {
     if (from == null) continue; // 未知层不检查（新目录先补文档）
 
     final lines = file.readAsLinesSync();
+    if (from == 'core') {
+      for (var i = 0; i < lines.length; i++) {
+        for (final token in coreForbiddenTokens) {
+          if (lines[i].contains(token)) {
+            violations.add('lib/$rel:${i + 1}: core 不得引用业务符号 $token');
+          }
+        }
+      }
+    }
     for (var i = 0; i < lines.length; i++) {
       final target = _importTarget(lines[i]);
       if (target == null) continue;

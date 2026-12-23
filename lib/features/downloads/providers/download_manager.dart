@@ -11,7 +11,7 @@ import 'package:grain_video/core/exceptions/app_exception.dart';
 import 'package:grain_video/core/services/notification_service.dart';
 import 'package:grain_video/core/services/app_logger.dart';
 import 'package:grain_video/data/db/database.dart';
-import 'package:grain_video/core/services/download_gateway.dart';
+import 'package:grain_video/data/download_gateway.dart';
 import 'package:grain_video/data/db/downloads_repository.dart';
 import 'package:grain_video/extension/plugin_manager.dart';
 import 'package:grain_video/features/downloads/providers/hls_engine.dart';
@@ -83,21 +83,37 @@ class DownloadManager extends Notifier<List<Download>> {
   List<Download> build() {
     // 注册跨 feature 入队网关（播放器选集弹层经此触发，见 DownloadGateway）。
     DownloadGateway.enqueue = enqueueFromQuery;
-    DownloadGateway.isEnqueued = (package, episodeUrl) => state.any(
-      (d) =>
-          d.sourcePackage == package &&
-          d.episodeUrl == episodeUrl &&
-          d.status != DownloadStatus.failed.name,
-    );
-    // 「我的」入口卡数量：读当前记录数（配合 version 触发重建）。
-    // 与下载页一致按已安装插件过滤；调用时读（非 build 时快照），
-    // 插件装卸由「我的」页 watch 的内容 provider 触发整卡重建刷新。
-    DownloadGateway.count = () {
-      final installed = ref.read(installedPluginPackagesProvider);
-      return state.where((d) => installed.contains(d.sourcePackage)).length;
-    };
+    DownloadGateway.isEnqueued = _isEnqueued;
+    DownloadGateway.count = _enqueuedCount;
+    // 容器销毁时摘掉静态回调，避免后续读取落到已失效的 notifier 上。
+    ref.onDispose(() {
+      if (DownloadGateway.enqueue == enqueueFromQuery) {
+        DownloadGateway.enqueue = null;
+      }
+      if (DownloadGateway.isEnqueued == _isEnqueued) {
+        DownloadGateway.isEnqueued = null;
+      }
+      if (DownloadGateway.count == _enqueuedCount) {
+        DownloadGateway.count = null;
+      }
+    });
     Future<void>.microtask(_restoreInterruptedTasks);
     return const [];
+  }
+
+  bool _isEnqueued(String package, String episodeUrl) => state.any(
+    (d) =>
+        d.sourcePackage == package &&
+        d.episodeUrl == episodeUrl &&
+        d.status != DownloadStatus.failed.name,
+  );
+
+  // 「我的」入口卡数量：读当前记录数（配合 version 触发重建）。
+  // 与下载页一致按已安装插件过滤；调用时读（非 build 时快照），
+  // 插件装卸由「我的」页 watch 的内容 provider 触发整卡重建刷新。
+  int _enqueuedCount() {
+    final installed = ref.read(installedPluginPackagesProvider);
+    return state.where((d) => installed.contains(d.sourcePackage)).length;
   }
 
   /// 进程重启恢复：queued/downloading 都是内存运行态，进程结束后并不存在

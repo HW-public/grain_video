@@ -38,7 +38,7 @@ class LogEntry {
 /// - **错误级落盘**：追加写 `logs/error.log`，崩溃/重启后可查；
 ///   文件超 256KB 截断保留后半
 /// - debug 构建镜像到控制台（原 debugPrint 行为不丢）
-/// - [version] 驱动查看页刷新（DownloadGateway 同款模式）
+/// - [version] 驱动查看页刷新（跨 feature 网关同款模式）
 ///
 /// 异常三层约定（新代码强制）：
 /// L1 用户可感知失败 → 界面 friendlyError + AppLogger.e（下载另入库 errorMsg）

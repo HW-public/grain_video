@@ -168,9 +168,16 @@ class SearchHistory extends Notifier<List<String>> {
 /// 源主页：该插件 latest 分页流（触底加载更多）。
 /// riverpod 3 family notifier：参数走构造函数。
 class SourceLatest extends AsyncNotifier<List<BangumiItem>> {
-  SourceLatest(this._entry);
+  SourceLatest(this._package);
 
-  final PluginEntry _entry;
+  /// 以插件包名为 family key：插件重载会换新 [PluginEntry] 实例，
+  /// 用实例做 key 会泄漏 provider 并丢失缓存。
+  final String _package;
+
+  PluginEntry? _entry() => ref
+      .read(pluginManagerProvider)
+      .where((e) => e.info.package == _package)
+      .firstOrNull;
   int _page = 1;
 
   /// 是否可能还有下一页（上一页满员即假设有；不满即末页）。
@@ -186,9 +193,11 @@ class SourceLatest extends AsyncNotifier<List<BangumiItem>> {
   Future<List<BangumiItem>> build() async {
     _page = 1;
     _loadingMore = false;
+    final entry = _entry();
+    if (entry == null) return const [];
     final items = await ref
         .read(pluginManagerProvider.notifier)
-        .callLatest(_entry, 1, timeout: PluginManager.backgroundTimeout);
+        .callLatest(entry, 1, timeout: PluginManager.backgroundTimeout);
     _hasMore = items.length >= 20; // 各源单页 20 条范式
     return items;
   }
@@ -200,9 +209,11 @@ class SourceLatest extends AsyncNotifier<List<BangumiItem>> {
     final nextPage = _page + 1;
     final current = state.value ?? const <BangumiItem>[];
     try {
+      final entry = _entry();
+      if (entry == null) return;
       final next = await ref
           .read(pluginManagerProvider.notifier)
-          .callLatest(_entry, nextPage);
+          .callLatest(entry, nextPage);
       // 只有闸内的这次请求能推进页码（并发已被闸挡住，这里防御重建竞态）。
       _page = nextPage;
       _hasMore = next.length >= 20;
@@ -213,7 +224,7 @@ class SourceLatest extends AsyncNotifier<List<BangumiItem>> {
         ...next.where((e) => !seen.contains(e.url)),
       ]);
     } on Object catch (e, st) {
-      AppLogger.w(LogTag.source, 'load more failed: ${_entry.info.package}', e);
+      AppLogger.w(LogTag.source, 'load more failed: $_package', e);
       // 翻页失败不能把已加载的列表整体替换成错误页：保留现有数据，
       // 下次触底会再次尝试。
       if (current.isEmpty) {
@@ -228,8 +239,8 @@ class SourceLatest extends AsyncNotifier<List<BangumiItem>> {
 }
 
 final sourceLatestProvider =
-    AsyncNotifierProvider.family<SourceLatest, List<BangumiItem>, PluginEntry>(
-      (entry) => SourceLatest(entry),
+    AsyncNotifierProvider.family<SourceLatest, List<BangumiItem>, String>(
+      (package) => SourceLatest(package),
     );
 
 /// 源主页：只搜单个插件。

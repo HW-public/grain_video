@@ -8,24 +8,35 @@
 ```
 lib/
 ├── main.dart            # 入口：ProviderScope + runApp + 桌面窗口初始化
-├── app.dart             # 应用根：MaterialApp.router + 主题 + i18n
+├── app.dart             # 应用根：MaterialApp.router + 主题 + i18n（router 缓存一次）
 ├── router.dart          # 路由汇总（app 层聚合各 feature 的 GoRoute 列表）
 ├── core/                # 零业务依赖的基础设施
+│   ├── cache/           #   图片/文件缓存
+│   ├── constants/       #   日志标签、路由 query 键、状态枚举、URL 等常量
+│   ├── exceptions/      #   应用异常体系与错误文案映射
+│   ├── layout/          #   内容宽度约束
+│   ├── nav/             #   MaterialGoRoute（预测性返回）等导航工具
+│   ├── net/             #   CDN 代理/选路策略、HLS 本地列表服务、GitHub 镜像
+│   ├── services/        #   日志、通知、音量、代理、AV 会话等系统服务
+│   ├── settings/        #   设置存储与 Notifier
 │   ├── theme/           #   设计 token（颜色/圆角/间距的唯一来源）
-│   ├── widgets/         #   通用组件（AsyncView / EmptyState 等）
-│   └── utils/           #   纯函数工具
+│   ├── update/          #   应用更新检查/下载/弹窗
+│   ├── widgets/         #   通用组件（AsyncView / EmptyState / 封面 / 骨架屏等）
+│   ├── routes.dart      #   全应用路径常量 AppRoutes
+│   └── search_intent.dart
 ├── data/                # 持久化与仓库（drift 表、分文件 repository + provider）
-│   └── db/              #   database.dart / *_repository.dart / database_provider.dart
+│   ├── db/              #   database.dart / *_repository.dart / database_provider.dart
+│   └── download_gateway.dart # 跨 feature 下载动作网关（纯签名 + ValueNotifier）
 ├── extension/           # 插件引擎适配层（plugin_manager / updater / models）
 └── features/            # 每个功能一个模块，模块内自带页面、状态、私有组件
+    ├── downloads/       #   下载队列/下载页
     ├── extensions/      #   扩展管理（列表/分组/导入/删除/更新/日志）
-    │   ├── pages/
-    │   ├── providers/
-    │   └── widgets/
     ├── home/            #   首页（latest 瀑布流 + 源切换）
-    ├── search/          #   搜索（跨插件）
+    ├── me/              #   我的（收藏/追番/历史/设置/日志/帮助）
+    ├── onboarding/      #   首次启动引导
     ├── player/          #   播放页（视频 + 条目信息/选集/简介，详情已并入）
-    └── library/         #   收藏 / 追番 / 观看历史
+    └── search/          #   搜索（跨插件）+ 源主页
+```
 ```
 
 ## 依赖矩阵（硬规则）
@@ -39,7 +50,7 @@ lib/
 | `main.dart` / `app.dart` | 任意 |
 
 - **features 之间禁止互相 import**：跨模块复用下沉到 `core/widgets`、
-  `core/utils` 或 `data/` 的仓库。
+  `core/` 通用工具或 `data/`（仓库、下载网关等）。
 - 反向依赖一律禁止（core 不得出现业务概念；data/extension 不得 import
   features）。
 - 页面之间跳转只通过路由，不直接 import 别的 feature 的 Page。
@@ -54,16 +65,17 @@ lib/
 | `providers/` | riverpod 状态与用例编排（`xxxProvider`）；调用 extension/data 层 |
 | `widgets/` | 模块私有组件（`XxxCard`/`XxxView`），可被本模块 pages 复用 |
 
-- 路由：每个 feature 导出 `List<RouteBase> xxxRoutes` 与
-  `abstract final class XxxRoutes`（路径常量），由 `lib/router.dart`（app 层）
-  聚合——core 不 import features。
+- 路由：路径常量集中在 `lib/core/routes.dart` 的 `AppRoutes`（纯字符串，
+  core 不依赖任何 feature）；每个 feature 的 `routes.dart` 导出自己的
+  `List<RouteBase> xxxRoutes` 以及引用 `AppRoutes` 的 `XxxRoutes` 别名类，
+  由 `lib/router.dart`（app 层）聚合。
 - 跨模块共享的模型/工具放到 `core`（纯 UI 模型）或 `extension`（插件相关）。
 
 ## 状态与异步三态
 
 - 统一 `AsyncValue<T>`，UI 一律经 `core/widgets/async_view.dart` 渲染
   加载/错误（带重试）/数据三态；禁止页面里散写 `if (loading)`。
-- 空列表用 `core/widgets/empty_state.dart`，文案走 i18n。
+- 空列表用 `core/widgets/async_view.dart` 中的 `EmptyState`，文案走 i18n。
 - provider 只暴露不可变数据；写操作（收藏、进度）走对应 repository。
 
 ## 错误处理
@@ -80,7 +92,7 @@ lib/
 | 页面 | `XxxPage` | `SearchPage` |
 | 组件 | `XxxView` / `XxxCard` / `XxxTile` | `BangumiCard` |
 | provider | `xxxProvider`（Notifier 用 `XxxNotifier`） | `pluginManagerProvider` |
-| 路由常量 | `abstract final class XxxRoutes` | `DetailRoutes.page` |
+| 路由常量 | 路径在 `AppRoutes`，feature 导出别名类 `XxxRoutes` | `PlayerRoutes.page` |
 | 私有实现 | 前缀 `_` + 留在同文件 | `_CoverPlaceholder` |
 
 ## 测试约定
@@ -96,11 +108,14 @@ lib/
   + `dart format --set-exit-if-changed .`。
 - CI：`.github/workflows/dart.yaml` 对 main 的 push/PR 跑同一套。
 - 新增 pub 依赖仍需用户确认（见铁律 6）。
+- `check_imports.dart` 额外拦截 core 中的业务符号（如下载网关/插件管理器），
+  保证「core 无业务依赖」由门禁兜底。
 
 ## 铁律
 
-1. **WASM 是唯一插件线路**：不设第二套插件运行时；插件只能是以
-   WebAssembly 为目标的 `.wasm` 二进制。
+1. **插件运行线路**：WASM 沙箱插件是主流（`.wasm` 二进制，经 grain_engine）；
+   宿主另支持引擎内置的声明式 JSON 规则源（`.json` → `RuleSource`），
+   两者统一通过 `SourceProvider` 接口接入。
 2. **多语言插件**：宿主提供统一 ABI 与能力进口；当前官方 PDK 为
    **Rust 与 AssemblyScript（TS 语法子集）**，C/Zig/Go 等扩展待后续
    （Go 需 WASI 子集支持，暂缓）。
@@ -116,4 +131,6 @@ lib/
 - Phase 1（完成）：地基骨架——主题 token、路由占位、i18n、桌面窗口。
 - Phase 2（完成）：WASM 插件体系接入（grain_engine ABI v0.2 + 签名更新）。
 - Phase 3（完成）：数据层（drift 三表 + 仓库 + 测试）。
-- Phase 4（进行中）：扩展管理页；随后首页/搜索 → 详情/播放 → 收藏/追番。
+- Phase 4（完成）：扩展管理、首页/搜索、详情/播放、收藏/追番/历史、下载。
+- 架构收口：路由缓存、插件清单文件名校验、PlayerSession 拆分、
+  CDN 选路策略独立、下载网关移出 core。

@@ -241,12 +241,13 @@ class _LatestGridState extends ConsumerState<_LatestGrid> {
 
   @override
   Widget build(BuildContext context) {
-    final value = ref.watch(sourceLatestProvider(widget.entry));
+    final value = ref.watch(sourceLatestProvider(widget.entry.info.package));
 
     return AsyncView<List<BangumiItem>>(
       value: value,
       // 首屏失败可就地重试，不用退出重进。
-      onRetry: () => ref.invalidate(sourceLatestProvider(widget.entry)),
+      onRetry: () =>
+          ref.invalidate(sourceLatestProvider(widget.entry.info.package)),
       builder: (context, items) {
         if (items.isEmpty) {
           return EmptyState(
@@ -254,7 +255,9 @@ class _LatestGridState extends ConsumerState<_LatestGrid> {
             message: widget.entry.info.name,
           );
         }
-        final notifier = ref.read(sourceLatestProvider(widget.entry).notifier);
+        final notifier = ref.read(
+          sourceLatestProvider(widget.entry.info.package).notifier,
+        );
         final hasMore = notifier.hasMore;
         final loadingMore = _loadMorePending;
 
@@ -265,7 +268,7 @@ class _LatestGridState extends ConsumerState<_LatestGrid> {
             try {
               // useResult：刷新结果本身不需要，但需“使用”返回值。
               final _ = await ref.refresh(
-                sourceLatestProvider(widget.entry).future,
+                sourceLatestProvider(widget.entry.info.package).future,
               );
             } on Object catch (e) {
               AppLogger.w(LogTag.source, 'refresh failed', e);

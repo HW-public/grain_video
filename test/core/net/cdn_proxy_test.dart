@@ -2,6 +2,7 @@ import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:grain_video/core/net/cdn_proxy.dart';
+import 'package:grain_video/core/net/cdn_routing_policy.dart';
 
 void main() {
   group('parseAuthority', () {
@@ -146,6 +147,49 @@ void main() {
 
     test('truncated packet returns empty', () {
       expect(parseDnsAResponse(Uint8List.fromList([1, 2, 3])), isEmpty);
+    });
+  });
+
+  group('CdnRoutingPolicy', () {
+    test('system DNS 只按 host:port 开关，不清其他域名', () {
+      final p = CdnRoutingPolicy();
+      final now = DateTime(2026, 1, 1);
+      p.setSystemDns('a.com:443', enabled: true);
+      p.setSystemDns('b.com:443', enabled: true);
+      expect(p.isSystemDns('a.com:443'), isTrue);
+      expect(p.isSystemDns('b.com:443'), isTrue);
+      p.setSystemDns('a.com:443', enabled: false);
+      expect(p.isSystemDns('a.com:443'), isFalse);
+      expect(p.isSystemDns('b.com:443'), isTrue);
+      expect(p.cachedIp('b.com:443', now), isNull);
+    });
+
+    test('stall 达到阈值后清缓存并标记劣化节点', () {
+      final p = CdnRoutingPolicy();
+      final now = DateTime(2026, 1, 1);
+      p.cacheChoice('h:443', '1.2.3.4', now);
+      expect(p.noteStall('h:443', now).reselect, isFalse);
+      expect(p.noteStall('h:443', now).reselect, isFalse);
+      final third = p.noteStall('h:443', now);
+      expect(third.reselect, isTrue);
+      expect(third.bad, '1.2.3.4');
+      expect(p.cachedIp('h:443', now), isNull);
+      expect(p.avoidIp('h:443'), '1.2.3.4');
+      // 冷却期内继续上报不触发再次换节点。
+      expect(p.noteStall('h:443', now).reselect, isFalse);
+    });
+
+    test('失败记录在窗口后自然过期', () {
+      final p = CdnRoutingPolicy();
+      final now = DateTime(2026, 1, 1);
+      p.noteFailure('h', now);
+      expect(p.isFastFailing('h', now), isFalse);
+      p.noteFailure('h', now);
+      expect(p.isFastFailing('h', now), isTrue);
+      expect(
+        p.isFastFailing('h', now.add(const Duration(seconds: 31))),
+        isFalse,
+      );
     });
   });
 }
