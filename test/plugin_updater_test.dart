@@ -255,4 +255,21 @@ void main() {
     expect(releases.single.version, '0.1.0');
     expect(releases.single.url, 'https://x/v0.0.1/p.wasm');
   });
+
+  test('fromJson rejects unsafe plugin file names', () {
+    Map<String, dynamic> entry(String file) => {
+      'package': 'p',
+      'name': 'P',
+      'version': '1.0.0',
+      'file': file,
+      'url': 'https://x/p.wasm',
+      'sha256': 'ab' * 32,
+      'signature': 'cd' * 64,
+    };
+    expect(PluginRelease.fromJson(entry('../evil.wasm')), isNull);
+    expect(PluginRelease.fromJson(entry('sub/evil.wasm')), isNull);
+    expect(PluginRelease.fromJson(entry('a\b.wasm')), isNull);
+    expect(PluginRelease.fromJson(entry('evil.exe')), isNull);
+    expect(PluginRelease.fromJson(entry('ok.wasm')), isNotNull);
+  });
 }

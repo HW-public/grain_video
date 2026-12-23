@@ -50,7 +50,7 @@ class PluginManager extends Notifier<List<PluginEntry>> {
   List<PluginEntry> build() {
     ref.onDispose(() {
       for (final e in _live) {
-        e.plugin.dispose();
+        e.provider.dispose();
       }
       _live.clear();
     });
@@ -143,7 +143,8 @@ class PluginManager extends Notifier<List<PluginEntry>> {
   /// （真机 2026-12-13：`Cannot invoke native callback outside an isolate`）。
   Future<void>? _loading;
 
-  /// 装载目录中的全部 .wasm 插件（替换当前已装载的）。
+  /// 装载目录中的全部插件（`.wasm` 沙箱插件 + `.json` 声明式规则源，
+  /// 替换当前已装载的）。
   /// 单个插件失败（非法文件/trap/超时）不影响其余插件。
   Future<void> load({Directory? dir}) {
     return _loading ??= _load(dir).whenComplete(() {
@@ -166,7 +167,11 @@ class PluginManager extends Notifier<List<PluginEntry>> {
 
     final files = await d
         .list()
-        .where((f) => f is File && f.path.endsWith('.wasm'))
+        .where(
+          (f) =>
+              f is File &&
+              (f.path.endsWith('.wasm') || f.path.endsWith('.json')),
+        )
         .cast<File>()
         .toList();
     // 并发装载：插件多时启动不再线性变慢（每个插件独立 WASM 实例，
@@ -221,6 +226,16 @@ class PluginManager extends Notifier<List<PluginEntry>> {
     );
   }
 
+  /// 安装文件名白名单：只接受纯文件名（无路径分隔符、无 `..`），
+  /// 且必须是 `.wasm` 或声明式规则 `.json`。清单里的 `file` 字段
+  /// 参与拼接安装路径，必须在这里拦死路径穿越。
+  static final RegExp _safeFileName = RegExp(
+    r'^[A-Za-z0-9][A-Za-z0-9._-]{0,126}\.(wasm|json)$',
+  );
+
+  static bool isSafeFileName(String name) =>
+      name.isNotEmpty && !name.contains('..') && _safeFileName.hasMatch(name);
+
   /// 以字节安装/更新插件（导入与在线更新共用）。
   ///
   /// 安全替换：写 `.tmp` → 换入正式文件（旧文件先改 `.bak`）→ 装载验证
@@ -231,6 +246,9 @@ class PluginManager extends Notifier<List<PluginEntry>> {
     required String fileName,
     Directory? dir,
   }) async {
+    if (!isSafeFileName(fileName)) {
+      throw ArgumentError.value(fileName, 'fileName', '非法插件文件名');
+    }
     final d = dir ?? await ensurePluginDir();
     await d.create(recursive: true);
     final sep = Platform.pathSeparator;
@@ -266,7 +284,7 @@ class PluginManager extends Notifier<List<PluginEntry>> {
       // K-01：旧实例可能仍在 worker 上跑 guest，dispose 会丢 host reply
       // 事件并永久卡死该实例（进而耗尽 frb 线程池）。先等在途调用结束。
       await _waitIdle(old);
-      old.plugin.dispose();
+      old.provider.dispose();
       _sync([
         for (var i = 0; i < state.length; i++)
           if (i == oldIndex) entry else state[i],
@@ -281,7 +299,7 @@ class PluginManager extends Notifier<List<PluginEntry>> {
   Future<void> removePlugin(PluginEntry entry) async {
     // K-01：同 installBytes，dispose 前等在途调用结束。
     await _waitIdle(entry);
-    entry.plugin.dispose();
+    entry.provider.dispose();
     _sync(state.where((e) => e != entry).toList());
     final f = File(entry.info.sourcePath);
     if (await f.exists()) await f.delete();
@@ -300,7 +318,7 @@ class PluginManager extends Notifier<List<PluginEntry>> {
       await Future.wait(entries.map(_waitIdle));
     }
     for (final e in entries) {
-      e.plugin.dispose();
+      e.provider.dispose();
     }
     _inflight.clear();
     _idle.clear();
@@ -311,7 +329,7 @@ class PluginManager extends Notifier<List<PluginEntry>> {
   /// 正常卸载路径请走 [removePlugin] / [reload]。
   void disposeAll() {
     for (final e in state) {
-      e.plugin.dispose();
+      e.provider.dispose();
     }
     _inflight.clear();
     _idle.clear();
@@ -319,7 +337,8 @@ class PluginManager extends Notifier<List<PluginEntry>> {
   }
 
   /// 指定插件的日志环（guest + 宿主事件统一时间线）。
-  List<LogEntry> logsOf(PluginEntry entry) => entry.plugin.logs;
+  /// 声明式规则源没有沙箱日志，返回空表。
+  List<LogEntry> logsOf(PluginEntry entry) => entry.logs;
 
   /// 插件调用默认预算：用户点击路径（详情/起播/搜索）留给慢源足够时间。
   /// 后台路径（首页 latest 合并、追更刷新、预载下一集）用
@@ -353,7 +372,7 @@ class PluginManager extends Notifier<List<PluginEntry>> {
     Duration timeout = defaultTimeout,
   }) async {
     return _guard(entry, 'callLatest', () async {
-      final raw = await entry.plugin.callLatest(page, timeout: timeout);
+      final raw = await entry.provider.callLatest(page, timeout: timeout);
       return BangumiItem.parseJson(await decodePluginJsonAsync(raw));
     });
   }
@@ -364,7 +383,7 @@ class PluginManager extends Notifier<List<PluginEntry>> {
     Duration timeout = defaultTimeout,
   }) async {
     return _guard(entry, 'callSearch', () async {
-      final raw = await entry.plugin.callSearch(keyword, timeout: timeout);
+      final raw = await entry.provider.callSearch(keyword, timeout: timeout);
       return BangumiItem.parseJson(await decodePluginJsonAsync(raw));
     });
   }
@@ -376,7 +395,7 @@ class PluginManager extends Notifier<List<PluginEntry>> {
     Duration timeout = defaultTimeout,
   }) async {
     return _guard(entry, 'callDetail', () async {
-      final raw = await entry.plugin.callDetail(url, timeout: timeout);
+      final raw = await entry.provider.callDetail(url, timeout: timeout);
       return BangumiDetail.parse(raw);
     });
   }
@@ -388,7 +407,7 @@ class PluginManager extends Notifier<List<PluginEntry>> {
     Duration timeout = defaultTimeout,
   }) async {
     return _guard(entry, 'callWatch', () async {
-      final raw = await entry.plugin.callWatch(url, timeout: timeout);
+      final raw = await entry.provider.callWatch(url, timeout: timeout);
       return StreamInfo.parse(raw);
     });
   }
@@ -456,29 +475,43 @@ class PluginManager extends Notifier<List<PluginEntry>> {
   };
 }
 
-/// 已装载插件条目：实例 + 元数据视图。
+/// 已装载插件条目：统一源接口 + 元数据视图。
+///
+/// 底层可以是 WASM 沙箱插件（[GrainPlugin]）或声明式 JSON 规则源
+/// （[RuleSource]），调用方只面向引擎的 [SourceProvider]。
 class PluginEntry {
-  PluginEntry._({required this.plugin, required this.info});
+  PluginEntry._({required this.provider, required this.info});
 
-  static Future<PluginEntry> load(String wasmPath) async {
-    final plugin = await GrainPlugin.instantiate(
-      wasmPath,
-      // 死循环防护由 epoch 中断（按墙钟）承担，不再开 fuel 指令计量：
-      // 三个 ABI 均为 wasmtime 51（armv7 走 Pulley），epoch 全覆盖，
-      // 省下 fuel 计数的约 8% 指令开销。
-      epochInterruption: true,
-      // 单实例线性内存上限：插件 metadata 声明时引擎自动生效，
-      // 这里显式给同值兜底（未声明也不会无上限）。
-      maxMemoryBytes: PluginManager._maxPluginMemoryBytes,
-    );
+  static Future<PluginEntry> load(String path) async {
+    final SourceProvider provider;
+    if (path.toLowerCase().endsWith('.json')) {
+      provider = await RuleSource.load(path);
+    } else {
+      provider = await GrainPlugin.instantiate(
+        path,
+        // 死循环防护由 epoch 中断（按墙钟）承担，不再开 fuel 指令计量：
+        // 三个 ABI 均为 wasmtime 51（armv7 走 Pulley），epoch 全覆盖，
+        // 省下 fuel 计数的约 8% 指令开销。
+        epochInterruption: true,
+        // 单实例线性内存上限：插件 metadata 声明时引擎自动生效，
+        // 这里显式给同值兜底（未声明也不会无上限）。
+        maxMemoryBytes: PluginManager._maxPluginMemoryBytes,
+      );
+    }
     return PluginEntry._(
-      plugin: plugin,
-      info: PluginInfo.fromMetadata(wasmPath, plugin.metadata),
+      provider: provider,
+      info: PluginInfo.fromMetadata(path, provider.metadata),
     );
   }
 
-  final GrainPlugin plugin;
+  final SourceProvider provider;
   final PluginInfo info;
+
+  /// 沙箱日志环（仅 WASM 插件有；规则源返回空表）。
+  List<LogEntry> get logs {
+    final p = provider;
+    return p is GrainPlugin ? p.logs : const [];
+  }
 
   /// 类型过滤辅助（bangumi / manga ……）。
   bool get isBangumi => info.type == 'bangumi';

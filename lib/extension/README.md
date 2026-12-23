@@ -9,7 +9,7 @@
 | 文件 | 职责 |
 |---|---|
 | `models.dart` | `PluginInfo`、`BangumiItem`（latest/search）、`BangumiDetail`/`Episode`（detail）、`StreamInfo`（watch 直链+请求头+网络声明） |
-| `plugin_manager.dart` | `PluginManager`（riverpod）：装载/卸载/导入 `.wasm`、调用 latest/search/detail/watch、日志环访问 |
+| `plugin_manager.dart` | `PluginManager`（riverpod）：装载/卸载/导入 `.wasm` 沙箱插件与 `.json` 声明式规则源（统一 `SourceProvider`）、调用 latest/search/detail/watch、日志环访问、安装文件名白名单校验 |
 
 ## 宿主沙箱默认配置
 
@@ -29,10 +29,12 @@ SSRF 收窄（`allowedHosts`）对 v1 插件已由 metadata 的 `permissions.net
 ## 插件目录
 
 默认 `getApplicationSupportDirectory()/plugins/`；`PluginManager.load(dir:)`
-可指向任意目录（调试用）。非 `.wasm` 文件忽略，单个坏插件不影响其余。
+可指向任意目录（调试用）。仅扫描 `.wasm` 与 `.json`，单个坏插件不影响其余。
+安装文件名只接受纯文件名（`[A-Za-z0-9._-]` 且 `.wasm`/`.json` 后缀），
+清单中的 `file` 字段在解析和安装两处都会校验，杜绝路径穿越。
 
-导入即更新（同名覆盖），当前有"先覆盖后验证"的已知缺陷；
-安全替换与在线更新设计见 [docs/plugin-update.md](../../docs/plugin-update.md)。
+导入即更新（同名覆盖），采用先写 `.tmp` → 换入 → 验证 → 失败回滚的安全替换；
+在线更新设计见 [docs/plugin-update.md](../../docs/plugin-update.md)。
 
 watch 返回值可选的 `network` 字段（CDN 解析策略声明，`resolve` + `hosts`）见
 [docs/plugin-network-contract.md](../../docs/plugin-network-contract.md)。

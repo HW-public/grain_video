@@ -412,7 +412,8 @@ class PluginRelease {
         url.isEmpty ||
         version.isEmpty ||
         sha.isEmpty ||
-        sig.isEmpty) {
+        sig.isEmpty ||
+        !PluginManager.isSafeFileName(file)) {
       return null;
     }
     return PluginRelease(
