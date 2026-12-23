@@ -159,12 +159,13 @@ void _checkFeatureFile(
       RegExp(r'\b\w+RepositoryProvider\b'),
       RegExp(r'package:dio/'),
       RegExp(r'\bHttpClient\b'),
+      RegExp(r'''^\s*import\s+['"]dart:io['"]'''),
     ];
     for (var i = 0; i < lines.length; i++) {
       for (final re in forbidden) {
         if (re.hasMatch(lines[i])) {
           violations.add(
-            'lib/$rel:${i + 1}: 页面不得直连 DB/HTTP（${re.pattern}），走 provider',
+            'lib/$rel:${i + 1}: 页面不得直连 DB/HTTP/IO（${re.pattern}），走 provider',
           );
         }
       }

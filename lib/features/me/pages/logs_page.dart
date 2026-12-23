@@ -1,13 +1,11 @@
 import 'dart:async';
-import 'dart:io';
 
 import 'package:flutter_i18n/flutter_i18n.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:path_provider/path_provider.dart';
-import 'package:share_plus/share_plus.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 
 import 'package:grain_video/core/services/app_logger.dart';
+import 'package:grain_video/core/services/log_export_service.dart';
 import 'package:grain_video/core/theme/tokens.dart';
 import 'package:grain_video/core/widgets/app_dialog.dart';
 import 'package:grain_video/core/widgets/async_view.dart';
@@ -83,16 +81,10 @@ class _LogsPageState extends State<LogsPage> {
   }
 
   Future<void> _export() async {
-    final text = AppLogger.exportText();
-    if (text.isEmpty) return;
-    try {
-      final dir = await getTemporaryDirectory();
-      final file = File('${dir.path}/hehe-logs.txt');
-      await file.writeAsString(text);
-      await Share.shareXFiles([XFile(file.path)], subject: '禾禾影视运行日志');
-    } on Object {
-      // 分享取消/失败静默。
-    }
+    await LogExportService.shareLogs(
+      AppLogger.exportText(),
+      subject: '禾禾影视运行日志',
+    );
   }
 
   Future<void> _confirmClear() async {

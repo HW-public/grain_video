@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:io';
 import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
@@ -12,6 +11,7 @@ import 'package:grain_video/core/services/feedback_platform.dart';
 import 'package:grain_video/core/theme/tokens.dart';
 import 'package:grain_video/core/update/app_updater.dart';
 import 'package:grain_video/core/widgets/app_dialog.dart';
+import 'package:grain_video/core/widgets/local_file_image.dart';
 import 'package:grain_video/features/me/widgets/feedback_svgs.dart';
 import 'package:grain_video/core/constants/urls.dart';
 
@@ -873,8 +873,8 @@ class _ShotThumb extends StatelessWidget {
         children: [
           ClipRRect(
             borderRadius: BorderRadius.circular(10),
-            child: Image.file(
-              File(path),
+            child: LocalFileImage(
+              path,
               width: 66,
               height: 66,
               fit: BoxFit.cover,
