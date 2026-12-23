@@ -12,6 +12,11 @@ import 'package:grain_video/core/services/app_logger.dart';
 import 'package:grain_video/core/theme/tokens.dart';
 import 'package:grain_video/core/widgets/app_dialog.dart';
 import 'package:grain_video/core/update/app_release.dart';
+import 'package:grain_video/core/update/note_block.dart';
+import 'package:grain_video/core/update/widgets/circle_arrow_painter.dart';
+import 'package:grain_video/core/update/widgets/update_notes_card.dart';
+import 'package:grain_video/core/update/widgets/update_progress_bar.dart';
+import 'package:grain_video/core/update/widgets/warning_triangle_painter.dart';
 import 'package:grain_video/core/update/app_updater.dart';
 import 'package:grain_video/core/constants/log_tags.dart';
 import 'package:grain_video/core/constants/urls.dart';
@@ -61,8 +66,8 @@ class _AppUpdateDialogState extends State<AppUpdateDialog> {
     );
   }
 
-  List<_NoteBlock> _noteBlocks(BuildContext context) {
-    final blocks = _parseNotes(widget.release.notes);
+  List<NoteBlock> _noteBlocks(BuildContext context) {
+    final blocks = parseNotes(widget.release.notes);
     final title = FlutterI18n.translate(context, 'update.notesTitle');
     if (blocks.isNotEmpty &&
         blocks.first.heading &&
@@ -120,7 +125,7 @@ class _AppUpdateDialogState extends State<AppUpdateDialog> {
                         if (blocks.isNotEmpty) ...[
                           const SizedBox(height: 14),
                           Flexible(
-                            child: _NotesCard(
+                            child: UpdateNotesCard(
                               blocks: blocks,
                               current: current,
                               latest: release.version,
@@ -130,7 +135,7 @@ class _AppUpdateDialogState extends State<AppUpdateDialog> {
                         ],
                         if (downloading) ...[
                           const SizedBox(height: 14),
-                          _ProgressBar(
+                          UpdateProgressBar(
                             progress: _progress!,
                             color: force ? AppTokens.danger : cs.primary,
                             trackColor: cs.primary.withValues(alpha: 0.12),
@@ -280,7 +285,7 @@ class _AppUpdateDialogState extends State<AppUpdateDialog> {
             child: Center(
               child: SizedBox.square(
                 dimension: 30,
-                child: CustomPaint(painter: _CircleArrowPainter()),
+                child: CustomPaint(painter: CircleArrowPainter()),
               ),
             ),
           ),
@@ -354,7 +359,7 @@ class _AppUpdateDialogState extends State<AppUpdateDialog> {
             child: Center(
               child: SizedBox.square(
                 dimension: 30,
-                child: CustomPaint(painter: _WarningTrianglePainter()),
+                child: CustomPaint(painter: WarningTrianglePainter()),
               ),
             ),
           ),
@@ -500,338 +505,4 @@ class _AppUpdateDialogState extends State<AppUpdateDialog> {
       );
     }
   }
-}
-
-class _ProgressBar extends StatelessWidget {
-  const _ProgressBar({
-    required this.progress,
-    required this.color,
-    required this.trackColor,
-  });
-
-  final double progress;
-  final Color color;
-  final Color trackColor;
-
-  @override
-  Widget build(BuildContext context) {
-    return Column(
-      children: [
-        ClipRRect(
-          borderRadius: BorderRadius.circular(AppTokens.radiusChip),
-          child: LinearProgressIndicator(
-            value: progress,
-            minHeight: 6,
-            backgroundColor: trackColor,
-            valueColor: AlwaysStoppedAnimation(color),
-          ),
-        ),
-        const SizedBox(height: 4),
-        Align(
-          alignment: Alignment.centerRight,
-          child: Text(
-            '${(progress * 100).toStringAsFixed(0)}%',
-            style: const TextStyle(fontSize: 11, color: AppTokens.textTertiary),
-          ),
-        ),
-      ],
-    );
-  }
-}
-
-class _NotesCard extends StatelessWidget {
-  const _NotesCard({
-    required this.blocks,
-    required this.current,
-    required this.latest,
-    required this.force,
-  });
-
-  final List<_NoteBlock> blocks;
-  final String current;
-  final String latest;
-  final bool force;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: force ? AppTokens.updateForceNotesBg : AppTokens.updateNotesBg,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(
-          color: force
-              ? AppTokens.updateForceNotesBorder
-              : AppTokens.cacheCardBorder,
-        ),
-      ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Text(
-                FlutterI18n.translate(context, 'update.notesTitle'),
-                style: const TextStyle(
-                  fontSize: 13,
-                  height: 16 / 13,
-                  fontWeight: FontWeight.w600,
-                  color: AppTokens.textPrimary,
-                ),
-              ),
-              const Spacer(),
-              Flexible(
-                child: Text(
-                  'v$current → v$latest',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    fontSize: 10.5,
-                    height: 13 / 10.5,
-                    color: AppTokens.textTertiary,
-                  ),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 10),
-          const Divider(
-            height: 1,
-            thickness: 1,
-            color: AppTokens.cacheCardBorder,
-          ),
-          const SizedBox(height: 10),
-          Flexible(
-            child: SingleChildScrollView(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  for (var i = 0; i < blocks.length; i++)
-                    _NoteRow(block: blocks[i], first: i == 0),
-                ],
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _NoteRow extends StatelessWidget {
-  const _NoteRow({required this.block, required this.first});
-
-  final _NoteBlock block;
-  final bool first;
-
-  @override
-  Widget build(BuildContext context) {
-    if (block.heading) {
-      return Padding(
-        padding: EdgeInsets.only(top: first ? 0 : 10, bottom: 6),
-        child: Text(
-          block.text,
-          style: const TextStyle(
-            fontSize: 12.5,
-            fontWeight: FontWeight.w700,
-            color: AppTokens.textPrimary,
-          ),
-        ),
-      );
-    }
-    final tag = block.tag;
-    return Padding(
-      padding: EdgeInsets.only(top: first ? 0 : 8),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          if (tag != null) ...[
-            _NoteTagChip(tag: tag),
-            const SizedBox(width: 8),
-          ],
-          Expanded(
-            child: Padding(
-              padding: const EdgeInsets.only(top: 1),
-              child: Text(
-                block.text,
-                style: const TextStyle(
-                  fontSize: 11.5,
-                  height: 15 / 11.5,
-                  color: AppTokens.textSecondary,
-                ),
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _NoteTagChip extends StatelessWidget {
-  const _NoteTagChip({required this.tag});
-
-  final _NoteTag tag;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      height: 18,
-      padding: const EdgeInsets.symmetric(horizontal: 6),
-      alignment: Alignment.center,
-      decoration: BoxDecoration(
-        color: switch (tag) {
-          _NoteTag.feat => AppTokens.cacheMintSoft,
-          _NoteTag.improve => AppTokens.cacheBlueTile,
-          _NoteTag.fix => AppTokens.cacheAmberTile,
-        },
-        borderRadius: BorderRadius.circular(5),
-      ),
-      child: Text(
-        FlutterI18n.translate(context, switch (tag) {
-          _NoteTag.feat => 'update.tagFeat',
-          _NoteTag.improve => 'update.tagImprove',
-          _NoteTag.fix => 'update.tagFix',
-        }),
-        style: TextStyle(
-          fontSize: 10,
-          height: 12 / 10,
-          fontWeight: FontWeight.w600,
-          color: switch (tag) {
-            _NoteTag.feat => AppTokens.brandDeep,
-            _NoteTag.improve => AppTokens.cacheBlueIcon,
-            _NoteTag.fix => AppTokens.cacheTagText,
-          },
-        ),
-      ),
-    );
-  }
-}
-
-enum _NoteTag { feat, improve, fix }
-
-/// 更新日志解析后的一个块：小节标题或条目（可带 新功能/优化/修复 标签）。
-class _NoteBlock {
-  const _NoteBlock(this.text, {this.heading = false, this.tag});
-
-  final String text;
-  final bool heading;
-  final _NoteTag? tag;
-}
-
-/// 解析 release notes：`#` 标题 → 小节标题；支持 Conventional Commits
-/// （`feat:`/`fix:`/`perf:` 等）与中文前缀（`新增`/`修复`/`优化`）映射彩色标签。
-List<_NoteBlock> _parseNotes(String raw) {
-  final blocks = <_NoteBlock>[];
-  final headingRe = RegExp(r'^#{1,6}\s*');
-  final bulletRe = RegExp(r'^[-*•·]\s*');
-  final tagRe = RegExp(
-    r'^(feat|fix|perf|refactor|style)(?:\([^)]*\))?\s*[:：]\s*',
-    caseSensitive: false,
-  );
-  final cnTagRe = RegExp(r'^(新功能|新增|修复|优化|改进)\s*[:：]?\s*');
-  for (final line in raw.split('\n')) {
-    var text = line.trim();
-    if (text.isEmpty) continue;
-    final heading = headingRe.firstMatch(text);
-    if (heading != null) {
-      text = text.substring(heading.end).trim();
-      if (text.isEmpty) continue;
-      blocks.add(_NoteBlock(_stripInlineMarkdown(text), heading: true));
-      continue;
-    }
-    text = text.replaceFirst(bulletRe, '').trim();
-    _NoteTag? tag;
-    final m = tagRe.firstMatch(text);
-    if (m != null) {
-      final kind = m.group(1)!.toLowerCase();
-      tag = switch (kind) {
-        'feat' => _NoteTag.feat,
-        'fix' => _NoteTag.fix,
-        _ => _NoteTag.improve,
-      };
-      text = text.substring(m.end).trim();
-    } else {
-      final cm = cnTagRe.firstMatch(text);
-      if (cm != null) {
-        final label = cm.group(1)!;
-        tag = switch (label) {
-          '新功能' || '新增' => _NoteTag.feat,
-          '修复' => _NoteTag.fix,
-          _ => _NoteTag.improve,
-        };
-        text = text.substring(cm.end).trim();
-      }
-    }
-    if (text.isEmpty) continue;
-    blocks.add(_NoteBlock(_stripInlineMarkdown(text), tag: tag));
-  }
-  return blocks;
-}
-
-/// 去掉行内 Markdown 标记（加粗、代码、链接），只留可读文字。
-String _stripInlineMarkdown(String text) {
-  var s = text;
-  s = s.replaceAllMapped(RegExp(r'\[([^\]]*)\]\([^)]*\)'), (m) => m[1] ?? '');
-  s = s.replaceAll('**', '').replaceAll('__', '').replaceAll('`', '');
-  return s.trim();
-}
-
-/// 30×30 圆形向上箭头（Figma 320:13951）。
-class _CircleArrowPainter extends CustomPainter {
-  const _CircleArrowPainter();
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final paint = Paint()
-      ..color = AppTokens.brandDeep
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 2.2
-      ..strokeCap = StrokeCap.round
-      ..strokeJoin = StrokeJoin.round;
-    final center = size.center(Offset.zero);
-    canvas.drawCircle(center, 10.5, paint);
-    final path = Path()
-      ..moveTo(center.dx, center.dy + 5.5)
-      ..lineTo(center.dx, center.dy - 5.5)
-      ..moveTo(center.dx - 4, center.dy - 1.5)
-      ..lineTo(center.dx, center.dy - 5.5)
-      ..lineTo(center.dx + 4, center.dy - 1.5);
-    canvas.drawPath(path, paint);
-  }
-
-  @override
-  bool shouldRepaint(_CircleArrowPainter oldDelegate) => false;
-}
-
-/// 30×30 警示三角（Figma 320:14680）。
-class _WarningTrianglePainter extends CustomPainter {
-  const _WarningTrianglePainter();
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final paint = Paint()
-      ..color = AppTokens.updateForceIcon
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 2.2
-      ..strokeCap = StrokeCap.round
-      ..strokeJoin = StrokeJoin.round;
-    final path = Path()
-      ..moveTo(15, 4.5)
-      ..lineTo(26.5, 24.5)
-      ..lineTo(3.5, 24.5)
-      ..close();
-    canvas.drawPath(path, paint);
-    canvas.drawLine(const Offset(15, 12), const Offset(15, 18.5), paint);
-    canvas.drawCircle(
-      const Offset(15, 21.5),
-      1.3,
-      Paint()..color = paint.color,
-    );
-  }
-
-  @override
-  bool shouldRepaint(_WarningTrianglePainter oldDelegate) => false;
 }
