@@ -88,7 +88,10 @@ void main() {
   });
 
   test('all direct dependencies are listed with a resolvable description', () {
-    final pubspec = File('pubspec.yaml').readAsStringSync();
+    // 归一化 CRLF：Windows 工作区 core.autocrlf=true 检出为 CRLF。
+    final pubspec = File(
+      'pubspec.yaml',
+    ).readAsStringSync().replaceAll('\r\n', '\n');
     final depsBlock = RegExp(
       r'^dependencies:\n((?:[ \t]+.*\n|\n)*?)(?=^\S)',
       multiLine: true,
