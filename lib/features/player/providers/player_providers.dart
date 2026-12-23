@@ -2,7 +2,8 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 
-import 'package:flutter/foundation.dart' show ValueNotifier, kDebugMode;
+import 'package:flutter/foundation.dart'
+    show ValueNotifier, kDebugMode, visibleForTesting;
 import 'package:flutter/painting.dart' show BoxFit;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:media_kit/media_kit.dart';
@@ -27,6 +28,14 @@ import 'package:grain_video/features/player/providers/mpv_tuning.dart';
 import 'package:grain_video/features/player/providers/player_session.dart';
 import 'package:grain_video/features/player/providers/player_network_ops.dart';
 import 'package:grain_video/features/player/providers/preloaded_streams.dart';
+
+/// 测试专用：替换播放器内部“现在”的来源（testWidgets 的假时间不推进
+/// DateTime.now()，停滞看门狗无法靠 pump 推进）。
+@visibleForTesting
+DateTime Function()? debugNow;
+
+/// 播放器控制器内部取「现在」的唯一入口（测试可替换）。
+DateTime playerNow() => debugNow?.call() ?? DateTime.now();
 
 /// 单例 [Player]：换集只 open()，绝不 dispose 重建
 /// （Windows 上重建 VideoController 会挂约 200 秒，见 spike-media-kit）。
@@ -734,7 +743,7 @@ class PlayerController extends Notifier<PlayerViewState> {
       final visual = _session.seekVisual;
       if (visual != null &&
           ((position - visual).abs() <= const Duration(seconds: 2) ||
-              DateTime.now().difference(_session.seekVisualAt!) >
+              playerNow().difference(_session.seekVisualAt!) >
                   const Duration(seconds: 3))) {
         _session.seekVisual = null;
       }
@@ -751,7 +760,7 @@ class PlayerController extends Notifier<PlayerViewState> {
       _session.position = total > Duration.zero && position > total
           ? total
           : position;
-      _session.lastProgressAt = DateTime.now();
+      _session.lastProgressAt = playerNow();
       if (state.stalled) state = state.copyWith(stalled: false);
       if (!state.started &&
           position > Duration.zero &&
@@ -772,7 +781,7 @@ class PlayerController extends Notifier<PlayerViewState> {
           );
         }
         state = state.copyWith(started: true, error: null, retrying: false);
-        _session.lastProgressAt = DateTime.now();
+        _session.lastProgressAt = playerNow();
         _startStallWatch();
         if (!_session.seekApplied) {
           _session.seekApplied = true;
@@ -972,7 +981,7 @@ class PlayerController extends Notifier<PlayerViewState> {
       // 用户主动暂停时跳过；流自己停了（playing=false 且不是用户暂停）
       // 继续计时，让定格画面最终降级为可重试错误。
       if (!playing && _session.userPaused) return;
-      final idle = DateTime.now().difference(last).inSeconds;
+      final idle = playerNow().difference(last).inSeconds;
       if (idle >= 12 && !state.stalled) {
         state = state.copyWith(stalled: true);
       }
@@ -1067,7 +1076,7 @@ class PlayerController extends Notifier<PlayerViewState> {
     if (!wasPlaying && state.started) {
       // 恢复播放：刷新停滞计时基准并确保看门狗在跑（暂停态 seek 路径
       // 只由首帧看门狗置 started，可能没挂 stall watch）。
-      _session.lastProgressAt = DateTime.now();
+      _session.lastProgressAt = playerNow();
       _startStallWatch();
     }
     _playerCall(wasPlaying ? 'pause on toggle' : 'play on toggle', () {
@@ -1168,27 +1177,36 @@ class PlayerController extends Notifier<PlayerViewState> {
     // 本地列表模式下还会白白重开整条流。
     if ((_session.durationHint ?? _session.duration) <= Duration.zero) return;
     // seek 期间本来就没有进度，别让停滞看门狗误判。
-    _session.lastProgressAt = DateTime.now();
+    _session.lastProgressAt = playerNow();
     final target = _clampPosition(position);
     AppLogger.d(
       LogTag.player,
       'seek ${target.inSeconds}s (from ${_session.position.inSeconds}s, '
       'total ${(_session.durationHint ?? _session.duration).inSeconds}s)',
     );
+    // 播完后拖进度条：清掉结束标记（否则结束面板常驻、5s 落库永久跳过）
+    // 并按目标续播。
+    final wasEnded = _session.ended;
+    if (wasEnded) {
+      _session.ended = false;
+      _session.userPaused = false;
+      state = state.copyWith(ended: false);
+    }
     _session.seekVisual = target;
-    _session.seekVisualAt = DateTime.now();
+    _session.seekVisualAt = playerNow();
     if (_session.activeFilteredPlaylist && _session.activeMediaUrl != null) {
-      await _reopenAt(target);
+      await _reopenAt(target, forcePlay: wasEnded ? true : null);
       return;
     }
     _session.position = target;
     // K-13：seek 挂住会占全局锁；超时只记日志，不弹错误页（画面仍在，
     // 用户可以再拖一次）。_session.seekVisual 到期会自然交还真实位置。
     try {
-      await ref
-          .read(playerProvider)
-          .seek(target)
-          .timeout(const Duration(seconds: 5));
+      final player = ref.read(playerProvider);
+      await player.seek(target).timeout(const Duration(seconds: 5));
+      if (wasEnded) {
+        await player.play().timeout(const Duration(seconds: 5));
+      }
     } on TimeoutException catch (e) {
       AppLogger.w(LogTag.player, 'seek timeout after 5s', e);
     } on Object {
@@ -1198,9 +1216,9 @@ class PlayerController extends Notifier<PlayerViewState> {
 
   /// 本地过滤播放列表下，旧版 ffmpeg 的 HLS seek 会丢 seek/推错时间轴，
   /// 直接以目标位置重开同一条流（列表已在本地，重开很快）。
-  Future<void> _reopenAt(Duration target) async {
+  Future<void> _reopenAt(Duration target, {bool? forcePlay}) async {
     final player = ref.read(playerProvider);
-    final wasPlaying = player.state.playing;
+    final wasPlaying = forcePlay ?? player.state.playing;
     final epoch = ++_requestEpoch;
     // 重开即换媒体：流回调必须重绑到新代际，否则新流的 tick 全被旧
     // 回调的代际守卫丢掉，画面永久定格（R2-02）。
@@ -1211,7 +1229,7 @@ class PlayerController extends Notifier<PlayerViewState> {
     _session.position = target;
     _session.resumePosition = target;
     _session.seekApplied = false;
-    _session.lastProgressAt = DateTime.now();
+    _session.lastProgressAt = playerNow();
     final exitSeq = _exitSeq;
     // 起播判定按新流重来：首个 tick 会触发 seek 到目标位置。
     state = state.copyWith(started: false, stalled: false, buffering: false);
@@ -1277,7 +1295,7 @@ class PlayerController extends Notifier<PlayerViewState> {
         _startPausedFrameWatch(epoch);
       }
       _session.mediaReady = true;
-      _session.lastProgressAt = DateTime.now();
+      _session.lastProgressAt = playerNow();
       // 重开同样要有起播超时兜底，否则卡住会一直转圈、无错误可重试。
       _startStartupWatch(epoch);
       // 兜底：起播后 3s 内仍要撤掉截图（未起播则保留，避免黑屏）。
@@ -1397,10 +1415,22 @@ class PlayerController extends Notifier<PlayerViewState> {
   }
 
   /// 进度落库：观看历史 + 追番进度。由页面 5s 定时器、暂停、退出时触发。
-  Future<void> saveProgress() async {
+  ///
+  /// [onlyWhilePlaying]：页面 5s 周期落库专用——暂停挂页时跳过写库；
+  /// 暂停/退出/切后台/换集走默认值仍会显式落库。
+  Future<void> saveProgress({bool onlyWhilePlaying = false}) async {
     if (_session.ended) return;
     final args = state.args;
     if (!args.isValid || !state.started) return;
+    if (onlyWhilePlaying) {
+      final bool playing;
+      try {
+        playing = ref.read(playerProvider).state.playing;
+      } on Object {
+        return; // 测试/无原生环境。
+      }
+      if (!playing) return;
+    }
     final positionMs = _session.position.inMilliseconds;
     final durationMs = _session.duration.inMilliseconds;
     if (positionMs <= 0) return;
