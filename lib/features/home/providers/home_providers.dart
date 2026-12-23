@@ -26,7 +26,9 @@ final recentWatchProvider = FutureProvider<List<WatchHistory>>((ref) async {
 /// 追番列表（首页「追更提醒」数据源）。常驻缓存，同上。
 final followsProvider = FutureProvider<List<Follow>>((ref) async {
   final installed = ref.watch(installedPluginPackagesProvider);
-  return ref.watch(followsRepositoryProvider).list(sourcePackages: installed);
+  final repo = ref.watch(followsRepositoryProvider);
+  refreshOnTableUpdates(ref, repo.watchUpdates());
+  return repo.list(sourcePackages: installed);
 });
 
 /// 单个源的 latest 第一页：首页「最近更新」按扩展独立加载的数据单元。

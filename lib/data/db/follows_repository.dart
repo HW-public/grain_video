@@ -109,6 +109,10 @@ class FollowsRepository {
         ))
         .go();
   }
+
+  /// 追番表写入/删除时发出空事件（供列表 provider 自动刷新）。
+  Stream<void> watchUpdates() =>
+      _db.tableUpdates(TableUpdateQuery.onTable(_db.follows)).map((_) {});
 }
 
 final followsRepositoryProvider = Provider<FollowsRepository>(

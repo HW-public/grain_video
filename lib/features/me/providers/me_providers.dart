@@ -64,7 +64,9 @@ final favoritesListProvider = FutureProvider<List<Favorite>>((ref) {
 
 final followsListProvider = FutureProvider<List<Follow>>((ref) {
   final installed = ref.watch(installedPluginPackagesProvider);
-  return ref.watch(followsRepositoryProvider).list(sourcePackages: installed);
+  final repo = ref.watch(followsRepositoryProvider);
+  refreshOnTableUpdates(ref, repo.watchUpdates());
+  return repo.list(sourcePackages: installed);
 });
 
 /// 图片缓存磁盘占用（字节），缓存清理页与「我的」行共用。
