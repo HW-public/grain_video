@@ -26,7 +26,7 @@ UI/Riverpod、存储/日志/启动。目标是**卡死类**问题（永久转圈
 
 ### K-01 插件 dispose 无在途保护，会永久卡死 worker 并耗尽 frb 线程池
 - **位置**：`plugin_manager.dart:201`（installBytes 里直接 `dispose()`）、`:213-218`（removePlugin）、
-  `.deps/grain_engine/lib/src/host_runtime.dart:1117-1128`（dispose）、`_pumpAsync:900-910`。
+  grain_engine 的 `lib/src/host_runtime.dart:1117-1128`（dispose）、`_pumpAsync:900-910`。
 - **机制**：`dispose()` 同步取消 `_hostCallSub`。若此刻 worker 线程正阻塞在某个 guest import 上
   （等宿主 reply），那条已排队的 `HostCallEvent` 被丢弃 → `submitHostResult` 永不发生 →
   worker 永远持实例锁。此后 `asyncTakeResult` 永不返回；`_pumpAsync` 的剩余预算只在

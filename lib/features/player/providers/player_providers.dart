@@ -876,7 +876,7 @@ class PlayerController extends Notifier<PlayerViewState> {
           onTimeout: () {},
         ),
         // 明确是 m3u8 时直接指定 HLS demuxer，跳过 lavf 的格式探测
-        // （Kazumi 同款）；非 m3u8 清空，避免上一集残留。
+        // （跳过格式探测）；非 m3u8 清空，避免上一集残留。
         (native.setProperty(
                   'demuxer-lavf-format',
                   isM3u8Url(originalUrl) ? 'hls' : '',
@@ -1168,8 +1168,8 @@ class PlayerController extends Notifier<PlayerViewState> {
   /// 没有活跃媒体（取流失败）才回退到完整 load。
   ///
   /// https 失效降级只在重试路径上做：部分源 https 已死而 http 仍可用
-  /// （实测 v.fengbao14.com）。首次起播不再为它等待探活（对齐 Kazumi
-  /// 的短路起播）；起播失败点重试时才探测并替换成 http 地址。
+  /// （实测 v.fengbao14.com）。首次起播不再为它等待探活（短路起播）；
+  /// 起播失败点重试时才探测并替换成 http 地址。
   Future<void> retryPlayback() async {
     if (_session.activeMediaUrl != null && _session.activeStream != null) {
       AppLogger.d(LogTag.player, 'retry in place');

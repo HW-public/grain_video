@@ -41,7 +41,7 @@ jobs:
       - name: Analyze
         run: flutter analyze --no-fatal-infos
 
-      - name: Check layer imports
+      - name: Check architecture rules
         run: dart run tool/check_imports.dart
 
       # grain_wasm 已吸收进 grain_engine，测试需要本地 Linux 原生库。

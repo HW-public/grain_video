@@ -201,4 +201,4 @@ fn result(src: &str) -> Value {
 | v1 草案 | 初稿。`none` 捆绑关闭 HLS 过滤；`hosts` 与 trusted 冲突时以 trusted 为准 |
 | v1 定稿 | 修正：`resolve` 只决定解析与代理注入，HLS 过滤独立且始终生效；`hosts` 改为「TLS 验证通过的优先使用」；补充老宿主静默忽略的兼容说明 |
 | v1 实现 | 宿主按本契约落地；补充 `none` 下 `hosts` 不生效（无代理通道）与两条验收日志 |
-| v1 修订 | 起播关键路径去阻塞（对齐 Kazumi）：`hosts` 验证 / `prefer` / HLS 预取 / https 降级探活不再阻塞 `open()`，转为后台预热或重试路径 |
+| v1 修订 | 起播关键路径去阻塞：`hosts` 验证 / `prefer` / HLS 预取 / https 降级探活不再阻塞 `open()`，转为后台预热或重试路径 |

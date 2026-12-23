@@ -108,8 +108,16 @@ lib/
   + `dart format --set-exit-if-changed .`。
 - CI：`.github/workflows/dart.yaml` 对 main 的 push/PR 跑同一套。
 - 新增 pub 依赖仍需用户确认（见铁律 6）。
-- `check_imports.dart` 额外拦截 core 中的业务符号（如下载网关/插件管理器），
-  保证「core 无业务依赖」由门禁兜底。
+- `check_imports.dart` 除分层依赖外还负责结构性规则（全部由 CI 拦截）：
+  - core 不得出现业务符号；禁止相对导入、禁止直引 `flutter/material.dart`；
+  - 文件名 `snake_case`、公开类型 `UpperCamelCase`、单公开类型/文件（历史
+    多类型文件在白名单，新文件不得新增）；
+  - `pages/` 不得直连 DB/HTTP（`databaseProvider`/`AppDatabase`/
+    `*RepositoryProvider`/dio/`HttpClient`），`*_page.dart` 必须且只能定义
+    一个公开 `XxxPage`；
+  - 每个 feature 必须有 `pages/` 与 `routes.dart`；feature 路由路径必须来自
+    `AppRoutes`；
+  - 代码与文档禁止出现参考 App 名；文档内 `lib/...` 路径引用与相对链接必须存在。
 
 ## 铁律
 

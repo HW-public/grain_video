@@ -12,9 +12,18 @@ abstract final class AppRoutes {
   /// 播放页（详情页已并入本页：视频 + 条目信息/选集/简介）。
   static const player = '/player';
   static const me = '/me';
+  static const meHistory = '/me/history';
+  static const meFavorites = '/me/favorites';
   static const meFollows = '/me/follows';
+  static const meSettingsAppearance = '/me/settings/appearance';
+  static const meSettingsProxy = '/me/settings/proxy';
+  static const meSettingsCache = '/me/settings/cache';
+  static const meAbout = '/me/about';
   static const meHelp = '/me/help';
+  static const meFeedback = '/me/feedback';
+  static const meLicenses = '/me/licenses';
   static const meLogs = '/me/logs';
   static const onboarding = '/onboarding';
   static const extensions = '/extensions';
+  static const extensionsRepo = '/extensions/repo';
 }

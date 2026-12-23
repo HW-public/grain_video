@@ -11,7 +11,6 @@ import 'package:grain_video/core/settings/palette_setting.dart';
 import 'package:grain_video/core/theme/tokens.dart';
 import 'package:grain_video/core/update/app_updater.dart';
 import 'package:grain_video/core/widgets/app_dialog.dart';
-import 'package:grain_video/data/db/watch_history_repository.dart';
 import 'package:grain_video/features/me/providers/me_providers.dart';
 import 'package:grain_video/core/constants/log_tags.dart';
 
@@ -83,7 +82,7 @@ class _CacheClearPageState extends ConsumerState<CacheClearPage> {
           case _imageIndex:
             await AppImageCache.clear();
           case _historyIndex:
-            await ref.read(watchHistoryRepositoryProvider).clear();
+            await ref.read(watchHistoryListProvider.notifier).clearAll();
           case _logIndex:
             await AppLogger.clear();
           case _tempIndex:

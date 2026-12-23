@@ -43,7 +43,7 @@
 ## 剩余待办
 
 1. 创建 GitHub 仓库 `HW-public/grain_plugins`，配置 secret 后推送源码。
-2. 打首个 tag（如 `v0.1.0`）触发 release；确认 `latest/download/manifest.json` 可访问。
+2. 打首个 tag（如 `v0.1.0`）触发 release；确认 GitHub Release 的 `latest/download/manifest.json` 可访问。
 3. 扩展管理页 UI：展示待更新列表（`pendingFromVersions`）、更新按钮
    （`installOrUpdate`）、进度与错误（`PluginUpdateException`）。
 4. 插件将来引入配置/存储时，更新须保留数据（按 package 隔离的 KV）。

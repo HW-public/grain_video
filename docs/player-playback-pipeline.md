@@ -51,7 +51,7 @@
 | `demuxer-lavf-buffersize` | 4MB | |
 | `demuxer-lavf-linearize-timestamps` | yes | 时间戳重置时尽量线性化 |
 | `demuxer-lavf-o` | 见下 | HLS lavf 选项 |
-| `demuxer-lavf-format` | `hls`（m3u8），否则清空 | 跳过 lavf 格式探测（Kazumi 同款），非 m3u8 清空防上一集残留 |
+| `demuxer-lavf-format` | `hls`（m3u8），否则清空 | 跳过 lavf 格式探测，非 m3u8 清空防上一集残留 |
 | `stream-lavf-o` | `multiple_requests=1` | 保持连接 |
 
 `demuxer-lavf-o` 的字符串必须**完整保留** media_kit 建核时注入的选项，并追加代理：

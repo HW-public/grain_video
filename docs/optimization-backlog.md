@@ -12,7 +12,7 @@ P2 = 体验/质量（有空再做）。成本：小 / 中 / 大。
 ## P0 发版前必修
 
 ### OPT-01 go_router 不认识 material_ui 的 MaterialApp，全站路由转场静默消失
-- **证据**：`go_router-17.0.0/lib/src/pages/material.dart:12` 用
+- **证据**：go_router-17.0.0 的 `lib/src/pages/material.dart:12` 用
   `findAncestorWidgetOfExactType<MaterialApp>()` 判定，这里的 `MaterialApp` 来自
   `package:flutter/material.dart`；`lib/app.dart` 用的是 material_ui 的同名类（两个
   不同实现）。除 `/player`（`CustomTransitionPage`）外所有 `GoRoute(builder:)` 命中

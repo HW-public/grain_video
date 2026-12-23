@@ -76,7 +76,7 @@
 
 ### P0 — 动效基础设施（只改时序，不改视觉）
 
-- 新建 `lib/core/theme/motion_tokens.dart`：
+- 新建 `lib/core/theme/` 下的动效 token 文件：
   - 时长：`fast 150ms`（退场/微反馈）、`normal 240ms`（常规切换）、`slow 320ms`（大面积转场）、`emphasized 400ms`（同屏形变）。
   - 曲线：`continuity = Cubic(0.20, 0.90, 0.22, 1.00)`、`gentleEnter = Cubic(0.18, 0.80, 0.20, 1.00)`、`emphasizedEnter = Cubic(0.22, 1, 0.36, 1)`、`emphasizedExit = Cubic(0.32, 0, 0.67, 0)`、`standard = Cubic(0.25, 0.1, 0.25, 1)`。
   - 弹簧：`dragSpring`（接近临界阻尼，阻尼比 ≈ 1.0）、`bounceSpring`（阻尼比 ≈ 0.8，仅用于手势松手回弹）。

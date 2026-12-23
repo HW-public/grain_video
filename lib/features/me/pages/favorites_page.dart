@@ -12,8 +12,8 @@ import 'package:grain_video/core/widgets/hero_cover.dart';
 import 'package:grain_video/core/widgets/async_view.dart';
 import 'package:grain_video/core/widgets/skeleton_list_rows.dart';
 import 'package:grain_video/data/db/database.dart';
-import 'package:grain_video/data/db/favorites_repository.dart';
 import 'package:grain_video/features/me/utils/date_format.dart';
+import 'package:grain_video/features/me/providers/favorites_actions.dart';
 import 'package:grain_video/features/me/providers/me_providers.dart';
 import 'package:grain_video/features/me/widgets/me_empty_state.dart';
 import 'package:grain_video/core/constants/log_tags.dart';
@@ -50,19 +50,12 @@ class _FavoritesPageState extends ConsumerState<FavoritesPage> {
   }
 
   Future<void> _removeSelected(List<Favorite> items) async {
-    final repo = ref.read(favoritesRepositoryProvider);
     final targets = items
         .where((e) => _selected.contains(e.bangumiUrl))
         .toList();
     try {
-      for (final item in targets) {
-        // 显式 remove：列表可能未刷新，用 toggle 会读到 false 而「删除变收藏」。
-        await repo.removeFavorite(
-          sourcePackage: item.sourcePackage,
-          bangumiUrl: item.bangumiUrl,
-        );
-      }
-      ref.invalidate(favoritesListProvider);
+      // 显式 remove：列表可能未刷新，用 toggle 会读到 false 而「删除变收藏」。
+      await ref.read(favoritesActionsProvider).removeAll(targets);
       _toggleEdit();
     } on Object catch (e) {
       AppLogger.w(LogTag.me, 'remove favorites failed', e);
@@ -198,13 +191,7 @@ class _FavoritesPageState extends ConsumerState<FavoritesPage> {
                   onRemove: () async {
                     try {
                       // 显式 remove（用户意图是删除，不能依赖 toggle 的读改写）。
-                      await ref
-                          .read(favoritesRepositoryProvider)
-                          .removeFavorite(
-                            sourcePackage: item.sourcePackage,
-                            bangumiUrl: item.bangumiUrl,
-                          );
-                      ref.invalidate(favoritesListProvider);
+                      await ref.read(favoritesActionsProvider).remove(item);
                     } on Object catch (e) {
                       AppLogger.w(LogTag.me, 'remove favorite failed', e);
                       if (!context.mounted) return;

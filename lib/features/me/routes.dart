@@ -23,17 +23,17 @@ import 'package:grain_video/features/me/pages/watch_history_page.dart';
 /// 二级页（meSubRoutes）与扩展管理同待遇——压栈全屏、无底部导航。
 abstract final class MeRoutes {
   static const String page = AppRoutes.me;
-  static const String history = '/me/history';
-  static const String favorites = '/me/favorites';
+  static const String history = AppRoutes.meHistory;
+  static const String favorites = AppRoutes.meFavorites;
   static const String downloads = AppRoutes.downloads;
   static const String follows = AppRoutes.meFollows;
-  static const String settingsAppearance = '/me/settings/appearance';
-  static const String settingsProxy = '/me/settings/proxy';
-  static const String settingsCache = '/me/settings/cache';
-  static const String about = '/me/about';
+  static const String settingsAppearance = AppRoutes.meSettingsAppearance;
+  static const String settingsProxy = AppRoutes.meSettingsProxy;
+  static const String settingsCache = AppRoutes.meSettingsCache;
+  static const String about = AppRoutes.meAbout;
   static const String help = AppRoutes.meHelp;
-  static const String feedback = '/me/feedback';
-  static const String licenses = '/me/licenses';
+  static const String feedback = AppRoutes.meFeedback;
+  static const String licenses = AppRoutes.meLicenses;
   static String licenseDetailFor(String id) => '$licenses/$id';
   static const String logs = AppRoutes.meLogs;
 }
