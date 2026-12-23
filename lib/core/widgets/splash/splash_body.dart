@@ -1,4 +1,5 @@
 import 'package:flutter/foundation.dart';
+import 'package:flutter_i18n/flutter_i18n.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'package:grain_video/core/theme/tokens.dart';
@@ -36,13 +37,14 @@ class SplashBody extends StatelessWidget {
   final VoidCallback onIconTap;
 
   static const _features = [
-    (FeatIcon.play, '多源聚合', '番剧 · 漫画 · 小说'),
-    (FeatIcon.extension, '扩展生态', '社区插件即装即用'),
-    (FeatIcon.download, '离线下载', '缓存剧集随时观看'),
+    (FeatIcon.play, 'onboarding.featAggregate', 'splash.featAggregateSub'),
+    (FeatIcon.extension, 'onboarding.featExtension', 'splash.featExtensionSub'),
+    (FeatIcon.download, 'onboarding.featOffline', 'splash.featOfflineSub'),
   ];
 
   @override
   Widget build(BuildContext context) {
+    final appTitle = FlutterI18n.translate(context, 'appTitle');
     return Stack(
       children: [
         // 品牌图标：圆角 44 + 底部绿色投影。轻点限定在图标区域内：
@@ -127,15 +129,15 @@ class SplashBody extends StatelessWidget {
           ),
         ),
         // 品牌名。
-        const Positioned(
+        Positioned(
           left: 0,
           top: 352,
           width: 390,
           height: 34,
           child: Text(
-            '禾禾影视',
+            appTitle,
             textAlign: TextAlign.center,
-            style: TextStyle(
+            style: const TextStyle(
               fontSize: 28,
               fontWeight: FontWeight.w700,
               height: 34 / 28,
@@ -144,15 +146,15 @@ class SplashBody extends StatelessWidget {
           ),
         ),
         // 标语。
-        const Positioned(
+        Positioned(
           left: 0,
           top: 394,
           width: 390,
           height: 15,
           child: Text(
-            '追剧 · 追番 · 追漫 · 一站式聚合',
+            FlutterI18n.translate(context, 'splash.tagline'),
             textAlign: TextAlign.center,
-            style: TextStyle(
+            style: const TextStyle(
               fontSize: 12.5,
               fontWeight: FontWeight.w400,
               height: 15 / 12.5,
@@ -169,8 +171,8 @@ class SplashBody extends StatelessWidget {
             height: 72,
             child: SplashFeatureCard(
               icon: _features[i].$1,
-              title: _features[i].$2,
-              subtitle: _features[i].$3,
+              title: FlutterI18n.translate(context, _features[i].$2),
+              subtitle: FlutterI18n.translate(context, _features[i].$3),
             ),
           ),
         // 真实进度条。
@@ -182,15 +184,15 @@ class SplashBody extends StatelessWidget {
           child: SplashBar(progress: progress),
         ),
         // 加载提示。
-        const Positioned(
+        Positioned(
           left: 0,
           top: 748,
           width: 390,
           height: 15,
           child: Text(
-            '正在为你准备片库…',
+            FlutterI18n.translate(context, 'splash.preparing'),
             textAlign: TextAlign.center,
-            style: TextStyle(
+            style: const TextStyle(
               fontSize: 12,
               fontWeight: FontWeight.w400,
               height: 15 / 12,
@@ -209,7 +211,7 @@ class SplashBody extends StatelessWidget {
             builder: (context, snapshot) {
               final version = snapshot.data ?? AppUpdater.cachedVersion;
               return Text(
-                '禾禾影视${version.isEmpty ? '' : ' v$version'}',
+                '$appTitle${version.isEmpty ? '' : ' v$version'}',
                 textAlign: TextAlign.center,
                 style: const TextStyle(
                   fontSize: 11.5,

@@ -1,3 +1,4 @@
+import 'package:flutter_i18n/flutter_i18n.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -62,8 +63,12 @@ class _SourcePageState extends ConsumerState<SourcePage> {
             child: SearchInputBar(
               controller: _controller,
               focusNode: _focusNode,
-              hint: '在「${entry?.info.name ?? ''}」中搜索…',
-              submitLabel: '搜索',
+              hint: FlutterI18n.translate(
+                context,
+                'search.sourceHint',
+                translationParams: {'name': entry?.info.name ?? ''},
+              ),
+              submitLabel: FlutterI18n.translate(context, 'search.search'),
               onSubmitted: _submit,
               // 点清除 × 回该源 latest 流。
               onChanged: (v) {
@@ -350,7 +355,11 @@ class _SearchResultsState extends ConsumerState<_SearchResults> {
         if (items.isEmpty) {
           return EmptyState(
             icon: Icons.search_off,
-            message: '「${widget.keyword}」没有结果',
+            message: FlutterI18n.translate(
+              context,
+              'search.noResult',
+              translationParams: {'keyword': widget.keyword},
+            ),
           );
         }
         final grid = RefreshIndicator(

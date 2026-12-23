@@ -1,3 +1,7 @@
+import 'package:cupertino_ui/cupertino_ui.dart';
+import 'package:flutter_i18n/flutter_i18n.dart';
+import 'package:flutter_localizations/flutter_localizations.dart'
+    show GlobalWidgetsLocalizations;
 import 'package:material_ui/material_ui.dart';
 
 import 'package:grain_video/core/theme/tokens.dart';
@@ -269,9 +273,22 @@ class _SplashPageState extends State<SplashPage> with TickerProviderStateMixin {
   @override
   Widget build(BuildContext context) {
     // 启动阶段无外层 MaterialApp（main 先 runApp 本页），自包一层提供
-    // Directionality/主题基础设施；整体固定薄荷绿稿配色，不依赖 ThemeData。
+    // Directionality/主题/i18n 基础设施；整体固定薄荷绿稿配色，不依赖 ThemeData。
     return MaterialApp(
       debugShowCheckedModeBanner: false,
+      localizationsDelegates: [
+        FlutterI18nDelegate(
+          translationLoader: FileTranslationLoader(
+            basePath: 'assets/l10n',
+            fallbackFile: 'zh',
+            useCountryCode: false,
+          ),
+        ),
+        GlobalMaterialLocalizations.delegate,
+        GlobalWidgetsLocalizations.delegate,
+        GlobalCupertinoLocalizations.delegate,
+      ],
+      supportedLocales: const [Locale('zh'), Locale('en')],
       home: Scaffold(
         backgroundColor: AppTokens.splashBg,
         body: Stack(

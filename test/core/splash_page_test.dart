@@ -13,9 +13,16 @@ void main() {
     tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
+    // 默认测试 locale 为 en，启动页按设备语言取文案；这里固定中文断言。
+    tester.platformDispatcher.localesTestValue = const [Locale('zh')];
+    addTearDown(tester.platformDispatcher.clearLocalesTestValue);
     // 版本号走 PackageInfo 平台通道：测试环境无实现时 FutureBuilder
     // 停在快照态（cachedVersion 空串），不影响布局断言。
-    await tester.pumpWidget(SplashPage(progress: progress));
+    // i18n 资源经 rootBundle 异步读取，需在真实异步区完成加载。
+    await tester.runAsync(() async {
+      await tester.pumpWidget(SplashPage(progress: progress));
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+    });
     await tester.pump();
   }
 
@@ -89,14 +96,21 @@ void main() {
     // 传真实进度：排除兜底进度条自身循环动画的干扰。
     final progress = ValueNotifier<double>(0.5);
     addTearDown(progress.dispose);
-    await tester.pumpWidget(
-      MediaQuery(
-        data: const MediaQueryData(disableAnimations: true),
-        child: SplashPage(progress: progress),
-      ),
-    );
+    tester.platformDispatcher.localesTestValue = const [Locale('zh')];
+    addTearDown(tester.platformDispatcher.clearLocalesTestValue);
+    await tester.runAsync(() async {
+      await tester.pumpWidget(
+        MediaQuery(
+          data: const MediaQueryData(disableAnimations: true),
+          child: SplashPage(progress: progress),
+        ),
+      );
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+    });
     await tester.pump(const Duration(seconds: 2));
     expect(tester.takeException(), isNull);
+    // 资源异步加载完成后 Localizations 会再补一帧；排掉它再断言无动画帧。
+    await tester.pump(const Duration(milliseconds: 10));
     expect(tester.binding.hasScheduledFrame, isFalse);
   });
 }

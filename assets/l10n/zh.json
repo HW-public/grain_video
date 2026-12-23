@@ -1,6 +1,13 @@
 {
   "appTitle": "禾禾影视",
   "appTagline": "聚合播放",
+  "splash": {
+    "tagline": "追剧 · 追番 · 追漫 · 一站式聚合",
+    "preparing": "正在为你准备片库…",
+    "featAggregateSub": "番剧 · 漫画 · 小说",
+    "featExtensionSub": "社区插件即装即用",
+    "featOfflineSub": "缓存剧集随时观看"
+  },
   "nav": {
     "home": "首页",
     "search": "搜索",
@@ -71,7 +78,9 @@
     "failed": "搜索失败，请稍后重试",
     "noPlugins": "还没有安装插件，先去扩展页导入吧",
     "empty": "没有找到相关结果",
-    "emptyHint": "换个关键词试试"
+    "emptyHint": "换个关键词试试",
+    "sourceHint": "在「{name}」中搜索…",
+    "noResult": "「{keyword}」没有结果"
   },
   "home": {
     "continueWatching": "继续观看",

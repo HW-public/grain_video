@@ -1,6 +1,13 @@
 {
   "appTitle": "Grain Video",
   "appTagline": "All-in-one player",
+  "splash": {
+    "tagline": "Anime · Comics · Novels · One shared library",
+    "preparing": "Preparing your library…",
+    "featAggregateSub": "Anime · Comics · Novels",
+    "featExtensionSub": "Community plugins, ready to use",
+    "featOfflineSub": "Cache episodes, watch anywhere"
+  },
   "nav": {
     "home": "Home",
     "search": "Search",
@@ -71,7 +78,9 @@
     "failed": "Search failed, please retry later",
     "noPlugins": "No plugins installed. Import one from Extensions.",
     "empty": "No results found",
-    "emptyHint": "Try another keyword"
+    "emptyHint": "Try another keyword",
+    "sourceHint": "Search in “{name}”…",
+    "noResult": "No results for “{keyword}”"
   },
   "home": {
     "continueWatching": "Continue watching",
