@@ -1,10 +1,11 @@
 # 插件更新机制
 
-> 状态（2026-11-19）：**宿主侧已实施**（安全替换 + 在线更新服务 + 验签测试）；
-> 插件分发仓库已建（grain_plugins，双插件 CI 签名发布）；
-> **待办**：扩展管理页 UI、创建 GitHub 仓库并配置签名 secret、发首个 release。
+> 状态（2026-12-23）：**已实施**——宿主侧安全替换 + 在线更新服务 + 验签测试；
+> 插件分发仓库（grain_plugins）已建并按版本 tag 发布 Release 清单；
+> 扩展管理页/扩展仓库页（待更新列表、更新药丸、进度与错误提示）已上线，
+> 代码见 `lib/features/extensions/`。
 > 相关：`lib/extension/plugin_manager.dart`、`lib/extension/plugin_updater.dart`、
-> grain_engine Roadmap「Hot plugin updates and source-signature verification」。
+> `lib/extension/plugin_release.dart`。
 
 ## 已实施
 
@@ -40,13 +41,9 @@
 - 私钥只存本地 `C:/Users/WH/.grain/plugin-signing.pem` 与 GitHub secret
   `PLUGIN_SIGNING_KEY`（PEM 全文），绝不入库。
 
-## 剩余待办
+## 后续可选
 
-1. 创建 GitHub 仓库 `HW-public/grain_plugins`，配置 secret 后推送源码。
-2. 打首个 tag（如 `v0.1.0`）触发 release；确认 GitHub Release 的 `latest/download/manifest.json` 可访问。
-3. 扩展管理页 UI：展示待更新列表（`pendingFromVersions`）、更新按钮
-   （`installOrUpdate`）、进度与错误（`PluginUpdateException`）。
-4. 插件将来引入配置/存储时，更新须保留数据（按 package 隔离的 KV）。
+1. 插件将来引入配置/存储时，更新须保留数据（按 package 隔离的 KV）。当前插件无持久化状态，暂无需处理。
 
 ## 明确不做
 
