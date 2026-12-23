@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_i18n/flutter_i18n.dart';
@@ -11,8 +10,13 @@ import 'package:grain_video/core/services/feedback_platform.dart';
 import 'package:grain_video/core/theme/tokens.dart';
 import 'package:grain_video/core/update/app_updater.dart';
 import 'package:grain_video/core/widgets/app_dialog.dart';
-import 'package:grain_video/core/widgets/local_file_image.dart';
+import 'package:grain_video/features/me/widgets/feedback_diag_card.dart';
+import 'package:grain_video/features/me/widgets/feedback_section_label.dart';
+import 'package:grain_video/features/me/widgets/feedback_shot_thumb.dart';
 import 'package:grain_video/features/me/widgets/feedback_svgs.dart';
+import 'package:grain_video/features/me/widgets/feedback_type_option.dart';
+import 'package:grain_video/features/me/widgets/feedback_type_row.dart';
+import 'package:grain_video/features/me/widgets/feedback_upload_bar.dart';
 import 'package:grain_video/core/constants/urls.dart';
 
 /// 问题反馈（Figma 320:15470）：
@@ -31,20 +35,12 @@ class FeedbackPage extends StatefulWidget {
   State<FeedbackPage> createState() => _FeedbackPageState();
 }
 
-typedef _TypeOption = ({
-  String id,
-  String titleKey,
-  String subKey,
-  String svg,
-  Color tile,
-});
-
 class _FeedbackPageState extends State<FeedbackPage> {
   static const int _maxDesc = 500;
   static const int _minDesc = 10;
   static const int _maxShots = 3;
 
-  static const List<_TypeOption> _types = [
+  static const List<FeedbackTypeOption> _types = [
     (
       id: 'bug',
       titleKey: 'feedback.typeBug',
@@ -88,7 +84,7 @@ class _FeedbackPageState extends State<FeedbackPage> {
     super.dispose();
   }
 
-  _TypeOption get _type => _types.firstWhere((t) => t.id == _typeId);
+  FeedbackTypeOption get _type => _types.firstWhere((t) => t.id == _typeId);
 
   String _t(String key, [Map<String, String>? params]) =>
       FlutterI18n.translate(context, key, translationParams: params);
@@ -268,7 +264,7 @@ class _FeedbackPageState extends State<FeedbackPage> {
             ),
           ),
           const SizedBox(height: 10),
-          _DiagCard(
+          FeedbackDiagCard(
             enabled: _diag,
             onChanged: (v) => setState(() => _diag = v),
           ),
@@ -283,11 +279,11 @@ class _FeedbackPageState extends State<FeedbackPage> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                _SectionLabel(_t('feedback.typeLabel')),
+                FeedbackSectionLabel(_t('feedback.typeLabel')),
                 const SizedBox(height: 8),
                 for (var i = 0; i < _types.length; i++) ...[
                   if (i > 0) const SizedBox(height: 6),
-                  _TypeRow(
+                  FeedbackTypeRow(
                     option: _types[i],
                     title: _t(_types[i].titleKey),
                     subtitle: _t(_types[i].subKey),
@@ -299,7 +295,7 @@ class _FeedbackPageState extends State<FeedbackPage> {
                 Row(
                   crossAxisAlignment: CrossAxisAlignment.center,
                   children: [
-                    _SectionLabel(_t('feedback.descLabel')),
+                    FeedbackSectionLabel(_t('feedback.descLabel')),
                     const SizedBox(width: 4),
                     Padding(
                       padding: const EdgeInsets.only(top: 2),
@@ -375,7 +371,7 @@ class _FeedbackPageState extends State<FeedbackPage> {
                   ],
                 ),
                 const SizedBox(height: 8),
-                _SectionLabel(_t('feedback.shotLabel')),
+                FeedbackSectionLabel(_t('feedback.shotLabel')),
                 const SizedBox(height: 6),
                 if (_shots.isNotEmpty) ...[
                   Wrap(
@@ -383,7 +379,7 @@ class _FeedbackPageState extends State<FeedbackPage> {
                     runSpacing: 8,
                     children: [
                       for (var i = 0; i < _shots.length; i++)
-                        _ShotThumb(
+                        FeedbackShotThumb(
                           key: ValueKey(_shots[i]),
                           path: _shots[i],
                           removeLabel: _t('feedback.shotRemove'),
@@ -394,13 +390,13 @@ class _FeedbackPageState extends State<FeedbackPage> {
                   if (_shots.length < _maxShots) const SizedBox(height: 8),
                 ],
                 if (_shots.length < _maxShots)
-                  _UploadBar(
+                  FeedbackUploadBar(
                     title: _t('feedback.shotUploadTitle'),
                     subtitle: _t('feedback.shotUploadSub'),
                     onTap: () => unawaited(_pickShots()),
                   ),
                 const SizedBox(height: 14),
-                _SectionLabel(_t('feedback.contactLabel')),
+                FeedbackSectionLabel(_t('feedback.contactLabel')),
                 const SizedBox(height: 6),
                 Container(
                   height: 38,
@@ -521,397 +517,6 @@ class _FeedbackPageState extends State<FeedbackPage> {
               fontSize: 12,
               height: 15 / 12,
               color: AppTokens.textTertiary,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _SectionLabel extends StatelessWidget {
-  const _SectionLabel(this.text);
-
-  final String text;
-
-  @override
-  Widget build(BuildContext context) {
-    return Text(
-      text,
-      style: const TextStyle(
-        fontSize: 13.5,
-        height: 16 / 13.5,
-        fontWeight: FontWeight.w600,
-        color: AppTokens.textPrimary,
-      ),
-    );
-  }
-}
-
-class _DiagCard extends StatelessWidget {
-  const _DiagCard({required this.enabled, required this.onChanged});
-
-  final bool enabled;
-  final ValueChanged<bool> onChanged;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      constraints: const BoxConstraints(minHeight: 72),
-      padding: const EdgeInsets.fromLTRB(12, 12, 14, 12),
-      decoration: BoxDecoration(
-        color: AppTokens.feedbackDiagBg,
-        borderRadius: BorderRadius.circular(14),
-      ),
-      child: Row(
-        children: [
-          Container(
-            width: 44,
-            height: 44,
-            decoration: BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.circular(14),
-            ),
-            child: Center(
-              child: SvgPicture.string(
-                FeedbackSvgs.brandLogo,
-                width: 26,
-                height: 26,
-              ),
-            ),
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  FlutterI18n.translate(context, 'feedback.diagTitle'),
-                  style: const TextStyle(
-                    fontSize: 14,
-                    height: 17 / 14,
-                    fontWeight: FontWeight.w600,
-                    color: AppTokens.feedbackMintInk,
-                  ),
-                ),
-                const SizedBox(height: 5),
-                Text(
-                  FlutterI18n.translate(context, 'feedback.diagSubtitle'),
-                  style: const TextStyle(
-                    fontSize: 10.5,
-                    height: 13 / 10.5,
-                    color: AppTokens.textSecondary,
-                  ),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(width: 8),
-          _DiagToggle(enabled: enabled, onChanged: onChanged),
-        ],
-      ),
-    );
-  }
-}
-
-class _DiagToggle extends StatelessWidget {
-  const _DiagToggle({required this.enabled, required this.onChanged});
-
-  final bool enabled;
-  final ValueChanged<bool> onChanged;
-
-  @override
-  Widget build(BuildContext context) {
-    return Semantics(
-      button: true,
-      toggled: enabled,
-      child: GestureDetector(
-        key: const Key('feedback-diag-toggle'),
-        behavior: HitTestBehavior.opaque,
-        onTap: () => onChanged(!enabled),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 2),
-          child: AnimatedContainer(
-            duration: const Duration(milliseconds: 160),
-            width: 36,
-            height: 20,
-            padding: const EdgeInsets.all(2),
-            alignment: enabled ? Alignment.centerRight : Alignment.centerLeft,
-            decoration: BoxDecoration(
-              color: enabled
-                  ? AppTokens.defaultPalette.primary
-                  : AppTokens.feedbackToggleOff,
-              borderRadius: BorderRadius.circular(12),
-            ),
-            child: Container(
-              width: 16,
-              height: 16,
-              decoration: const BoxDecoration(
-                color: Colors.white,
-                shape: BoxShape.circle,
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _TypeRow extends StatelessWidget {
-  const _TypeRow({
-    required this.option,
-    required this.title,
-    required this.subtitle,
-    required this.selected,
-    required this.onTap,
-  });
-
-  final _TypeOption option;
-  final String title;
-  final String subtitle;
-  final bool selected;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return InkWell(
-      borderRadius: BorderRadius.circular(10),
-      onTap: onTap,
-      child: Container(
-        height: 44,
-        foregroundDecoration: selected
-            ? BoxDecoration(
-                borderRadius: BorderRadius.circular(10),
-                border: Border.all(color: AppTokens.defaultPalette.primary),
-              )
-            : null,
-        decoration: BoxDecoration(
-          color: selected
-              ? AppTokens.feedbackDiagBg
-              : AppTokens.feedbackFieldBg,
-          borderRadius: BorderRadius.circular(10),
-        ),
-        child: Row(
-          children: [
-            const SizedBox(width: 10),
-            Container(
-              width: 32,
-              height: 32,
-              decoration: BoxDecoration(
-                color: option.tile,
-                borderRadius: BorderRadius.circular(8),
-              ),
-              child: Center(
-                child: SvgPicture.string(option.svg, width: 20, height: 20),
-              ),
-            ),
-            const SizedBox(width: 10),
-            Expanded(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    title,
-                    style: TextStyle(
-                      fontSize: 12.5,
-                      height: 15 / 12.5,
-                      fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
-                      color: selected
-                          ? AppTokens.feedbackMintInk
-                          : AppTokens.textPrimary,
-                    ),
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    subtitle,
-                    style: const TextStyle(
-                      fontSize: 10.5,
-                      height: 13 / 10.5,
-                      color: AppTokens.textTertiary,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            Padding(
-              padding: const EdgeInsets.only(left: 8, right: 16),
-              child: selected
-                  ? SvgPicture.string(FeedbackSvgs.check, width: 14, height: 14)
-                  : const SizedBox(width: 14, height: 14),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _UploadBar extends StatelessWidget {
-  const _UploadBar({
-    required this.title,
-    required this.subtitle,
-    required this.onTap,
-  });
-
-  final String title;
-  final String subtitle;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return InkWell(
-      borderRadius: BorderRadius.circular(10),
-      onTap: onTap,
-      child: CustomPaint(
-        painter: const _DashedBoxPainter(),
-        child: SizedBox(
-          height: 66,
-          width: double.infinity,
-          child: Row(
-            children: [
-              const SizedBox(width: 14),
-              Container(
-                width: 36,
-                height: 36,
-                decoration: BoxDecoration(
-                  color: AppTokens.feedbackDiagBg,
-                  borderRadius: BorderRadius.circular(9),
-                ),
-                child: Center(
-                  child: SvgPicture.string(
-                    FeedbackSvgs.plus,
-                    width: 18,
-                    height: 18,
-                  ),
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      title,
-                      style: const TextStyle(
-                        fontSize: 12.5,
-                        height: 15 / 12.5,
-                        fontWeight: FontWeight.w500,
-                        color: AppTokens.textSecondary,
-                      ),
-                    ),
-                    const SizedBox(height: 5),
-                    Text(
-                      subtitle,
-                      style: const TextStyle(
-                        fontSize: 10.5,
-                        height: 13 / 10.5,
-                        color: AppTokens.textTertiary,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(width: 12),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-/// 上传框：浅底 + 圆角虚线描边（Figma 320:15557：r10、虚线 5/4、1.5px #CBD8D1）。
-class _DashedBoxPainter extends CustomPainter {
-  const _DashedBoxPainter();
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final rect = Rect.fromLTWH(0.75, 0.75, size.width - 1.5, size.height - 1.5);
-    final rrect = RRect.fromRectAndRadius(rect, const Radius.circular(10));
-    canvas.drawRRect(rrect, Paint()..color = AppTokens.feedbackUploadBg);
-    final stroke = Paint()
-      ..color = AppTokens.feedbackDashBorder
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 1.5;
-    final path = Path()..addRRect(rrect);
-    for (final metric in path.computeMetrics()) {
-      var distance = 0.0;
-      while (distance < metric.length) {
-        final end = math.min(distance + 5, metric.length);
-        canvas.drawPath(metric.extractPath(distance, end), stroke);
-        distance = end + 4;
-      }
-    }
-  }
-
-  @override
-  bool shouldRepaint(_DashedBoxPainter oldDelegate) => false;
-}
-
-class _ShotThumb extends StatelessWidget {
-  const _ShotThumb({
-    super.key,
-    required this.path,
-    required this.removeLabel,
-    required this.onRemove,
-  });
-
-  final String path;
-  final String removeLabel;
-  final VoidCallback onRemove;
-
-  @override
-  Widget build(BuildContext context) {
-    return SizedBox(
-      width: 66,
-      height: 66,
-      child: Stack(
-        children: [
-          ClipRRect(
-            borderRadius: BorderRadius.circular(10),
-            child: LocalFileImage(
-              path,
-              width: 66,
-              height: 66,
-              fit: BoxFit.cover,
-              errorBuilder: (context, error, stackTrace) => Container(
-                color: AppTokens.feedbackFieldBg,
-                alignment: Alignment.center,
-                child: const Icon(
-                  Icons.broken_image_outlined,
-                  size: 20,
-                  color: AppTokens.textTertiary,
-                ),
-              ),
-            ),
-          ),
-          Positioned(
-            top: 3,
-            right: 3,
-            child: Semantics(
-              button: true,
-              label: removeLabel,
-              child: GestureDetector(
-                behavior: HitTestBehavior.opaque,
-                onTap: onRemove,
-                child: Container(
-                  width: 20,
-                  height: 20,
-                  decoration: const BoxDecoration(
-                    color: Color(0x99000000),
-                    shape: BoxShape.circle,
-                  ),
-                  child: const Icon(
-                    Icons.close_rounded,
-                    size: 13,
-                    color: Colors.white,
-                  ),
-                ),
-              ),
             ),
           ),
         ],
