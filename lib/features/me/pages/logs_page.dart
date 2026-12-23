@@ -2,7 +2,6 @@ import 'dart:async';
 
 import 'package:flutter_i18n/flutter_i18n.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:flutter_svg/flutter_svg.dart';
 
 import 'package:grain_video/core/services/app_logger.dart';
 import 'package:grain_video/core/services/log_export_service.dart';
@@ -10,6 +9,13 @@ import 'package:grain_video/core/theme/tokens.dart';
 import 'package:grain_video/core/widgets/app_dialog.dart';
 import 'package:grain_video/core/widgets/async_view.dart';
 import 'package:grain_video/features/me/widgets/logs_svgs.dart';
+import 'package:grain_video/features/me/widgets/logs_auto_scroll_toggle.dart';
+import 'package:grain_video/features/me/widgets/logs_footer_button.dart';
+import 'package:grain_video/features/me/widgets/logs_level_chip.dart';
+import 'package:grain_video/features/me/widgets/logs_log_row.dart';
+import 'package:grain_video/features/me/widgets/logs_module_chip.dart';
+import 'package:grain_video/features/me/widgets/logs_search_bar.dart';
+import 'package:grain_video/features/me/widgets/logs_table_header.dart';
 
 /// 运行日志（Figma 320:15888）：
 /// 关键词搜索 → 级别筛选（带实时计数）→ 模块筛选 + 自动滚动开关 →
@@ -135,7 +141,7 @@ class _LogsPageState extends State<LogsPage> {
             child: Column(
               children: [
                 const SizedBox(height: 2),
-                _SearchBar(
+                LogsSearchBar(
                   controller: _search,
                   focusNode: _searchFocus,
                   hint: _t('logs.searchHint'),
@@ -152,7 +158,7 @@ class _LogsPageState extends State<LogsPage> {
                   child: ListView(
                     scrollDirection: Axis.horizontal,
                     children: [
-                      _LevelChip(
+                      LogsLevelChip(
                         label: _t('logs.levelAll'),
                         count: _all.length,
                         dotColor: null,
@@ -160,7 +166,7 @@ class _LogsPageState extends State<LogsPage> {
                         onTap: () => setState(() => _level = null),
                       ),
                       const SizedBox(width: 9),
-                      _LevelChip(
+                      LogsLevelChip(
                         label: _t('logs.levelInfo'),
                         count: _levelCounts[LogLevel.info] ?? 0,
                         dotColor: AppTokens.defaultPalette.primary,
@@ -168,7 +174,7 @@ class _LogsPageState extends State<LogsPage> {
                         onTap: () => setState(() => _level = LogLevel.info),
                       ),
                       const SizedBox(width: 9),
-                      _LevelChip(
+                      LogsLevelChip(
                         label: _t('logs.levelWarn'),
                         count: _levelCounts[LogLevel.warning] ?? 0,
                         dotColor: AppTokens.logsWarnDot,
@@ -176,7 +182,7 @@ class _LogsPageState extends State<LogsPage> {
                         onTap: () => setState(() => _level = LogLevel.warning),
                       ),
                       const SizedBox(width: 9),
-                      _LevelChip(
+                      LogsLevelChip(
                         label: _t('logs.levelError'),
                         count: _levelCounts[LogLevel.error] ?? 0,
                         dotColor: AppTokens.danger,
@@ -195,14 +201,14 @@ class _LogsPageState extends State<LogsPage> {
                         child: ListView(
                           scrollDirection: Axis.horizontal,
                           children: [
-                            _ModuleChip(
+                            LogsModuleChip(
                               label: _t('logs.tagAll'),
                               selected: _tag == null,
                               onTap: () => setState(() => _tag = null),
                             ),
                             for (final tag in _tags) ...[
                               const SizedBox(width: 6),
-                              _ModuleChip(
+                              LogsModuleChip(
                                 label: tag,
                                 selected: _tag == tag,
                                 onTap: () => setState(() => _tag = tag),
@@ -221,7 +227,7 @@ class _LogsPageState extends State<LogsPage> {
                         ),
                       ),
                       const SizedBox(width: 8),
-                      _AutoScrollToggle(
+                      LogsAutoScrollToggle(
                         enabled: _autoScroll,
                         onChanged: (v) {
                           setState(() => _autoScroll = v);
@@ -250,7 +256,7 @@ class _LogsPageState extends State<LogsPage> {
                     clipBehavior: Clip.antiAlias,
                     child: Column(
                       children: [
-                        _TableHeader(
+                        LogsTableHeader(
                           timeLabel: _t('logs.colTime'),
                           levelLabel: _t('logs.colLevel'),
                           moduleLabel: _t('logs.colModule'),
@@ -278,7 +284,7 @@ class _LogsPageState extends State<LogsPage> {
                                       color: AppTokens.logsBorder,
                                     ),
                                   ),
-                                  itemBuilder: (context, i) => _LogRow(
+                                  itemBuilder: (context, i) => LogsLogRow(
                                     entry: _visible[i],
                                     striped: i.isOdd,
                                   ),
@@ -322,13 +328,13 @@ class _LogsPageState extends State<LogsPage> {
                           ),
                         ),
                         const SizedBox(width: 10),
-                        _FooterButton(
+                        LogsFooterButton(
                           label: _t('logs.clear'),
                           svg: LogsSvgs.trash,
                           onTap: () => unawaited(_confirmClear()),
                         ),
                         const SizedBox(width: 8),
-                        _FooterButton(
+                        LogsFooterButton(
                           label: _t('logs.export'),
                           svg: LogsSvgs.export,
                           primary: true,
@@ -342,462 +348,6 @@ class _LogsPageState extends State<LogsPage> {
             ),
           );
         },
-      ),
-    );
-  }
-}
-
-class _SearchBar extends StatelessWidget {
-  const _SearchBar({
-    required this.controller,
-    required this.focusNode,
-    required this.hint,
-    required this.onChanged,
-    required this.onTap,
-    required this.onClear,
-  });
-
-  final TextEditingController controller;
-  final FocusNode focusNode;
-  final String hint;
-  final ValueChanged<String> onChanged;
-  final VoidCallback onTap;
-  final VoidCallback onClear;
-
-  @override
-  Widget build(BuildContext context) {
-    return GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onTap: onTap,
-      child: Container(
-        height: 40,
-        decoration: BoxDecoration(
-          color: AppTokens.surface,
-          borderRadius: BorderRadius.circular(10),
-          border: Border.all(color: AppTokens.logsBorder),
-        ),
-        child: Row(
-          children: [
-            const SizedBox(width: 12),
-            SvgPicture.string(LogsSvgs.search, width: 14, height: 14),
-            const SizedBox(width: 6),
-            Expanded(
-              child: TextField(
-                controller: controller,
-                focusNode: focusNode,
-                onChanged: onChanged,
-                textAlignVertical: TextAlignVertical.center,
-                cursorColor: AppTokens.brandDeep,
-                style: const TextStyle(
-                  fontSize: 12.5,
-                  height: 15 / 12.5,
-                  color: AppTokens.textPrimary,
-                ),
-                decoration: InputDecoration(
-                  hintText: hint,
-                  hintStyle: const TextStyle(
-                    fontSize: 12.5,
-                    height: 15 / 12.5,
-                    color: AppTokens.textTertiary,
-                  ),
-                  border: InputBorder.none,
-                  isDense: true,
-                  contentPadding: EdgeInsets.zero,
-                ),
-              ),
-            ),
-            if (controller.text.isNotEmpty) ...[
-              const SizedBox(width: 6),
-              GestureDetector(
-                key: const Key('logs-search-clear'),
-                behavior: HitTestBehavior.opaque,
-                onTap: onClear,
-                child: const Padding(
-                  padding: EdgeInsets.all(4),
-                  child: Icon(
-                    Icons.close_rounded,
-                    size: 16,
-                    color: AppTokens.textTertiary,
-                  ),
-                ),
-              ),
-            ],
-            const SizedBox(width: 8),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _LevelChip extends StatelessWidget {
-  const _LevelChip({
-    required this.label,
-    required this.count,
-    required this.dotColor,
-    required this.selected,
-    required this.onTap,
-  });
-
-  final String label;
-  final int count;
-  final Color? dotColor;
-  final bool selected;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return InkWell(
-      borderRadius: BorderRadius.circular(15),
-      onTap: onTap,
-      child: Container(
-        height: 30,
-        padding: const EdgeInsets.symmetric(horizontal: 12),
-        decoration: BoxDecoration(
-          color: selected
-              ? Theme.of(context).colorScheme.primaryContainer
-              : AppTokens.surface,
-          borderRadius: BorderRadius.circular(15),
-          border: Border.all(
-            color: selected
-                ? Theme.of(context).colorScheme.primary
-                : AppTokens.logsBorder,
-          ),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            if (dotColor != null) ...[
-              Container(
-                width: 8,
-                height: 8,
-                decoration: BoxDecoration(
-                  color: dotColor,
-                  shape: BoxShape.circle,
-                ),
-              ),
-              const SizedBox(width: 6),
-            ],
-            Text(
-              '$label $count',
-              style: TextStyle(
-                fontSize: 11,
-                height: 13 / 11,
-                fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
-                color: selected
-                    ? AppTokens.logsInfoInk
-                    : AppTokens.textSecondary,
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _ModuleChip extends StatelessWidget {
-  const _ModuleChip({
-    required this.label,
-    required this.selected,
-    required this.onTap,
-  });
-
-  final String label;
-  final bool selected;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return InkWell(
-      borderRadius: BorderRadius.circular(14),
-      onTap: onTap,
-      child: Container(
-        height: 28,
-        padding: const EdgeInsets.symmetric(horizontal: 12),
-        decoration: BoxDecoration(
-          color: selected ? AppTokens.logsChipBg : AppTokens.surface,
-          borderRadius: BorderRadius.circular(14),
-          border: Border.all(
-            color: selected ? AppTokens.logsBorder : Colors.transparent,
-          ),
-        ),
-        child: Center(
-          child: Text(
-            label,
-            style: TextStyle(
-              fontSize: 11,
-              height: 13 / 11,
-              fontWeight: selected ? FontWeight.w500 : FontWeight.w400,
-              color: selected ? AppTokens.textPrimary : AppTokens.textTertiary,
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _AutoScrollToggle extends StatelessWidget {
-  const _AutoScrollToggle({required this.enabled, required this.onChanged});
-
-  final bool enabled;
-  final ValueChanged<bool> onChanged;
-
-  @override
-  Widget build(BuildContext context) {
-    return Semantics(
-      button: true,
-      toggled: enabled,
-      child: GestureDetector(
-        key: const Key('logs-auto-scroll-toggle'),
-        behavior: HitTestBehavior.opaque,
-        onTap: () => onChanged(!enabled),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: 4),
-          child: AnimatedContainer(
-            duration: const Duration(milliseconds: 160),
-            width: 36,
-            height: 20,
-            padding: const EdgeInsets.all(2),
-            alignment: enabled ? Alignment.centerRight : Alignment.centerLeft,
-            decoration: BoxDecoration(
-              color: enabled
-                  ? Theme.of(context).colorScheme.primary
-                  : AppTokens.feedbackToggleOff,
-              borderRadius: BorderRadius.circular(10),
-            ),
-            child: Container(
-              width: 16,
-              height: 16,
-              decoration: const BoxDecoration(
-                color: Colors.white,
-                shape: BoxShape.circle,
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _TableHeader extends StatelessWidget {
-  const _TableHeader({
-    required this.timeLabel,
-    required this.levelLabel,
-    required this.moduleLabel,
-  });
-
-  final String timeLabel;
-  final String levelLabel;
-  final String moduleLabel;
-
-  @override
-  Widget build(BuildContext context) {
-    const style = TextStyle(
-      fontSize: 11.5,
-      height: 14 / 11.5,
-      fontWeight: FontWeight.w500,
-      color: AppTokens.textTertiary,
-    );
-    return Container(
-      height: 28,
-      padding: const EdgeInsets.only(left: 12, right: 12),
-      decoration: const BoxDecoration(
-        color: AppTokens.logsHeaderBg,
-        border: Border(bottom: BorderSide(color: AppTokens.logsBorder)),
-      ),
-      child: Row(
-        children: [
-          SizedBox(width: 88, child: Text(timeLabel, style: style)),
-          SizedBox(width: 56, child: Text(levelLabel, style: style)),
-          Expanded(child: Text(moduleLabel, style: style)),
-        ],
-      ),
-    );
-  }
-}
-
-class _LogRow extends StatelessWidget {
-  const _LogRow({required this.entry, required this.striped});
-
-  final LogEntry entry;
-  final bool striped;
-
-  static const _levelInk = {
-    LogLevel.error: AppTokens.logsErrorInk,
-    LogLevel.warning: AppTokens.logsWarnInk,
-    LogLevel.info: AppTokens.logsInfoInk,
-    LogLevel.debug: AppTokens.logsDebugInk,
-  };
-
-  static const _levelBg = {
-    LogLevel.error: AppTokens.logsErrorBg,
-    LogLevel.warning: AppTokens.logsWarnBg,
-    LogLevel.info: AppTokens.logsInfoBg,
-    LogLevel.debug: AppTokens.logsDebugBg,
-  };
-
-  static String _levelLabel(LogLevel level) =>
-      level == LogLevel.warning ? 'WARN' : level.name.toUpperCase();
-
-  static String _timestamp(DateTime t) {
-    String p(int v, [int w = 2]) => v.toString().padLeft(w, '0');
-    return '${p(t.hour)}:${p(t.minute)}:${p(t.second)}.${p(t.millisecond, 3)}';
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final isError = entry.level == LogLevel.error;
-    final lines = entry.message.split('\n');
-    final headline = lines.first;
-    final detail = lines.length > 1 ? lines.skip(1).join('\n') : '';
-    return Container(
-      constraints: const BoxConstraints(minHeight: 62),
-      padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
-      color: isError
-          ? AppTokens.logsErrorRowBg
-          : (striped ? AppTokens.logsRowAltBg : AppTokens.surface),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Row(
-            children: [
-              SizedBox(
-                width: 88,
-                child: Text(
-                  _timestamp(entry.time),
-                  style: const TextStyle(
-                    fontSize: 10.5,
-                    height: 14 / 10.5,
-                    color: AppTokens.textTertiary,
-                    fontFeatures: [FontFeature.tabularFigures()],
-                  ),
-                ),
-              ),
-              SizedBox(
-                width: 56,
-                child: Align(
-                  alignment: Alignment.centerLeft,
-                  child: Container(
-                    width: 44,
-                    height: 18,
-                    alignment: Alignment.center,
-                    decoration: BoxDecoration(
-                      color: _levelBg[entry.level],
-                      borderRadius: BorderRadius.circular(6),
-                    ),
-                    child: Text(
-                      _levelLabel(entry.level),
-                      style: TextStyle(
-                        fontSize: 9.5,
-                        height: 11 / 9.5,
-                        fontWeight: FontWeight.w700,
-                        color: _levelInk[entry.level],
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-              Expanded(
-                child: Text(
-                  entry.tag,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    fontSize: 12,
-                    height: 15 / 12,
-                    fontWeight: FontWeight.w600,
-                    color: AppTokens.textPrimary,
-                  ),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 6),
-          Text(
-            headline,
-            maxLines: 2,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(
-              fontSize: 10.5,
-              height: 14 / 10.5,
-              color: isError ? AppTokens.textPrimary : AppTokens.textSecondary,
-            ),
-          ),
-          if (detail.isNotEmpty)
-            Text(
-              detail,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(
-                fontSize: 9.5,
-                height: 13 / 9.5,
-                color: AppTokens.textTertiary,
-              ),
-            ),
-        ],
-      ),
-    );
-  }
-}
-
-class _FooterButton extends StatelessWidget {
-  const _FooterButton({
-    required this.label,
-    required this.svg,
-    required this.onTap,
-    this.primary = false,
-  });
-
-  final String label;
-  final String svg;
-  final VoidCallback onTap;
-  final bool primary;
-
-  @override
-  Widget build(BuildContext context) {
-    return Material(
-      color: primary
-          ? Theme.of(context).colorScheme.primaryContainer
-          : AppTokens.surface,
-      borderRadius: BorderRadius.circular(10),
-      child: InkWell(
-        borderRadius: BorderRadius.circular(10),
-        onTap: onTap,
-        child: Container(
-          height: 40,
-          constraints: const BoxConstraints(minWidth: 44),
-          padding: const EdgeInsets.symmetric(horizontal: 12),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(10),
-            border: Border.all(
-              color: primary
-                  ? Theme.of(context).colorScheme.primary
-                  : AppTokens.logsBorder,
-            ),
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              SvgPicture.string(svg, width: 14, height: 14),
-              const SizedBox(width: 6),
-              Text(
-                label,
-                style: TextStyle(
-                  fontSize: 11,
-                  height: 13 / 11,
-                  fontWeight: primary ? FontWeight.w600 : FontWeight.w500,
-                  color: primary
-                      ? AppTokens.logsInfoInk
-                      : AppTokens.textSecondary,
-                ),
-              ),
-            ],
-          ),
-        ),
       ),
     );
   }
