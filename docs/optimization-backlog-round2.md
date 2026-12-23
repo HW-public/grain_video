@@ -190,7 +190,7 @@ P1 = 明确的用户可见问题；P2 = 设计债，排期处理。
 
 ### R2-14 数据层无变更传播机制：同一事实 4 份缓存，写后只清自己那份
 
-- **状态**：⏳ 部分完成：`refreshOnTableUpdates` 已用于 `recentWatchProvider`、`favoritesListProvider`、`watchHistoryListProvider`、`historyCacheSizeProvider`；`followsProvider`（home_providers.dart:27）与 `followsListProvider`（me_providers.dart:65）未接（`FollowsRepository` 无 `watchUpdates()`）。
+- **状态**：✅ 已完成：`refreshOnTableUpdates` 已用于 `recentWatchProvider`、`favoritesListProvider`、`watchHistoryListProvider`、`historyCacheSizeProvider`；`FollowsRepository.watchUpdates()` 已接入 `followsProvider` 与 `followsListProvider`，回归测试 `test/data/provider_freshness_test.dart`。
 - **证据**：数据层全是一次性 `select().get()`，`grep ".watch()" lib` 零命中；
   `home_providers.dart:15/20`、`me_providers.dart:45/49`、`bangumi_providers.dart:35/44`
   三套独立缓存；`home_providers.dart:110` 只 invalidate `followsProvider`，
