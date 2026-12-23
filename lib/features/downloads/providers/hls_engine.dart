@@ -3,30 +3,17 @@ import 'dart:typed_data';
 import 'package:encrypt/encrypt.dart';
 
 import 'package:grain_video/core/exceptions/app_exception.dart';
+import 'package:grain_video/features/downloads/providers/hls_media_plan.dart';
+import 'package:grain_video/features/downloads/providers/hls_segment.dart';
+
+export 'package:grain_video/features/downloads/providers/hls_media_plan.dart';
+export 'package:grain_video/features/downloads/providers/hls_segment.dart';
 
 /// HLS 下载引擎的纯函数部分（A1 拆分：与调度/IO 解耦，表驱动单测覆盖）。
 ///
 /// 覆盖：master 变体选择、媒体清单有序解析（#EXT-X-KEY 状态机）、
 /// IV 缺省推导、AES-128-CBC 解密、分段格式校验、fMP4 init 提取。
 /// 本文件禁止引入 Flutter/IO 依赖——输入文本与字节，输出计划与结果。
-
-/// HLS 分段的解析态：URL + 生效密钥（null=明文段）。
-class HlsSegment {
-  const HlsSegment({required this.url, this.keyUri, this.iv});
-
-  final String url;
-  final String? keyUri;
-  final Uint8List? iv;
-}
-
-/// 媒体清单解析结果：分段序列 + 可选 fMP4 init 段 URI（原文，未 resolve）。
-class HlsMediaPlan {
-  const HlsMediaPlan({required this.segments, this.mapInitUri});
-
-  final List<HlsSegment> segments;
-  final String? mapInitUri;
-}
-
 /// master 清单的首个变体 URI（非 master 返回 null；master 但无变体抛错）。
 String? masterVariantOf(String playlist) {
   if (!playlist.contains('#EXT-X-STREAM-INF')) return null;

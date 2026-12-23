@@ -3,10 +3,15 @@ import 'dart:convert';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:grain_video/core/services/app_logger.dart';
-import 'package:grain_video/data/db/search_history_repository.dart';
 import 'package:grain_video/extension/models.dart';
 import 'package:grain_video/extension/plugin_manager.dart';
 import 'package:grain_video/core/constants/log_tags.dart';
+import 'package:grain_video/features/search/providers/search_hit.dart';
+import 'package:grain_video/features/search/providers/source_latest.dart';
+
+export 'package:grain_video/features/search/providers/search_hit.dart';
+export 'package:grain_video/features/search/providers/search_history_notifier.dart';
+export 'package:grain_video/features/search/providers/source_latest.dart';
 
 /// 搜索页状态编排。
 ///
@@ -68,17 +73,6 @@ String emojiOf(PluginInfo info) {
   return '🧩';
 }
 
-/// 一条聚合结果：番剧条目 + 来源插件（元数据）。
-class SearchHit {
-  const SearchHit({required this.item, required this.source});
-
-  final BangumiItem item;
-  final PluginInfo source;
-
-  @override
-  String toString() => 'SearchHit(${item.title} @ ${source.name})';
-}
-
 /// 跨全部已安装插件并发 callSearch 并聚合。
 ///
 /// 单插件失败（超时/trap/解析失败）跳过，不影响其它插件结果；
@@ -118,125 +112,6 @@ final searchResultsProvider = FutureProvider.autoDispose
       }
       return [for (final g in groups) ...g];
     });
-
-/// 历史搜索：持久化在 drift `SearchHistories` 表（keyword 去重、上限 20 条），
-/// state 为内存镜像——add/clear 先乐观更新 UI 再落库。
-final searchHistoryProvider = NotifierProvider<SearchHistory, List<String>>(
-  SearchHistory.new,
-);
-
-class SearchHistory extends Notifier<List<String>> {
-  static const int maxEntries = 20;
-
-  @override
-  List<String> build() {
-    Future<void>.microtask(() async {
-      try {
-        final rows = await ref
-            .read(searchHistoryRepositoryProvider)
-            .recent(limit: maxEntries);
-        // 竞态防护：add/clear 可能先于读库完成（微任务交错），
-        // 此时 state 非空是用户写入，不能覆盖。
-        if (state.isEmpty) state = rows;
-      } on Object {
-        // 数据库不可用（测试环境）：保持空表。
-      }
-    });
-    return const [];
-  }
-
-  Future<void> add(String keyword) async {
-    final k = keyword.trim();
-    if (k.isEmpty) return;
-    // 乐观置顶。
-    state = [k, ...state.where((e) => e != k)].take(maxEntries).toList();
-    await ref.read(searchHistoryRepositoryProvider).add(k);
-  }
-
-  Future<void> clear() async {
-    state = const [];
-    await ref.read(searchHistoryRepositoryProvider).clear();
-  }
-
-  /// 删除单条（管理模式，用户拍板 2026-11-20）。
-  Future<void> remove(String keyword) async {
-    state = state.where((e) => e != keyword).toList();
-    await ref.read(searchHistoryRepositoryProvider).remove(keyword);
-  }
-}
-
-/// 源主页：该插件 latest 分页流（触底加载更多）。
-/// riverpod 3 family notifier：参数走构造函数。
-class SourceLatest extends AsyncNotifier<List<BangumiItem>> {
-  SourceLatest(this._package);
-
-  /// 以插件包名为 family key：插件重载会换新 [PluginEntry] 实例，
-  /// 用实例做 key 会泄漏 provider 并丢失缓存。
-  final String _package;
-
-  PluginEntry? _entry() => ref
-      .read(pluginManagerProvider)
-      .where((e) => e.info.package == _package)
-      .firstOrNull;
-  int _page = 1;
-
-  /// 是否可能还有下一页（上一页满员即假设有；不满即末页）。
-  bool _hasMore = false;
-  bool get hasMore => _hasMore;
-
-  /// 翻页在途闸（K-09）：滚动通知每帧都会满足触底条件，必须在这里挡住
-  /// 并发的 `callLatest`；页面侧只读 [loadingMore] 展示底部转圈。
-  bool _loadingMore = false;
-  bool get loadingMore => _loadingMore;
-
-  @override
-  Future<List<BangumiItem>> build() async {
-    _page = 1;
-    _loadingMore = false;
-    final entry = _entry();
-    if (entry == null) return const [];
-    final items = await ref
-        .read(pluginManagerProvider.notifier)
-        .callLatest(entry, 1, timeout: PluginManager.backgroundTimeout);
-    _hasMore = items.length >= 20; // 各源单页 20 条范式
-    return items;
-  }
-
-  Future<void> loadMore() async {
-    // 闸 + 末页判断放在同一个同步入口：滚动每帧调用时只有第一次进入。
-    if (_loadingMore || !_hasMore) return;
-    _loadingMore = true;
-    final nextPage = _page + 1;
-    final current = state.value ?? const <BangumiItem>[];
-    try {
-      final entry = _entry();
-      if (entry == null) return;
-      final next = await ref
-          .read(pluginManagerProvider.notifier)
-          .callLatest(entry, nextPage);
-      // 只有闸内的这次请求能推进页码（并发已被闸挡住，这里防御重建竞态）。
-      _page = nextPage;
-      _hasMore = next.length >= 20;
-      // 去重防御：重复 url 不追加。
-      final seen = current.map((e) => e.url).toSet();
-      state = AsyncData([
-        ...current,
-        ...next.where((e) => !seen.contains(e.url)),
-      ]);
-    } on Object catch (e, st) {
-      AppLogger.w(LogTag.source, 'load more failed: $_package', e);
-      // 翻页失败不能把已加载的列表整体替换成错误页：保留现有数据，
-      // 下次触底会再次尝试。
-      if (current.isEmpty) {
-        state = AsyncError(e, st);
-      } else {
-        state = AsyncData(current);
-      }
-    } finally {
-      _loadingMore = false;
-    }
-  }
-}
 
 final sourceLatestProvider =
     AsyncNotifierProvider.family<SourceLatest, List<BangumiItem>, String>(

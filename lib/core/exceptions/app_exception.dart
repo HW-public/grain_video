@@ -1,5 +1,17 @@
 import 'package:dio/dio.dart';
 
+part 'network_exception.dart';
+part 'playback_exception.dart';
+part 'plugin_circuit_open_exception.dart';
+part 'plugin_exception.dart';
+part 'plugin_permission_exception.dart';
+part 'plugin_runtime_exception.dart';
+part 'plugin_timeout_exception.dart';
+part 'plugin_update_exception.dart';
+part 'source_exception.dart';
+part 'storage_exception.dart';
+part 'unknown_exception.dart';
+
 /// 应用异常体系（core/exceptions/ 专属目录）。
 ///
 /// 设计要点：
@@ -67,62 +79,4 @@ sealed class AppException implements Exception {
     }
     return UnknownException(error.toString(), error);
   }
-}
-
-/// 网络类：dio/socket/超时归一。
-final class NetworkException extends AppException {
-  const NetworkException(super.message, [super.cause]);
-}
-
-/// 源类：源不可用——无流、HLS 清单/分段格式异常、key 方法不支持。
-final class SourceException extends AppException {
-  const SourceException(super.message, [super.cause]);
-}
-
-/// 扩展类：未安装、装载失败、沙箱 trap。
-final class PluginException extends AppException {
-  const PluginException(super.message, [super.cause]);
-}
-
-/// 扩展更新类：清单拉取/签名校验/下载/装载失败（扩展仓库页面）。
-final class PluginUpdateException extends AppException {
-  const PluginUpdateException(super.message, [super.cause]);
-}
-
-/// 插件运行超时（宿主泵超时，插件挂起）。
-final class PluginTimeoutException extends AppException {
-  const PluginTimeoutException(super.message, [super.cause]);
-}
-
-/// 插件运行失败（沙箱 trap/fuel 耗尽/ABI 不兼容/guest 逻辑错误）。
-final class PluginRuntimeException extends AppException {
-  const PluginRuntimeException(super.message, [super.cause]);
-}
-
-/// 插件被权限策略拒绝（v1 权限 v1：metadata.permissions 未覆盖目标 host）。
-///
-/// 与 [PluginRuntimeException] 区分开：这是**配置问题**（插件权限声明不全），
-/// 换源或更新扩展可解，不是插件本身崩了。
-final class PluginPermissionException extends AppException {
-  const PluginPermissionException(super.message, [super.cause]);
-}
-
-/// 插件连续 trap 触发熔断（引擎侧 circuit_open，需重载扩展才恢复）。
-final class PluginCircuitOpenException extends AppException {
-  const PluginCircuitOpenException(super.message, [super.cause]);
-}
-
-/// 播放类：mpv 起播/解码失败。
-final class PlaybackException extends AppException {
-  const PlaybackException(super.message, [super.cause]);
-}
-
-/// 存储类：数据库/文件读写。
-final class StorageException extends AppException {
-  const StorageException(super.message, [super.cause]);
-}
-
-/// 兜底：未识别错误。
-final class UnknownException extends AppException {
-  const UnknownException(super.message, [super.cause]);
 }

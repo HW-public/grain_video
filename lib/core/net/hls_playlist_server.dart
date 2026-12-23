@@ -5,6 +5,9 @@ import 'dart:io';
 import 'package:grain_video/core/services/app_logger.dart';
 import 'package:grain_video/core/net/cdn_proxy.dart';
 import 'package:grain_video/core/constants/log_tags.dart';
+import 'package:grain_video/core/net/prepared_hls.dart';
+
+export 'package:grain_video/core/net/prepared_hls.dart';
 
 /// 预取 HLS 播放列表、过滤广告断点段，再由本地 HTTP 提供给 mpv。
 ///
@@ -287,18 +290,6 @@ class _Cached {
   /// null 表示「已检查、无需本地列表」（负缓存）。
   final PreparedHls? prepared;
   final DateTime at;
-}
-
-/// 过滤/镜像后的播放列表：本地 URL + 真实总时长（EXTINF 之和）。
-class PreparedHls {
-  const PreparedHls(this.url, this.duration, {this.filtered = false});
-
-  final String url;
-  final Duration duration;
-
-  /// 是否做过广告段过滤（时间轴被改过：seek 需重开流；纯镜像列表与原始
-  /// 播放列表时间轴一致，走普通 mpv seek）。
-  final bool filtered;
 }
 
 class _FetchedPlaylist {

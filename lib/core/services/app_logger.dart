@@ -5,32 +5,17 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:path_provider/path_provider.dart';
 
-/// 应用日志级别。
-enum LogLevel { debug, info, warning, error }
+import 'package:grain_video/core/services/log_entry.dart';
+import 'package:grain_video/core/services/log_level.dart';
+
+export 'package:grain_video/core/services/log_entry.dart';
+export 'package:grain_video/core/services/log_level.dart';
 
 /// 是否把日志镜像到控制台。
 ///
 /// debug 构建恒开；release 默认关闭（避免刷屏），排查线上问题时用
 /// `--dart-define=GRAIN_LOG_CONSOLE=true` 构建即可在 logcat 看到全量日志。
 const bool _consoleMirror = bool.fromEnvironment('GRAIN_LOG_CONSOLE');
-
-/// 单条日志。
-class LogEntry {
-  const LogEntry({
-    required this.time,
-    required this.level,
-    required this.tag,
-    required this.message,
-  });
-
-  final DateTime time;
-  final LogLevel level;
-  final String tag;
-  final String message;
-
-  /// 级别徽标字母（E/W/I/D）。
-  String get levelLetter => level.name[0].toUpperCase();
-}
 
 /// 应用日志（P2 日志体系，设计帧 259:2）。
 ///

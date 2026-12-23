@@ -15,25 +15,8 @@ const _coreForbiddenTokens = [
 /// 禁止在代码/文档中出现的参考 App 名（只描述自身行为）。
 const _forbiddenNames = ['kazumi', 'miru', 'bilipai'];
 
-/// 历史遗留的多公开类型文件：新文件不得再新增多公开类型。
-const _multiTypeAllowlist = {
-  'core/exceptions/app_exception.dart',
-  'core/net/hls_playlist_server.dart',
-  'core/services/app_logger.dart',
-  'core/theme/predictive_back_page_transitions.dart',
-  'core/widgets/app_side_rail.dart',
-  'core/widgets/async_view.dart',
-  'data/db/database.dart',
-  'data/db/database.g.dart',
-  'extension/models.dart',
-  'extension/plugin_manager.dart',
-  'extension/plugin_updater.dart',
-  'features/downloads/providers/hls_engine.dart',
-  'features/extensions/providers/extensions_providers.dart',
-  'features/me/data/license_entries.dart',
-  'features/player/providers/bangumi_providers.dart',
-  'features/search/providers/search_providers.dart',
-};
+/// 历史遗留的多公开类型文件（已清空：全部类型已按一文件一公开类型拆分）。
+const _multiTypeAllowlist = <String>{};
 
 void main() {
   final lib = Directory('lib');
