@@ -1,6 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:grain_video/core/widgets/episode_list.dart';
+import 'package:grain_video/features/player/widgets/episode_list.dart';
 
 void main() {
   test('选集分组边界：每组 20，末组按实际总数截断', () {

@@ -1,6 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
-import 'package:grain_video/core/services/download_gateway.dart';
+import 'package:grain_video/data/download_gateway.dart';
 import 'package:grain_video/core/theme/tokens.dart';
 
 /// 长剧集每组集数（用户拍板 2026-12-01：20 集，分组更小、首屏更轻）。

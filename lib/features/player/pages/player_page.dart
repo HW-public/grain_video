@@ -16,7 +16,7 @@ import 'package:grain_video/core/services/system_volume.dart';
 import 'package:grain_video/core/theme/tokens.dart';
 import 'package:grain_video/core/exceptions/error_text.dart';
 import 'package:grain_video/core/settings/app_settings.dart';
-import 'package:grain_video/core/widgets/episode_list.dart';
+import 'package:grain_video/features/player/widgets/episode_list.dart';
 import 'package:grain_video/core/widgets/skeleton_pulse.dart';
 import 'package:grain_video/core/widgets/skeleton_box.dart';
 import 'package:grain_video/extension/models.dart';

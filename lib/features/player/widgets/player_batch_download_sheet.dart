@@ -5,10 +5,10 @@ import 'package:flutter_i18n/flutter_i18n.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:grain_video/core/exceptions/error_text.dart';
-import 'package:grain_video/core/services/download_gateway.dart';
+import 'package:grain_video/data/download_gateway.dart';
 import 'package:grain_video/core/theme/tokens.dart';
 import 'package:grain_video/core/widgets/app_dialog.dart';
-import 'package:grain_video/core/widgets/episode_list.dart';
+import 'package:grain_video/features/player/widgets/episode_list.dart';
 import 'package:grain_video/extension/models.dart';
 import 'package:grain_video/features/player/providers/player_providers.dart';
 import 'package:grain_video/features/player/widgets/player_ep_sheet.dart';

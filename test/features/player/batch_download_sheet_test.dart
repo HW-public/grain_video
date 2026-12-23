@@ -7,7 +7,7 @@ import 'package:flutter_localizations/flutter_localizations.dart'
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:grain_video/core/services/download_gateway.dart';
+import 'package:grain_video/data/download_gateway.dart';
 import 'package:grain_video/data/db/database.dart';
 import 'package:grain_video/data/db/database_provider.dart';
 import 'package:grain_video/data/db/favorites_repository.dart';
