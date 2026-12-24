@@ -20,6 +20,7 @@ import 'package:grain_video/features/me/pages/me_page.dart';
 import 'package:grain_video/features/me/pages/watch_history_page.dart';
 import 'package:grain_video/features/me/routes.dart';
 import 'package:grain_video/features/me/widgets/theme_preview_card.dart';
+import 'package:grain_video/features/me/widgets/me_portrait_body.dart';
 import 'package:grain_video/features/me/widgets/selected_check_badge.dart';
 import 'package:grain_video/features/player/providers/bangumi_providers.dart';
 import 'package:grain_video/router.dart';
@@ -68,15 +69,13 @@ void main() {
   setUp(() => db = AppDatabase.forTesting(NativeDatabase.memory()));
   tearDown(() => db.close());
 
-  testWidgets('me page matches 21:20 frame: header, tabs, settings rows, nav', (
-    tester,
-  ) async {
+  testWidgets('me page 竖屏按 286:316 渲染头部、统计卡、继续观看与六行设置', (tester) async {
     await tester.pumpWidget(_buildApp(initialLocation: MeRoutes.page));
     await tester.pumpAndSettle();
 
     expect(find.byType(MePage), findsOneWidget);
 
-    // 头部：昵称 + 副标。
+    // 头部：昵称。
     expect(
       find.text(
         FlutterI18n.translate(
@@ -87,15 +86,19 @@ void main() {
       findsOneWidget,
     );
 
-    // 分段器三项：收藏 / 历史 / 下载（矢量 icon + 文字，断言文字）。
-    for (final tab in ['收藏', '历史', '下载']) {
+    // 三格统计卡：我的收藏 / 观看历史 / 离线下载。
+    for (final tab in ['我的收藏', '观看历史', '离线下载']) {
       expect(find.text(tab), findsOneWidget, reason: tab);
     }
+    expect(find.text('查看全部'), findsNWidgets(3));
 
-    // 设置列表（帧五行）。emoji 与标签是两个 Text，这里断言标签文本。
-    for (final label in ['扩展管理', '外观', '网络代理', '缓存清理', '关于']) {
+    // 设置卡六行（含运行日志）。
+    for (final label in ['扩展管理', '外观', '网络代理', '缓存清理', '运行日志', '关于']) {
       expect(find.text(label), findsOneWidget, reason: label);
     }
+    expect(find.text('继续观看'), findsOneWidget);
+    expect(find.text('数据概览'), findsOneWidget);
+    expect(find.text('通用与设置'), findsOneWidget);
 
     // 底部导航（当前项 = 我的，index 2），由外壳统一挂载。
     expect(find.byType(AppBottomNav), findsOneWidget);
@@ -115,7 +118,7 @@ void main() {
     await tester.pumpAndSettle();
 
     // 新结构（帧 223:28~30）：三格入口卡点击进独立列表页（帧内不再嵌预览）。
-    await tester.tap(find.text('历史'));
+    await tester.tap(find.text('观看历史'));
     await tester.pumpAndSettle();
 
     expect(find.byType(WatchHistoryPage), findsOneWidget);
@@ -142,7 +145,7 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    expect(find.text('0 ›'), findsNWidgets(2));
+    expect(find.text('0'), findsNWidgets(2));
 
     final container = ProviderScope.containerOf(
       tester.element(find.byType(MePage)),
@@ -168,8 +171,39 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('1 ›'), findsNWidgets(2));
+    expect(find.text('1'), findsNWidgets(2));
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('手机竖屏 390×844 渲染 286:316 布局无溢出', (tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await WatchHistoryRepository(db).saveProgress(
+      sourcePackage: 'pkg',
+      bangumiUrl: 'https://example.com/1',
+      title: '测试番剧名称较长时省略',
+      episodeUrl: 'ep-1',
+      episodeTitle: '第 12 集',
+      positionMs: 558000,
+      durationMs: 1320000,
+    );
+    await tester.pumpWidget(
+      _buildApp(
+        initialLocation: MeRoutes.page,
+        overrides: [
+          installedPluginPackagesProvider.overrideWithValue({'pkg'}),
+        ],
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byType(MePortraitBody), findsOneWidget);
+    expect(tester.takeException(), isNull);
+
+    // 设置行右侧值右对齐：与 chevron 之间仅留 8px，右边缘距屏幕右边 50px（16 边距 + 10 内边距 + 16 箭头 + 8 间距）。
+    final valueRight = tester.getTopRight(find.text('未开启')).dx;
+    expect(valueRight, closeTo(390 - 50, 1));
   });
 
   testWidgets('收藏与观看历史页支持空态下拉刷新', (tester) async {
