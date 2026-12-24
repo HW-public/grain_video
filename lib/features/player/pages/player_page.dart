@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:screen_brightness/screen_brightness.dart';
 
+import 'package:grain_video/core/layout/breakpoints.dart';
 import 'package:grain_video/core/services/app_logger.dart';
 import 'package:grain_video/core/services/player_av_session.dart';
 import 'package:grain_video/core/services/system_volume.dart';
@@ -108,8 +109,6 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
       vsync: this,
       duration: const Duration(milliseconds: 320),
     );
-    // 虚拟旋转全屏：播放页全程锁竖屏，横屏全屏由内容旋转实现。
-    unawaited(_setOrientations(const [DeviceOrientation.portraitUp]));
     // 播放页依赖边到边布局：内容铺到状态栏下，再用实体黑条占住
     // 状态栏高度（Android 15+ 忽略 statusBarColor）。真机上若窗口仍是
     // 旧版「状态栏不覆盖内容」布局，MediaQuery.padding.top 为 0，黑条
@@ -137,6 +136,26 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
       // 不阻塞起播（测试环境无平台通道时静默跳过）。
       unawaited(_captureInitialAvState());
     });
+  }
+
+  bool _orientationApplied = false;
+  bool _lockPortrait = true;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_orientationApplied) return;
+    _orientationApplied = true;
+    // 手机：锁竖屏，横屏全屏由内容虚拟旋转实现；平板：不锁方向交还系统，
+    // 否则横持平板进播放页退出后会被 portraitUp 锁成竖屏窗口（两侧留白）。
+    _lockPortrait = Breakpoints.isHandset(MediaQuery.sizeOf(context));
+    unawaited(
+      _setOrientations(
+        _lockPortrait
+            ? const [DeviceOrientation.portraitUp]
+            : const <DeviceOrientation>[],
+      ),
+    );
   }
 
   Future<void> _captureInitialAvState() async {
@@ -364,12 +383,16 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
       _immersive = false;
       _virtualRotate = false;
     });
-    // 横屏源：转回竖屏（系统旋转动画），竖屏源只恢复系统栏。
+    // 手机转回竖屏；平板解锁交还系统（不强制转竖屏）。
     await _restoreOrientations();
   }
 
   Future<void> _restoreOrientations() async {
-    await _setOrientations(const [DeviceOrientation.portraitUp]);
+    await _setOrientations(
+      _lockPortrait
+          ? const [DeviceOrientation.portraitUp]
+          : const <DeviceOrientation>[],
+    );
     // 退出全屏后恢复全应用的边到边模式（首页 SafeArea / 播放页状态栏
     // 留白都以此为前提）；用 manual 会退回旧布局。
     await SystemChrome.setEnabledSystemUIMode(
@@ -526,8 +549,12 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
                 immersive: true,
                 controlsVisible: _controlsVisible,
                 onToggleControls: _toggleControls,
-                onBack: () => unawaited(_exitImmersive()),
-                onFullscreen: () => unawaited(_exitImmersive()),
+                onBack: _immersive
+                    ? () => unawaited(_exitImmersive())
+                    : () => Navigator.of(context).maybePop(),
+                onFullscreen: _immersive
+                    ? () => unawaited(_exitImmersive())
+                    : null,
               ),
             ),
           ),

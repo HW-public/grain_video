@@ -22,6 +22,11 @@ abstract final class Breakpoints {
 
   static WindowSizeClass of(BuildContext context) =>
       fromWidth(MediaQuery.sizeOf(context).width);
+
+  /// 是否手机（短边 < 600dp）：最短边与旋转方向无关，手机横屏 844×390
+  /// 仍判手机、平板竖屏 768×1024 判平板。用于方向锁定等「设备形态」判断，
+  /// 与只看宽度的 [fromWidth]（导航形态）区分。
+  static bool isHandset(Size size) => size.shortestSide < mediumMin;
 }
 
 /// 海报瀑布流的列宽策略：按目标卡宽算列数，窄屏保底 2 列。

@@ -1,3 +1,4 @@
+import 'package:material_ui/material_ui.dart' show Size;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:grain_video/core/layout/breakpoints.dart';
 
@@ -18,6 +19,13 @@ void main() {
       expect(Breakpoints.fromWidth(840), WindowSizeClass.expanded);
       expect(Breakpoints.fromWidth(1024), WindowSizeClass.expanded);
       expect(Breakpoints.fromWidth(1440), WindowSizeClass.expanded);
+    });
+
+    test('isHandset 按最短边判断，与横竖屏旋转无关', () {
+      expect(Breakpoints.isHandset(const Size(390, 844)), isTrue);
+      expect(Breakpoints.isHandset(const Size(844, 390)), isTrue);
+      expect(Breakpoints.isHandset(const Size(768, 1024)), isFalse);
+      expect(Breakpoints.isHandset(const Size(1024, 768)), isFalse);
     });
   });
 
