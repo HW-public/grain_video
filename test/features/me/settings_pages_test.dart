@@ -197,4 +197,59 @@ void main() {
     expect(find.text('代理未开启'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets('平板横屏 1194×834 网络代理按 312:2088 双列排布且可正常配置', (tester) async {
+    tester.view.physicalSize = const Size(1194, 834);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await tester.pumpWidget(_buildApp(initialLocation: MeRoutes.settingsProxy));
+    await tester.pumpAndSettle();
+
+    final leftCard = find
+        .ancestor(of: find.text('启用代理'), matching: find.byType(Material))
+        .first;
+    final rightCard = find
+        .ancestor(of: find.text('连接状态'), matching: find.byType(Container))
+        .first;
+    expect(tester.getSize(leftCard), const Size(700, 430));
+    expect(tester.getTopLeft(leftCard).dx, closeTo(24, 0.5));
+    expect(tester.getSize(rightCard), const Size(422, 430));
+    expect(tester.getTopLeft(rightCard).dx, closeTo(748, 0.5));
+    expect(
+      tester.getTopLeft(rightCard).dy,
+      closeTo(tester.getTopLeft(leftCard).dy, 0.5),
+    );
+    expect(find.text('代理仅用于扩展的网络请求与在线播放，不会影响本地收藏与历史数据。'), findsOneWidget);
+
+    await tester.tap(find.byType(Switch));
+    await tester.pumpAndSettle();
+    final inputs = find.byType(TextField);
+    await tester.enterText(inputs.at(0), '10.43.28.12');
+    await tester.enterText(inputs.at(1), '7890');
+    await tester.pumpAndSettle();
+    expect(find.text('代理已开启 · HTTP 10.43.28.12:7890'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('平板横屏矮窗口（1066×600）网络代理双列一屏放下且无溢出', (tester) async {
+    tester.view.physicalSize = const Size(1066, 600);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await tester.pumpWidget(_buildApp(initialLocation: MeRoutes.settingsProxy));
+    await tester.pumpAndSettle();
+
+    final rightCard = find
+        .ancestor(of: find.text('连接状态'), matching: find.byType(Container))
+        .first;
+    final leftCard = find
+        .ancestor(of: find.text('启用代理'), matching: find.byType(Material))
+        .first;
+    expect(tester.getBottomLeft(leftCard).dy, lessThanOrEqualTo(600));
+    expect(tester.getBottomLeft(rightCard).dy, lessThanOrEqualTo(600));
+    expect(tester.takeException(), isNull);
+  });
 }

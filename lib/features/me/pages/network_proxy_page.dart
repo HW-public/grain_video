@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_i18n/flutter_i18n.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:grain_video/core/layout/breakpoints.dart';
 import 'package:grain_video/core/settings/proxy_config.dart';
 import 'package:grain_video/core/settings/proxy_setting.dart';
 import 'package:grain_video/core/settings/palette_setting.dart';
@@ -50,10 +51,171 @@ class _NetworkProxyPageState extends ConsumerState<NetworkProxyPage> {
         );
   }
 
+  static bool _isTabletLandscape(BuildContext context) {
+    final size = MediaQuery.sizeOf(context);
+    return MediaQuery.orientationOf(context) == Orientation.landscape &&
+        !Breakpoints.isHandset(size) &&
+        Breakpoints.fromWidth(size.width) == WindowSizeClass.expanded;
+  }
+
+  Widget _buildProxyCard(
+    BuildContext context,
+    AppPalette palette,
+    ProxyConfig cfg,
+  ) {
+    return Material(
+      color: Theme.of(context).colorScheme.surface,
+      borderRadius: BorderRadius.circular(AppTokens.radiusCard),
+      clipBehavior: Clip.antiAlias,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(24, 22, 24, 24),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            SizedBox(
+              height: 34,
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      FlutterI18n.translate(context, 'me.proxyEnable'),
+                      style: const TextStyle(
+                        fontSize: 15,
+                        height: 18 / 15,
+                        fontWeight: FontWeight.w600,
+                        color: AppTokens.textPrimary,
+                      ),
+                    ),
+                  ),
+                  SwitchTheme(
+                    data: SwitchThemeData(
+                      trackOutlineColor: const WidgetStatePropertyAll(
+                        Colors.transparent,
+                      ),
+                      trackColor: WidgetStateProperty.resolveWith(
+                        (states) => states.contains(WidgetState.selected)
+                            ? palette.primary
+                            : AppTokens.wireTrack,
+                      ),
+                      thumbColor: const WidgetStatePropertyAll(
+                        AppTokens.surface,
+                      ),
+                    ),
+                    child: Switch(
+                      value: cfg.enabled,
+                      onChanged: (v) => _save(enabled: v),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 16),
+            const Divider(height: 1, thickness: 1, color: AppTokens.divider),
+            const SizedBox(height: 20),
+            _FieldLabel(FlutterI18n.translate(context, 'me.proxyType')),
+            const SizedBox(height: 12),
+            _TypeRow(
+              label: 'HTTP',
+              selected: cfg.mode == 'http',
+              onTap: () => _save(mode: 'http'),
+            ),
+            const SizedBox(height: 14),
+            _TypeRow(
+              label: 'SOCKS5',
+              selected: cfg.mode == 'socks5',
+              onTap: () => _save(mode: 'socks5'),
+            ),
+            const SizedBox(height: 24),
+            _FieldLabel(FlutterI18n.translate(context, 'me.proxyHost')),
+            const SizedBox(height: 10),
+            _ProxyInput(
+              controller: _host,
+              hint: '10.43.28.12',
+              pageBg: palette.pageBg,
+              keyboardType: TextInputType.url,
+              onChanged: (_) => _save(),
+            ),
+            const SizedBox(height: 20),
+            _FieldLabel(FlutterI18n.translate(context, 'me.proxyPort')),
+            const SizedBox(height: 10),
+            _ProxyInput(
+              controller: _port,
+              hint: '7890',
+              pageBg: palette.pageBg,
+              keyboardType: TextInputType.number,
+              inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+              onChanged: (_) => _save(),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildLandscapeBody(
+    BuildContext context,
+    AppPalette palette,
+    ProxyConfig cfg,
+  ) {
+    return ListView(
+      physics: const AlwaysScrollableScrollPhysics(),
+      padding: const EdgeInsets.fromLTRB(24, 16, 24, 24),
+      children: [
+        Text(
+          FlutterI18n.translate(context, 'me.proxySubtitle'),
+          style: const TextStyle(
+            fontSize: 13,
+            height: 16 / 13,
+            color: AppTokens.textTertiary,
+          ),
+        ),
+        const SizedBox(height: 24),
+        SizedBox(
+          height: 430,
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Expanded(
+                flex: 700,
+                child: _buildProxyCard(context, palette, cfg),
+              ),
+              const SizedBox(width: 24),
+              Expanded(
+                flex: 422,
+                child: _StatusCard(cfg: cfg, palette: palette, landscape: true),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final palette = ref.watch(paletteProvider);
     final cfg = ref.watch(proxyProvider);
+
+    if (_isTabletLandscape(context)) {
+      return Scaffold(
+        appBar: AppBar(
+          backgroundColor: Colors.transparent,
+          elevation: 0,
+          scrolledUnderElevation: 0,
+          toolbarHeight: 52,
+          titleSpacing: 0,
+          title: Text(
+            FlutterI18n.translate(context, 'me.proxyTitle'),
+            style: const TextStyle(
+              fontSize: 18,
+              fontWeight: FontWeight.w700,
+              color: AppTokens.textPrimary,
+            ),
+          ),
+        ),
+        body: _buildLandscapeBody(context, palette, cfg),
+      );
+    }
 
     return Scaffold(
       appBar: AppBar(
@@ -76,97 +238,7 @@ class _NetworkProxyPageState extends ConsumerState<NetworkProxyPage> {
             ),
           ),
           const SizedBox(height: 24),
-          Material(
-            color: Theme.of(context).colorScheme.surface,
-            borderRadius: BorderRadius.circular(AppTokens.radiusCard),
-            clipBehavior: Clip.antiAlias,
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(24, 22, 24, 24),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  SizedBox(
-                    height: 34,
-                    child: Row(
-                      children: [
-                        Expanded(
-                          child: Text(
-                            FlutterI18n.translate(context, 'me.proxyEnable'),
-                            style: const TextStyle(
-                              fontSize: 15,
-                              height: 18 / 15,
-                              fontWeight: FontWeight.w600,
-                              color: AppTokens.textPrimary,
-                            ),
-                          ),
-                        ),
-                        SwitchTheme(
-                          data: SwitchThemeData(
-                            trackOutlineColor: const WidgetStatePropertyAll(
-                              Colors.transparent,
-                            ),
-                            trackColor: WidgetStateProperty.resolveWith(
-                              (states) => states.contains(WidgetState.selected)
-                                  ? palette.primary
-                                  : AppTokens.wireTrack,
-                            ),
-                            thumbColor: const WidgetStatePropertyAll(
-                              AppTokens.surface,
-                            ),
-                          ),
-                          child: Switch(
-                            value: cfg.enabled,
-                            onChanged: (v) => _save(enabled: v),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: 16),
-                  const Divider(
-                    height: 1,
-                    thickness: 1,
-                    color: AppTokens.divider,
-                  ),
-                  const SizedBox(height: 20),
-                  _FieldLabel(FlutterI18n.translate(context, 'me.proxyType')),
-                  const SizedBox(height: 12),
-                  _TypeRow(
-                    label: 'HTTP',
-                    selected: cfg.mode == 'http',
-                    onTap: () => _save(mode: 'http'),
-                  ),
-                  const SizedBox(height: 14),
-                  _TypeRow(
-                    label: 'SOCKS5',
-                    selected: cfg.mode == 'socks5',
-                    onTap: () => _save(mode: 'socks5'),
-                  ),
-                  const SizedBox(height: 24),
-                  _FieldLabel(FlutterI18n.translate(context, 'me.proxyHost')),
-                  const SizedBox(height: 10),
-                  _ProxyInput(
-                    controller: _host,
-                    hint: '10.43.28.12',
-                    pageBg: palette.pageBg,
-                    keyboardType: TextInputType.url,
-                    onChanged: (_) => _save(),
-                  ),
-                  const SizedBox(height: 20),
-                  _FieldLabel(FlutterI18n.translate(context, 'me.proxyPort')),
-                  const SizedBox(height: 10),
-                  _ProxyInput(
-                    controller: _port,
-                    hint: '7890',
-                    pageBg: palette.pageBg,
-                    keyboardType: TextInputType.number,
-                    inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                    onChanged: (_) => _save(),
-                  ),
-                ],
-              ),
-            ),
-          ),
+          _buildProxyCard(context, palette, cfg),
           const SizedBox(height: 20),
           _StatusCard(cfg: cfg, palette: palette),
         ],
@@ -314,10 +386,15 @@ class _ProxyInput extends StatelessWidget {
 }
 
 class _StatusCard extends StatelessWidget {
-  const _StatusCard({required this.cfg, required this.palette});
+  const _StatusCard({
+    required this.cfg,
+    required this.palette,
+    this.landscape = false,
+  });
 
   final ProxyConfig cfg;
   final AppPalette palette;
+  final bool landscape;
 
   @override
   Widget build(BuildContext context) {
@@ -334,13 +411,40 @@ class _StatusCard extends StatelessWidget {
             context,
             cfg.enabled ? 'me.proxyStatusInvalid' : 'me.proxyStatusOff',
           );
+    final statusRow = Padding(
+      padding: const EdgeInsets.only(left: 2),
+      child: Row(
+        children: [
+          Container(
+            width: 10,
+            height: 10,
+            decoration: BoxDecoration(
+              color: active ? palette.primary : AppTokens.controlBorder,
+              shape: BoxShape.circle,
+            ),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              statusText,
+              style: TextStyle(
+                fontSize: 13,
+                height: 16 / 13,
+                fontWeight: FontWeight.w500,
+                color: active ? AppTokens.brandDeep : AppTokens.textSecondary,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
     return Container(
       width: double.infinity,
       decoration: BoxDecoration(
         color: Theme.of(context).colorScheme.surface,
         borderRadius: BorderRadius.circular(AppTokens.radiusCard),
       ),
-      padding: const EdgeInsets.fromLTRB(24, 24, 16, 20),
+      padding: EdgeInsets.fromLTRB(24, 24, landscape ? 24 : 16, 20),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -362,45 +466,31 @@ class _StatusCard extends StatelessWidget {
               ),
             ],
           ),
-          const SizedBox(height: 20),
-          Padding(
-            padding: const EdgeInsets.only(left: 2),
-            child: Row(
-              children: [
-                Container(
-                  width: 10,
-                  height: 10,
-                  decoration: BoxDecoration(
-                    color: active ? palette.primary : AppTokens.controlBorder,
-                    shape: BoxShape.circle,
-                  ),
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Text(
-                    statusText,
-                    style: TextStyle(
-                      fontSize: 13,
-                      height: 16 / 13,
-                      fontWeight: FontWeight.w500,
-                      color: active
-                          ? AppTokens.brandDeep
-                          : AppTokens.textSecondary,
-                    ),
-                  ),
-                ),
-              ],
+          SizedBox(height: landscape ? 22 : 20),
+          statusRow,
+          if (landscape) ...[
+            const SizedBox(height: 30),
+            const Divider(height: 1, thickness: 1, color: AppTokens.divider),
+            const SizedBox(height: 23),
+            Text(
+              FlutterI18n.translate(context, 'me.proxyScopeHint'),
+              style: const TextStyle(
+                fontSize: 12.5,
+                height: 15 / 12.5,
+                color: AppTokens.textSecondary,
+              ),
             ),
-          ),
-          const SizedBox(height: 14),
-          Text(
-            FlutterI18n.translate(context, 'me.proxyScopeHint'),
-            style: const TextStyle(
-              fontSize: 11,
-              height: 14 / 11,
-              color: AppTokens.textSecondary,
+          ] else ...[
+            const SizedBox(height: 14),
+            Text(
+              FlutterI18n.translate(context, 'me.proxyScopeHint'),
+              style: const TextStyle(
+                fontSize: 11,
+                height: 14 / 11,
+                color: AppTokens.textSecondary,
+              ),
             ),
-          ),
+          ],
         ],
       ),
     );
