@@ -199,4 +199,50 @@ void main() {
     await tester.pump(const Duration(seconds: 3));
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets('平板横屏 1194×834 按设计稿使用居中搜索框与双列 76 高卡片', (tester) async {
+    tester.view.physicalSize = const Size(1194, 834);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final releases = [
+      _release('demo.pkg', name: '演示源', version: '1.2.0', site: 'demo.com'),
+      _release('other.pkg', name: '另一个源', version: '2.0.0', site: 'other.com'),
+      _release('third.pkg', name: '第三个源', version: '1.0.0', site: 'third.com'),
+    ];
+    await tester.pumpWidget(
+      _buildApp([
+        pluginManagerProvider.overrideWith(() => _FakeManager(const [])),
+        repoManifestProvider.overrideWith((ref) async => releases),
+        pendingUpdatesProvider.overrideWith(() => _FakePending(const {})),
+      ]),
+    );
+    await tester.pumpAndSettle();
+
+    // 搜索框 720×44 居中，左右留白 (1194-720)/2 = 237。
+    final searchBox = find
+        .ancestor(of: find.byType(TextField), matching: find.byType(Container))
+        .first;
+    expect(tester.getSize(searchBox), const Size(720, 44));
+    expect(tester.getTopLeft(searchBox).dx, closeTo(237, 0.5));
+
+    final left1 = tester.getTopLeft(find.text('演示源'));
+    final right1 = tester.getTopLeft(find.text('另一个源'));
+    final left2 = tester.getTopLeft(find.text('第三个源'));
+    // 卡内边距 16 + 图标 40 + 间距 16 = 72；左右列 x 起点 24 / 609。
+    expect(left1.dx, closeTo(96, 0.5));
+    expect(right1.dx, closeTo(681, 0.5));
+    expect(right1.dy, closeTo(left1.dy, 0.5));
+    // 行距：76 卡高 + 12 间隔 = 88。
+    expect(left2.dx, closeTo(96, 0.5));
+    expect(left2.dy - left1.dy, closeTo(88, 0.5));
+
+    await tester.enterText(find.byType(TextField), '第三个');
+    await tester.pumpAndSettle();
+    expect(find.text('演示源'), findsNothing);
+    expect(find.text('第三个源'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await tester.pump(const Duration(seconds: 3));
+  });
 }

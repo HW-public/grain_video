@@ -5,6 +5,7 @@ import 'package:flutter_i18n/flutter_i18n.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:grain_video/core/exceptions/error_text.dart';
+import 'package:grain_video/core/layout/breakpoints.dart';
 import 'package:grain_video/core/services/app_logger.dart';
 import 'package:grain_video/core/theme/tokens.dart';
 import 'package:grain_video/core/widgets/app_dialog.dart';
@@ -93,16 +94,42 @@ class _ExtensionsRepoPageState extends ConsumerState<ExtensionsRepoPage> {
     }
   }
 
+  static bool _isTabletLandscape(BuildContext context) {
+    final size = MediaQuery.sizeOf(context);
+    return MediaQuery.orientationOf(context) == Orientation.landscape &&
+        !Breakpoints.isHandset(size) &&
+        Breakpoints.fromWidth(size.width) == WindowSizeClass.expanded;
+  }
+
   @override
   Widget build(BuildContext context) {
     final manifest = ref.watch(repoManifestProvider);
     final installed = ref.watch(pluginManagerProvider);
     final pending = ref.watch(pendingUpdatesProvider);
+    final landscape = _isTabletLandscape(context);
 
     return Scaffold(
-      appBar: AppBar(
-        title: Text(FlutterI18n.translate(context, 'extensions.repoTitle')),
-      ),
+      appBar: landscape
+          ? AppBar(
+              backgroundColor: Colors.transparent,
+              elevation: 0,
+              scrolledUnderElevation: 0,
+              toolbarHeight: 52,
+              titleSpacing: 0,
+              title: Text(
+                FlutterI18n.translate(context, 'extensions.repoTitle'),
+                style: TextStyle(
+                  fontSize: 18,
+                  fontWeight: FontWeight.w700,
+                  color: Theme.of(context).colorScheme.onSurface,
+                ),
+              ),
+            )
+          : AppBar(
+              title: Text(
+                FlutterI18n.translate(context, 'extensions.repoTitle'),
+              ),
+            ),
       body: ValueListenableBuilder<TextEditingValue>(
         valueListenable: _queryController,
         // 搜索框与列表都要读关键词，必须由同一个 builder 包住：
@@ -112,85 +139,20 @@ class _ExtensionsRepoPageState extends ConsumerState<ExtensionsRepoPage> {
           return Column(
             children: [
               Padding(
-                padding: const EdgeInsets.fromLTRB(
-                  AppTokens.space4,
-                  AppTokens.space2,
-                  AppTokens.space4,
-                  AppTokens.space3,
-                ),
+                padding: landscape
+                    ? const EdgeInsets.fromLTRB(24, AppTokens.space2, 24, 16)
+                    : const EdgeInsets.fromLTRB(
+                        AppTokens.space4,
+                        AppTokens.space2,
+                        AppTokens.space4,
+                        AppTokens.space3,
+                      ),
                 // 与搜索页 .searchbar 同范式：白底 pill 高 44、圆角 22、
                 // 无描边无阴影，边框交给默认 InputDecoration 会显脏。
-                child: Container(
-                  height: 44,
-                  decoration: BoxDecoration(
-                    color: Theme.of(context).colorScheme.surface,
-                    borderRadius: BorderRadius.circular(22),
-                  ),
-                  child: Row(
-                    children: [
-                      Padding(
-                        padding: const EdgeInsets.only(left: AppTokens.space4),
-                        child: Icon(
-                          Icons.search,
-                          size: 18,
-                          color: Theme.of(
-                            context,
-                          ).colorScheme.onSurface.withValues(alpha: 0.45),
-                        ),
-                      ),
-                      Expanded(
-                        child: TextField(
-                          controller: _queryController,
-                          textInputAction: TextInputAction.search,
-                          style: TextStyle(
-                            fontSize: 13,
-                            fontWeight: FontWeight.w400,
-                            color: Theme.of(
-                              context,
-                            ).colorScheme.onSurface.withValues(alpha: 0.65),
-                          ),
-                          cursorColor: Theme.of(context).colorScheme.primary,
-                          cursorWidth: 2,
-                          decoration: InputDecoration(
-                            isDense: true,
-                            contentPadding: const EdgeInsets.symmetric(
-                              horizontal: AppTokens.space2,
-                            ),
-                            border: InputBorder.none,
-                            hintText: FlutterI18n.translate(
-                              context,
-                              'extensions.repoSearchHint',
-                            ),
-                            hintStyle: TextStyle(
-                              fontSize: 13,
-                              fontWeight: FontWeight.w400,
-                              color: Theme.of(
-                                context,
-                              ).colorScheme.onSurface.withValues(alpha: 0.65),
-                            ),
-                          ),
-                        ),
-                      ),
-                      // 有内容时显示清除 ×（实时过滤，无需提交按钮）。
-                      if (query.isNotEmpty)
-                        GestureDetector(
-                          onTap: _queryController.clear,
-                          child: Padding(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: AppTokens.space2,
-                            ),
-                            child: Icon(
-                              Icons.cancel,
-                              size: 16,
-                              color: Theme.of(
-                                context,
-                              ).colorScheme.onSurface.withValues(alpha: 0.45),
-                            ),
-                          ),
-                        ),
-                      const SizedBox(width: AppTokens.space2),
-                    ],
-                  ),
+                child: _SearchPill(
+                  controller: _queryController,
+                  query: query,
+                  maxWidth: landscape ? 720 : double.infinity,
                 ),
               ),
               Expanded(
@@ -236,6 +198,48 @@ class _ExtensionsRepoPageState extends ConsumerState<ExtensionsRepoPage> {
                       final installedPkgs = installed
                           .map((e) => e.info.package)
                           .toSet();
+                      _RepoCard cardFor(PluginRelease release) {
+                        final isInstalled = installedPkgs.contains(
+                          release.package,
+                        );
+                        return _RepoCard(
+                          release: release,
+                          installed: isInstalled,
+                          // pendingUpdates 含未安装项：只有已安装才算可更新。
+                          updatable:
+                              isInstalled &&
+                              pending.containsKey(release.package),
+                          landscape: landscape,
+                          onInstall: () => _install(release),
+                        );
+                      }
+
+                      if (landscape) {
+                        final rowCount = (visible.length + 1) ~/ 2;
+                        return ListView.separated(
+                          physics: const AlwaysScrollableScrollPhysics(),
+                          padding: const EdgeInsets.fromLTRB(24, 0, 24, 24),
+                          itemCount: rowCount,
+                          separatorBuilder: (_, _) =>
+                              const SizedBox(height: 12),
+                          itemBuilder: (context, row) {
+                            final left = visible[row * 2];
+                            final rightIndex = row * 2 + 1;
+                            return Row(
+                              children: [
+                                Expanded(child: cardFor(left)),
+                                const SizedBox(width: 24),
+                                Expanded(
+                                  child: rightIndex < visible.length
+                                      ? cardFor(visible[rightIndex])
+                                      : const SizedBox.shrink(),
+                                ),
+                              ],
+                            );
+                          },
+                        );
+                      }
+
                       return ListView.separated(
                         physics: const AlwaysScrollableScrollPhysics(),
                         padding: const EdgeInsets.fromLTRB(
@@ -247,21 +251,8 @@ class _ExtensionsRepoPageState extends ConsumerState<ExtensionsRepoPage> {
                         itemCount: visible.length,
                         separatorBuilder: (_, _) =>
                             const SizedBox(height: AppTokens.space3),
-                        itemBuilder: (context, index) {
-                          final release = visible[index];
-                          final isInstalled = installedPkgs.contains(
-                            release.package,
-                          );
-                          return _RepoCard(
-                            release: release,
-                            installed: isInstalled,
-                            // pendingUpdates 含未安装项：只有已安装才算可更新。
-                            updatable:
-                                isInstalled &&
-                                pending.containsKey(release.package),
-                            onInstall: () => _install(release),
-                          );
-                        },
+                        itemBuilder: (context, index) =>
+                            cardFor(visible[index]),
                       );
                     },
                   ),
@@ -275,6 +266,99 @@ class _ExtensionsRepoPageState extends ConsumerState<ExtensionsRepoPage> {
   }
 }
 
+class _SearchPill extends StatelessWidget {
+  const _SearchPill({
+    required this.controller,
+    required this.query,
+    required this.maxWidth,
+  });
+
+  final TextEditingController controller;
+  final String query;
+  final double maxWidth;
+
+  @override
+  Widget build(BuildContext context) {
+    return Center(
+      child: ConstrainedBox(
+        constraints: BoxConstraints(maxWidth: maxWidth),
+        child: Container(
+          height: 44,
+          decoration: BoxDecoration(
+            color: Theme.of(context).colorScheme.surface,
+            borderRadius: BorderRadius.circular(22),
+          ),
+          child: Row(
+            children: [
+              Padding(
+                padding: const EdgeInsets.only(left: AppTokens.space4),
+                child: Icon(
+                  Icons.search,
+                  size: 18,
+                  color: Theme.of(
+                    context,
+                  ).colorScheme.onSurface.withValues(alpha: 0.45),
+                ),
+              ),
+              Expanded(
+                child: TextField(
+                  controller: controller,
+                  textInputAction: TextInputAction.search,
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w400,
+                    color: Theme.of(
+                      context,
+                    ).colorScheme.onSurface.withValues(alpha: 0.65),
+                  ),
+                  cursorColor: Theme.of(context).colorScheme.primary,
+                  cursorWidth: 2,
+                  decoration: InputDecoration(
+                    isDense: true,
+                    contentPadding: const EdgeInsets.symmetric(
+                      horizontal: AppTokens.space2,
+                    ),
+                    border: InputBorder.none,
+                    hintText: FlutterI18n.translate(
+                      context,
+                      'extensions.repoSearchHint',
+                    ),
+                    hintStyle: TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w400,
+                      color: Theme.of(
+                        context,
+                      ).colorScheme.onSurface.withValues(alpha: 0.65),
+                    ),
+                  ),
+                ),
+              ),
+              // 有内容时显示清除 ×（实时过滤，无需提交按钮）。
+              if (query.isNotEmpty)
+                GestureDetector(
+                  onTap: controller.clear,
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: AppTokens.space2,
+                    ),
+                    child: Icon(
+                      Icons.cancel,
+                      size: 16,
+                      color: Theme.of(
+                        context,
+                      ).colorScheme.onSurface.withValues(alpha: 0.45),
+                    ),
+                  ),
+                ),
+              const SizedBox(width: AppTokens.space2),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 /// 仓库卡（帧 131:168 范式）：白 r12 高 96，icon 48 r12（品牌绿按包名哈希），
 /// 名称 14/600 + 站点·版本 12 muted，右侧 80×36 r999 状态药丸。
 class _RepoCard extends StatefulWidget {
@@ -283,6 +367,7 @@ class _RepoCard extends StatefulWidget {
     required this.installed,
     required this.updatable,
     required this.onInstall,
+    this.landscape = false,
   });
 
   final PluginRelease release;
@@ -292,6 +377,7 @@ class _RepoCard extends StatefulWidget {
 
   /// 已安装且清单版本更高。
   final bool updatable;
+  final bool landscape;
   final Future<void> Function() onInstall;
 
   @override
@@ -375,9 +461,13 @@ class _RepoCardState extends State<_RepoCard> {
   Widget build(BuildContext context) {
     final release = widget.release;
     final cs = Theme.of(context).colorScheme;
+    final landscape = widget.landscape;
+    final iconFg = landscape && _iconColor.computeLuminance() > 0.4
+        ? cs.onSurface
+        : Colors.white;
     return Container(
-      height: 72,
-      padding: const EdgeInsets.symmetric(horizontal: AppTokens.space4 - 4),
+      height: landscape ? 76 : 72,
+      padding: EdgeInsets.symmetric(horizontal: landscape ? 16 : 12),
       decoration: BoxDecoration(
         color: cs.surface,
         borderRadius: BorderRadius.circular(AppTokens.radiusCard),
@@ -389,9 +479,9 @@ class _RepoCardState extends State<_RepoCard> {
             fallback: Icons.extension_outlined,
             size: 40,
             fallbackColor: _iconColor,
-            iconColor: Colors.white,
+            iconColor: iconFg,
           ),
-          const SizedBox(width: AppTokens.space3),
+          SizedBox(width: landscape ? 16 : AppTokens.space3),
           Expanded(
             child: Column(
               mainAxisAlignment: MainAxisAlignment.center,
@@ -407,13 +497,15 @@ class _RepoCardState extends State<_RepoCard> {
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                 ),
-                const SizedBox(height: 2),
+                SizedBox(height: landscape ? 6 : 2),
                 Text(
                   '${release.site.isEmpty ? release.package : release.site} · '
                   '${PluginUpdater.displayVersion(release.version)}',
                   style: TextStyle(
                     fontSize: 11.5,
-                    color: cs.onSurface.withValues(alpha: 0.65),
+                    color: landscape
+                        ? const Color(0xFF9C93A1)
+                        : cs.onSurface.withValues(alpha: 0.65),
                   ),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
@@ -430,6 +522,8 @@ class _RepoCardState extends State<_RepoCard> {
   /// 状态药丸：安装中(转圈) > 更新(主色描边) > 已安装(灰底) > 安装(主色底)。
   Widget _buildButton() {
     final cs = Theme.of(context).colorScheme;
+    final landscape = widget.landscape;
+    final radius = BorderRadius.circular(landscape ? 18 : AppTokens.radiusChip);
     // 成功后的过渡帧也保持转圈：避免「安装 → 已安装」之间闪一帧按钮。
     if (_installing || _installedPending) {
       return const SizedBox(
@@ -447,12 +541,11 @@ class _RepoCardState extends State<_RepoCard> {
     if (widget.updatable) {
       return OutlinedButton(
         style: OutlinedButton.styleFrom(
-          foregroundColor: cs.primary,
-          side: BorderSide(color: cs.primary),
+          foregroundColor: landscape ? const Color(0xFF1F9E6E) : cs.primary,
+          backgroundColor: landscape ? cs.surface : null,
+          side: BorderSide(color: cs.primary, width: landscape ? 1.5 : 1),
           minimumSize: const Size(80, 36),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(AppTokens.radiusChip),
-          ),
+          shape: RoundedRectangleBorder(borderRadius: radius),
           tapTargetSize: MaterialTapTargetSize.shrinkWrap,
         ),
         onPressed: _tap,
@@ -469,14 +562,16 @@ class _RepoCardState extends State<_RepoCard> {
         alignment: Alignment.center,
         decoration: BoxDecoration(
           color: cs.onSurface.withValues(alpha: 0.05),
-          borderRadius: BorderRadius.circular(AppTokens.radiusChip),
+          borderRadius: radius,
         ),
         child: Text(
           FlutterI18n.translate(context, 'extensions.installedBadge'),
           style: TextStyle(
             fontSize: 13,
             fontWeight: FontWeight.w500,
-            color: cs.onSurface.withValues(alpha: 0.65),
+            color: landscape
+                ? const Color(0xFF9C93A1)
+                : cs.onSurface.withValues(alpha: 0.65),
           ),
         ),
       );
@@ -484,10 +579,9 @@ class _RepoCardState extends State<_RepoCard> {
     return FilledButton(
       style: FilledButton.styleFrom(
         backgroundColor: cs.primary,
+        foregroundColor: landscape ? cs.onSurface : null,
         minimumSize: const Size(80, 36),
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(AppTokens.radiusChip),
-        ),
+        shape: RoundedRectangleBorder(borderRadius: radius),
         tapTargetSize: MaterialTapTargetSize.shrinkWrap,
       ),
       onPressed: _tap,
