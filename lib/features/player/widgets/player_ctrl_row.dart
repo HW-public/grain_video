@@ -132,25 +132,33 @@ class PlayerCtrlRow extends ConsumerWidget {
             style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 12),
           ),
         ),
-        // 两个全屏入口：竖屏铺满 / 系统横屏，不再自动判断。
-        IconButton(
-          tooltip: FlutterI18n.translate(context, 'player.portraitFullscreen'),
-          iconSize: 22,
-          color: iconColor,
-          padding: iconBtnPadding,
-          constraints: iconBtnConstraints,
-          icon: const Icon(Icons.stay_current_portrait),
-          onPressed: onPortraitFullscreen,
-        ),
-        IconButton(
-          tooltip: FlutterI18n.translate(context, 'player.landscapeFullscreen'),
-          iconSize: 22,
-          color: iconColor,
-          padding: iconBtnPadding,
-          constraints: iconBtnConstraints,
-          icon: const Icon(Icons.stay_current_landscape),
-          onPressed: onLandscapeFullscreen,
-        ),
+        // 全屏入口按回调存在与否渲染：横屏分栏只给横屏全屏，不显示竖屏铺满。
+        if (onPortraitFullscreen != null)
+          IconButton(
+            tooltip: FlutterI18n.translate(
+              context,
+              'player.portraitFullscreen',
+            ),
+            iconSize: 22,
+            color: iconColor,
+            padding: iconBtnPadding,
+            constraints: iconBtnConstraints,
+            icon: const Icon(Icons.stay_current_portrait),
+            onPressed: onPortraitFullscreen,
+          ),
+        if (onLandscapeFullscreen != null)
+          IconButton(
+            tooltip: FlutterI18n.translate(
+              context,
+              'player.landscapeFullscreen',
+            ),
+            iconSize: 22,
+            color: iconColor,
+            padding: iconBtnPadding,
+            constraints: iconBtnConstraints,
+            icon: const Icon(Icons.stay_current_landscape),
+            onPressed: onLandscapeFullscreen,
+          ),
       ],
     );
   }

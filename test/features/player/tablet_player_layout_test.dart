@@ -269,6 +269,11 @@ void main() {
       isFalse,
     );
     expect(find.byIcon(Icons.stay_current_landscape), findsOneWidget);
+    expect(
+      find.byIcon(Icons.stay_current_portrait),
+      findsNothing,
+      reason: '横屏分栏下不显示竖屏铺满全屏入口',
+    );
     expect(find.text('追番'), findsNothing, reason: '旧稿追番残留不得恢复');
 
     await tester.tap(find.byIcon(Icons.stay_current_landscape));

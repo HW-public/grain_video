@@ -44,7 +44,6 @@ class TabletSplitBody extends ConsumerWidget {
                     title: ref.watch(playerControllerProvider).args.title,
                     controlsVisible: true,
                     onBack: onBack,
-                    onPortraitFullscreen: onFullscreen,
                     onLandscapeFullscreen: onFullscreen,
                   ),
                 ),
