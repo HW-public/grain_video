@@ -92,9 +92,8 @@ void main() {
       expect(find.text(tab), findsOneWidget, reason: tab);
     }
 
-    // 设置列表（帧五行 + 用户拍板保留的追番列表 = 六行）。
-    // emoji 与标签是两个 Text，这里断言标签文本。
-    for (final label in ['扩展管理', '追番列表', '外观', '网络代理', '缓存清理', '关于']) {
+    // 设置列表（帧五行）。emoji 与标签是两个 Text，这里断言标签文本。
+    for (final label in ['扩展管理', '外观', '网络代理', '缓存清理', '关于']) {
       expect(find.text(label), findsOneWidget, reason: label);
     }
 

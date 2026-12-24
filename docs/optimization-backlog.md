@@ -118,10 +118,10 @@ P2 = 体验/质量（有空再做）。成本：小 / 中 / 大。
 | ID | 问题 | 证据 | 修法 | 状态 |
 | --- | --- | --- | --- | --- |
 | OPT-09 | 播完拖进度/跳段不清 `ended`：结束面板常驻、5s 落库永久跳过 | `player_providers.dart:1225/1251` 未清；`saveProgress` `:1347` 直接 return | `seekTo`/`_reopenAt` 清 `_ended`/`state.ended` 并按目标续播 | ✅ 已完成：`seekTo` 判 `wasEnded` 清 `_session.ended`/`userPaused`/`state.ended`，过滤列表走 `_reopenAt(forcePlay:true)`，否则 seek 后 `play()`；回归测试 `test/features/player/player_controller_state_test.dart`「saveProgress 门控与播完后 seek 清 ended」 |
-| OPT-10 | 桌面/大屏横屏窗口被强制套全屏壳（分支缺 `_immersive`），正文不可达、返回空转 | `player_page.dart:497-527` 条件只看 `windowLandscape`；`onBack` 写死 `_exitImmersive` | 条件加 `_immersive`；`onBack: _immersive ? _exitImmersive : maybePop` | ✅ 已完成 |
+| OPT-10 | 桌面/大屏横屏窗口被强制套全屏壳（分支缺 `_immersive`），正文不可达、返回空转 | `player_page.dart` `_buildShell` 横屏窗口分支；`onBack` 原先写死 `_exitImmersive` | 横屏窗口保留全屏播放壳，`onBack`/`onFullscreen` 按 `_immersive` 区分：非沉浸 `maybePop`、退出全屏按钮传 null | ✅ 已完成：`onBack: _immersive ? _exitImmersive : maybePop`、`onFullscreen` 非沉浸传 null（平板横屏不再被 portraitUp 锁住退出，见 `_lockPortrait`） |
 | OPT-11 | 全屏没有播放/暂停按钮（竖屏暂停键全屏不渲染，注释前提不成立） | `player_immersive_controls.dart:63-124` 无暂停项；`player_video_area.dart:276` 中央键只在 `!playing` 显示 | 需按设计稿（帧 21:21）确认：ImmersiveControls 加播放/暂停项 | ⏳ 部分完成：`0c0b1e6` 全屏双击统一暂停/播放；`ImmersiveControls` 仍无播放/暂停项（仅选集/倍速/比例/锁屏/退出），中央播放键只在暂停时显示、`PlayerCtrlRow` 的播放/暂停键只在竖屏 |
 | OPT-12 | seek 重开前 `screenshot()` 无超时：原生卡住永远转圈无出口 | `player_providers.dart:1273` 直接 await，仅 catch | `.timeout(300ms, onTimeout: ()=>null)`；可顺带给 open 包超时入可重试错误态 | ✅ 已完成 |
-| OPT-13 | 写库后首页/我的列表不失效：返回首页进度依旧、收藏/追番计数不更新 | 列表 provider 均普通 `FutureProvider`（`home_providers.dart:15`、`me_providers.dart:15`）；`saveProgress`、`toggleFavorite/Follow` 只 invalidate 单条 | 加 data 层 `dbRevisionProvider` 由写操作 bump，列表 `ref.watch` 它；或显式 invalidate | ✅ 已完成：`FollowsRepository.watchUpdates()` + `refreshOnTableUpdates` 接入 `followsProvider`/`followsListProvider`（历史/收藏/缓存大小此前已接）；回归测试 `test/data/provider_freshness_test.dart` |
+| OPT-13 | 写库后首页/我的列表不失效：返回首页进度依旧、收藏/追番计数不更新 | 列表 provider 均普通 `FutureProvider`（`home_providers.dart:15`、`me_providers.dart:15`）；`saveProgress`、`toggleFavorite/Follow` 只 invalidate 单条 | 加 data 层 `dbRevisionProvider` 由写操作 bump，列表 `ref.watch` 它；或显式 invalidate | ✅ 已完成：`FollowsRepository.watchUpdates()` + `refreshOnTableUpdates` 接入 `followsProvider`（历史/收藏/缓存大小此前已接；`followsListProvider` 已随追番列表页删除）；回归测试 `test/data/provider_freshness_test.dart` |
 | OPT-14 | 预载直链无时间戳/无失效回退：30 分钟后换集吃过期直链 | `player_providers.dart:193-211` 只存 `StreamInfo`；`:720` 命中即用 | 条目加时间（10min TTL）；打开失败且来源是预载缓存时清掉重解析一次 | ⏳ 未做 |
 | OPT-15 | 下载完全绕过 CDN 优选/DNS 兜底：同类源「能播不能下」 | `download_manager.dart:36` 裸 Dio，全文无 `CdnProxy` | Dio 加 findProxy（https 走本地代理，失败回退直连）；下载前 `prefer` 一次 | ⏳ 未做 |
 | OPT-16 | HLS 判定只认 `.m3u8`，下载侧 HEAD 不带鉴权头 | `player_providers.dart:257`；`download_manager.dart:335-353` HEAD 无 headers | 抽共享 `looksLikeHls(url, headers)`：HEAD 带头、非 2xx 回退 GET 前 1KB 看 `#EXTM3U` | ⏳ 部分完成：`DownloadFetcher.looksLikeHls(url, token)` 已带 CancelToken、按 content-type/重定向识别；HEAD 不带 headers、未回退 GET 前 1KB 看 `#EXTM3U`；播放侧未共用 |
@@ -192,7 +192,7 @@ P2 = 体验/质量（有空再做）。成本：小 / 中 / 大。
 ## 已核验非问题（无需二次排查）
 
 - 全屏 fill 分支不会布局两次正文（两条分支 Stack index 0 结构可复用 element）。
-- 竖屏全屏不会被系统自动旋转：`player_page.dart:108` 已有 `portraitUp` 锁。
+- 手机竖屏全屏不会被系统自动旋转：手机（`Breakpoints.isHandset`）进播放页有 `portraitUp` 锁；平板不锁方向，交还系统自由旋转。
 - 横屏窗口 clamp 修复正确（`math.min/max` 保证上下限有序）。
 - `package:flutter/material.dart` 已零残留；`material_ui`/`cupertino_ui` 已进
   pubspec 与 lock；本地化 delegate 来源一致。

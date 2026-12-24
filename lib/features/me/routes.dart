@@ -9,7 +9,6 @@ import 'package:grain_video/features/me/pages/appearance_page.dart';
 import 'package:grain_video/features/me/pages/cache_clear_page.dart';
 import 'package:grain_video/features/me/pages/favorites_page.dart';
 import 'package:grain_video/features/me/pages/feedback_page.dart';
-import 'package:grain_video/features/me/pages/follows_page.dart';
 import 'package:grain_video/features/me/pages/help_center_page.dart';
 import 'package:grain_video/features/me/pages/licenses_page.dart';
 import 'package:grain_video/features/me/pages/license_detail_page.dart';
@@ -26,7 +25,6 @@ abstract final class MeRoutes {
   static const String history = AppRoutes.meHistory;
   static const String favorites = AppRoutes.meFavorites;
   static const String downloads = AppRoutes.downloads;
-  static const String follows = AppRoutes.meFollows;
   static const String settingsAppearance = AppRoutes.meSettingsAppearance;
   static const String settingsProxy = AppRoutes.meSettingsProxy;
   static const String settingsCache = AppRoutes.meSettingsCache;
@@ -55,10 +53,6 @@ final List<RouteBase> meSubRoutes = [
   MaterialGoRoute(
     path: MeRoutes.favorites,
     builder: (context, state) => const FavoritesPage(),
-  ),
-  MaterialGoRoute(
-    path: MeRoutes.follows,
-    builder: (context, state) => const FollowsPage(),
   ),
   MaterialGoRoute(
     path: MeRoutes.settingsAppearance,

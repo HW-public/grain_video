@@ -6,9 +6,6 @@ abstract final class HeroTagPrefixes {
   /// 「我的-收藏」`fv:{sourcePackage}:{cover}`。
   static const favorites = 'fv:';
 
-  /// 「我的-追番」`fo:{sourcePackage}:{cover}`。
-  static const follows = 'fo:';
-
   /// 「我的-历史」`hs:{id}`。
   static const history = 'hs:';
 

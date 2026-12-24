@@ -49,14 +49,12 @@ void main() {
     // 宽屏多出的「我的」快捷入口（用户拍板 2026-12-14）。
     // 测试环境默认 en，故中英文都算命中。
     expect(labelLike('扩展管理', 'Extensions'), findsOneWidget);
-    expect(labelLike('追番列表', 'Following'), findsOneWidget);
   });
 
   testWidgets('竖屏底导不显示 Rail 快捷入口', (tester) async {
     await pumpAt(tester, const Size(768, 1024));
     expect(find.byType(AppBottomNav), findsOneWidget);
     expect(labelLike('扩展管理', 'Extensions'), findsNothing);
-    expect(labelLike('追番列表', 'Following'), findsNothing);
   });
 
   testWidgets('底导滑动底托随 tab 切换移动且与槽位居中', (tester) async {

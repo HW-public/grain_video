@@ -190,7 +190,7 @@ P1 = 明确的用户可见问题；P2 = 设计债，排期处理。
 
 ### R2-14 数据层无变更传播机制：同一事实 4 份缓存，写后只清自己那份
 
-- **状态**：✅ 已完成：`refreshOnTableUpdates` 已用于 `recentWatchProvider`、`favoritesListProvider`、`watchHistoryListProvider`、`historyCacheSizeProvider`；`FollowsRepository.watchUpdates()` 已接入 `followsProvider` 与 `followsListProvider`，回归测试 `test/data/provider_freshness_test.dart`。
+- **状态**：✅ 已完成：`refreshOnTableUpdates` 已用于 `recentWatchProvider`、`favoritesListProvider`、`watchHistoryListProvider`、`historyCacheSizeProvider`；`FollowsRepository.watchUpdates()` 已接入 `followsProvider`（`followsListProvider` 后随追番列表页一并删除），回归测试 `test/data/provider_freshness_test.dart`。
 - **证据**：数据层全是一次性 `select().get()`，`grep ".watch()" lib` 零命中；
   `home_providers.dart:15/20`、`me_providers.dart:45/49`、`bangumi_providers.dart:35/44`
   三套独立缓存；`home_providers.dart:110` 只 invalidate `followsProvider`，
@@ -257,7 +257,7 @@ P1 = 明确的用户可见问题；P2 = 设计债，排期处理。
 
 - **状态**：✅ 已完成：`playerLocation()` 统一构造 query（`route_queries.dart`），各入口复用。
 - 8 个跳转点各拼一份字段/顺序不同的 query（`continue_watching_section:195`、
-  `merged_latest_section:84`、`favorites_page:191`、`follows_page:68`、`search_page:454`、
+  `merged_latest_section:84`、`favorites_page:191`、`search_page:454`、
   `source_page:131`、`watch_history_page:185`、`downloads_page:343`），解析端逐字段
   `?? ''`；全仓未用 go_router 的 `extra`。
 - **修法**：`PlayerArgs.toLocation()` 用 `Uri(queryParameters:)` 作为唯一入口；

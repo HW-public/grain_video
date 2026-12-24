@@ -9,7 +9,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:grain_video/core/widgets/skeleton_list_rows.dart';
 import 'package:grain_video/data/db/database.dart';
 import 'package:grain_video/features/me/pages/favorites_page.dart';
-import 'package:grain_video/features/me/pages/follows_page.dart';
 import 'package:grain_video/features/me/pages/watch_history_page.dart';
 import 'package:grain_video/features/me/providers/me_providers.dart';
 import 'package:grain_video/features/me/widgets/me_empty_state.dart';
@@ -72,35 +71,6 @@ void main() {
         favoritesListProvider.overrideWith((ref) async {
           if (fail) throw StateError('offline');
           return <Favorite>[];
-        }),
-      ]),
-    );
-    await tester.pumpAndSettle();
-    expect(find.text('重试'), findsOneWidget);
-    fail = false;
-    await tester.tap(find.text('重试'));
-    await tester.pumpAndSettle();
-    expect(find.byType(MeEmptyState), findsOneWidget);
-  });
-
-  testWidgets('追番：加载骨架，失败后重试进入空态', (tester) async {
-    await tester.pumpWidget(
-      _app(const FollowsPage(), [
-        followsListProvider.overrideWith(
-          (ref) => Completer<List<Follow>>().future,
-        ),
-      ]),
-    );
-    await tester.pump();
-    expect(find.byType(SkeletonListRows), findsOneWidget);
-    expect(find.byType(CircularProgressIndicator), findsNothing);
-
-    var fail = true;
-    await tester.pumpWidget(
-      _app(const FollowsPage(), [
-        followsListProvider.overrideWith((ref) async {
-          if (fail) throw StateError('offline');
-          return <Follow>[];
         }),
       ]),
     );

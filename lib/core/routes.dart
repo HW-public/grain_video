@@ -14,7 +14,6 @@ abstract final class AppRoutes {
   static const me = '/me';
   static const meHistory = '/me/history';
   static const meFavorites = '/me/favorites';
-  static const meFollows = '/me/follows';
   static const meSettingsAppearance = '/me/settings/appearance';
   static const meSettingsProxy = '/me/settings/proxy';
   static const meSettingsCache = '/me/settings/cache';

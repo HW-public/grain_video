@@ -7,7 +7,6 @@ import 'package:grain_video/data/db/database.dart';
 import 'package:grain_video/data/db/refresh_on_table_updates.dart';
 import 'package:grain_video/data/db/watch_history_repository.dart';
 import 'package:grain_video/data/db/favorites_repository.dart';
-import 'package:grain_video/data/db/follows_repository.dart';
 import 'package:grain_video/extension/plugin_manager.dart';
 
 /// 「我的-观看历史」列表：AsyncNotifier 保持三态语义。
@@ -58,13 +57,6 @@ final watchHistoryListProvider =
 final favoritesListProvider = FutureProvider<List<Favorite>>((ref) {
   final installed = ref.watch(installedPluginPackagesProvider);
   final repo = ref.watch(favoritesRepositoryProvider);
-  refreshOnTableUpdates(ref, repo.watchUpdates());
-  return repo.list(sourcePackages: installed);
-});
-
-final followsListProvider = FutureProvider<List<Follow>>((ref) {
-  final installed = ref.watch(installedPluginPackagesProvider);
-  final repo = ref.watch(followsRepositoryProvider);
   refreshOnTableUpdates(ref, repo.watchUpdates());
   return repo.list(sourcePackages: installed);
 });

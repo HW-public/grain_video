@@ -15,7 +15,7 @@ import 'package:grain_video/extension/plugin_manager.dart';
 import 'package:grain_video/features/home/providers/home_providers.dart';
 import 'package:grain_video/features/me/providers/me_providers.dart';
 
-/// 跨页数据新鲜度回归（测试缺口 3）：写历史/收藏/追番后首页与「我的」
+/// 跨页数据新鲜度回归（测试缺口 3）：写历史/收藏后「我的」
 /// provider 自动刷新（OPT-13）；pluginLatest 各源独立加载与单源失败隔离。
 const _pkg = 'pkg.test';
 
@@ -91,12 +91,10 @@ void main() {
     // 常驻监听（模拟首页/「我的」页已挂载并缓存）。
     container.listen(recentWatchProvider, (_, _) {});
     container.listen(followsProvider, (_, _) {});
-    container.listen(followsListProvider, (_, _) {});
     container.listen(favoritesListProvider, (_, _) {});
     container.listen(historyCacheSizeProvider, (_, _) {});
     await container.read(recentWatchProvider.future);
     await container.read(followsProvider.future);
-    await container.read(followsListProvider.future);
     await container.read(favoritesListProvider.future);
     final initialBytes = await container.read(historyCacheSizeProvider.future);
     expect(initialBytes, 0);
@@ -151,7 +149,7 @@ void main() {
       (rows) => rows.isEmpty,
     );
 
-    // 3) 追番进度：首页追更条与「我的」追番列表都即时更新。
+    // 3) 追番进度：首页追更条即时更新（只改进度也刷新，取消后移除）。
     await follows.insertFollow(
       sourcePackage: _pkg,
       bangumiUrl: 'bg-follow',
@@ -164,12 +162,6 @@ void main() {
       (rows) => rows.isNotEmpty,
     );
     expect(homeFollows.single.title, '追番');
-    final meFollows = await _settle<List<Follow>>(
-      container,
-      () => container.read(followsListProvider),
-      (rows) => rows.isNotEmpty,
-    );
-    expect(meFollows.single.title, '追番');
 
     // 只改进度（单条 UPDATE）也刷新。
     await follows.setProgress(
@@ -184,23 +176,12 @@ void main() {
       (rows) => rows.isNotEmpty && rows.first.currentEpisode == 5,
     );
     expect(updatedHome.single.currentEpisode, 5);
-    final updatedMe = await _settle<List<Follow>>(
-      container,
-      () => container.read(followsListProvider),
-      (rows) => rows.isNotEmpty && rows.first.currentEpisode == 5,
-    );
-    expect(updatedMe.single.currentEpisode, 5);
 
-    // 取消追番：两个列表都移除该条目。
+    // 取消追番：列表移除该条目。
     await follows.remove(_pkg, 'bg-follow');
     await _settle<List<Follow>>(
       container,
       () => container.read(followsProvider),
-      (rows) => rows.isEmpty,
-    );
-    await _settle<List<Follow>>(
-      container,
-      () => container.read(followsListProvider),
       (rows) => rows.isEmpty,
     );
   });

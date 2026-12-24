@@ -20,7 +20,7 @@ import 'package:grain_video/features/me/routes.dart' show MeRoutes;
 /// 主色圆头像 + 昵称/副标 → 三格数据入口卡（收藏/历史/下载，点击进各自
 /// 详情列表，帧内不留预览卡）→ 白卡设置列表（r16、矢量 icon 行、缩进分隔线）。
 ///
-/// 用户拍板（2026-11-23）：AniList 条不画；追番列表入口保留（设置卡一行）；
+/// AniList 条与独立追番列表入口均不画（追番并入收藏链路）；
 /// 列表行一律矢量 icon 不用 emoji。
 class MePage extends ConsumerWidget {
   const MePage({super.key});
@@ -244,7 +244,7 @@ class _SettingsCard extends ConsumerWidget {
       },
     );
 
-    // 帧五行 + 用户拍板保留的「追番列表」入口（插在扩展管理后）。
+    // 设置卡五行（设计稿帧五行）。
     final rows = <_SettingsRowData>[
       _SettingsRowData(
         icon: Icons.extension_outlined,
@@ -255,11 +255,6 @@ class _SettingsCard extends ConsumerWidget {
           translationParams: {'count': '$pluginCount'},
         ),
         onTap: () => context.push(AppRoutes.extensions),
-      ),
-      _SettingsRowData(
-        icon: Icons.live_tv_outlined,
-        labelKey: 'me.follows',
-        onTap: () => context.push(MeRoutes.follows),
       ),
       _SettingsRowData(
         icon: Icons.color_lens_outlined,

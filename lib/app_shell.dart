@@ -100,11 +100,6 @@ class _HeHeAppShellState extends State<HeHeAppShell> {
                   label: FlutterI18n.translate(context, 'me.extensions'),
                   onTap: () => GoRouter.of(context).push(AppRoutes.extensions),
                 ),
-                AppRailShortcut(
-                  icon: Icons.live_tv_outlined,
-                  label: FlutterI18n.translate(context, 'me.follows'),
-                  onTap: () => GoRouter.of(context).push(AppRoutes.meFollows),
-                ),
               ],
             ),
             Expanded(
