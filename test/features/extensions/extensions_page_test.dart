@@ -79,4 +79,27 @@ void main() {
     await tester.pump(const Duration(seconds: 2));
     await tester.pumpAndSettle();
   });
+
+  testWidgets('平板横屏扩展管理按 301:1639 使用 400×48 底部安装按钮', (tester) async {
+    tester.view.physicalSize = const Size(1066, 600);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    appRouter.go(AppRoutes.extensions);
+    await tester.pumpWidget(const ProviderScope(child: HeHeApp()));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+
+    final installBtn = find.descendant(
+      of: find.byType(ExtensionsPage),
+      matching: find.byType(FilledButton),
+    );
+    expect(installBtn, findsOneWidget);
+    expect(tester.getSize(installBtn), const Size(400, 48));
+    expect(tester.takeException(), isNull);
+
+    await tester.pump(const Duration(seconds: 2));
+    await tester.pumpAndSettle();
+  });
 }

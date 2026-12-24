@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import 'package:grain_video/core/exceptions/error_text.dart';
+import 'package:grain_video/core/layout/breakpoints.dart';
 import 'package:grain_video/core/routes.dart';
 import 'package:grain_video/core/services/app_logger.dart' hide LogEntry;
 import 'package:grain_video/core/theme/tokens.dart';
@@ -13,16 +14,19 @@ import 'package:grain_video/core/widgets/app_dialog.dart';
 import 'package:grain_video/core/widgets/async_view.dart';
 import 'package:grain_video/core/widgets/swipe_delete_tile.dart';
 import 'package:grain_video/extension/plugin_manager.dart';
+import 'package:grain_video/extension/plugin_updater.dart';
 import 'package:grain_video/features/extensions/providers/extensions_providers.dart';
 import 'package:grain_video/features/extensions/routes.dart';
+import 'package:grain_video/features/extensions/widgets/plugin_icon.dart';
 import 'package:grain_video/features/extensions/widgets/plugin_log_sheet.dart';
 import 'package:grain_video/features/extensions/widgets/plugin_tile.dart';
 import 'package:grain_video/core/constants/log_tags.dart';
 
-/// 扩展管理（Figma 27:210 范式）：
-/// 副标题计数 → 平铺条目卡（无站点分组、无「设置 ›」）→
-/// 有更新行内「更新」药丸（进入页面静默检查）→ 左滑删除（确认弹窗）→
-/// 列表下「左滑扩展可删除」提示 → 底部居中安装按钮（Figma 320:13502，280×48）。
+/// 扩展管理：
+/// - 手机 / 竖屏：按 Figma `27:210` 范式单列条目卡；
+/// - 平板横屏（非手机且宽 ≥ 840 横屏）：按 `301:1639` `iPad扩展管理-横屏`
+///   双列卡片（图标 + 名称 / 域名 / 版本三行，行内「更新」药丸），
+///   顶部返回 + 刷新、底部 400×48 居中安装按钮。
 class ExtensionsPage extends ConsumerStatefulWidget {
   const ExtensionsPage({super.key});
 
@@ -52,12 +56,45 @@ class _ExtensionsPageState extends ConsumerState<ExtensionsPage> {
     });
   }
 
+  static bool _isTabletLandscape(BuildContext context) {
+    final size = MediaQuery.sizeOf(context);
+    return MediaQuery.orientationOf(context) == Orientation.landscape &&
+        !Breakpoints.isHandset(size) &&
+        Breakpoints.fromWidth(size.width) == WindowSizeClass.expanded;
+  }
+
+  Future<void> _onUpdateEntry(BuildContext context, String package) async {
+    final release = ref.read(pendingUpdatesProvider)[package];
+    if (release == null) return;
+    final controller = ref.read(extensionsControllerProvider);
+    final updates = ref.read(pendingUpdatesProvider.notifier);
+    // 跨 await 的状态与文案提前捕获：更新期间用户可能退出页面，
+    // 之后再 ref.read / 用 context 会抛 unmounted 异常。
+    final installedPrefix = FlutterI18n.translate(
+      context,
+      'extensions.installed',
+    );
+    await _run(context, () async {
+      await controller.install(release);
+      // 先乐观移除该条目的「可更新」标记，按钮立即复位（K-10）；
+      // 清单重算异步进行，不阻塞提示。
+      updates.remove(release.package);
+      unawaited(updates.refresh());
+      if (!context.mounted) return;
+      _toast(context, '$installedPrefix: ${release.version}');
+    }, errorPrefix: FlutterI18n.translate(context, 'extensions.updateFailed'));
+  }
+
   @override
   Widget build(BuildContext context) {
     final entries = ref.watch(pluginManagerProvider);
     final pending = ref.watch(pendingUpdatesProvider);
     final controller = ref.watch(extensionsControllerProvider);
     final cs = Theme.of(context).colorScheme;
+
+    if (_isTabletLandscape(context)) {
+      return _buildLandscape(context, entries, pending, controller, cs);
+    }
 
     return Scaffold(
       appBar: AppBar(
@@ -95,39 +132,8 @@ class _ExtensionsPageState extends ConsumerState<ExtensionsPage> {
                         site: siteOfEntry(entry),
                         logs: controller.logsOf(entry),
                       ),
-                      onUpdate: () async {
-                        final release = pending[entry.info.package];
-                        if (release == null) return;
-                        // 跨 await 的状态与文案提前捕获：更新期间用户可能
-                        // 退出页面，之后再 ref.read / 用 context 会抛
-                        // 「Using ref when a widget is unmounted」。
-                        final updates = ref.read(
-                          pendingUpdatesProvider.notifier,
-                        );
-                        final installedPrefix = FlutterI18n.translate(
-                          context,
-                          'extensions.installed',
-                        );
-                        await _run(
-                          context,
-                          () async {
-                            await controller.install(release);
-                            // 先乐观移除该条目的「可更新」标记，按钮立即
-                            // 复位（K-10）；清单重算异步进行，不阻塞提示。
-                            updates.remove(release.package);
-                            unawaited(updates.refresh());
-                            if (!context.mounted) return;
-                            _toast(
-                              context,
-                              '$installedPrefix: ${release.version}',
-                            );
-                          },
-                          errorPrefix: FlutterI18n.translate(
-                            context,
-                            'extensions.updateFailed',
-                          ),
-                        );
-                      },
+                      onUpdate: () =>
+                          _onUpdateEntry(context, entry.info.package),
                     ),
                     onDelete: () => _run(context, () async {
                       await controller.remove(entry);
@@ -223,6 +229,175 @@ class _ExtensionsPageState extends ConsumerState<ExtensionsPage> {
         );
       },
     );
+  }
+
+  /// 平板横屏正文（Figma `301:1639`）：透明顶栏 + 副标题 → 2 列 561:561 卡 →
+  /// 左滑提示；底部居中 400×48「＋ 安装扩展 / 浏览仓库」。
+  Widget _buildLandscape(
+    BuildContext context,
+    List<PluginEntry> entries,
+    Map<String, PluginRelease?> pending,
+    ExtensionsController controller,
+    ColorScheme cs,
+  ) {
+    final muted = cs.brightness == Brightness.dark
+        ? cs.onSurface.withValues(alpha: 0.55)
+        : const Color(0xFF9C93A1);
+    return Scaffold(
+      appBar: AppBar(
+        backgroundColor: Colors.transparent,
+        elevation: 0,
+        scrolledUnderElevation: 0,
+        toolbarHeight: 52,
+        titleSpacing: 4,
+        title: Text(
+          FlutterI18n.translate(context, 'me.extensions'),
+          style: TextStyle(
+            fontSize: 18,
+            fontWeight: FontWeight.w700,
+            color: cs.onSurface,
+          ),
+        ),
+        actions: [
+          IconButton(
+            tooltip: FlutterI18n.translate(context, 'extensions.reload'),
+            icon: const Icon(Icons.refresh),
+            onPressed: () => _reloadAll(context),
+          ),
+          const SizedBox(width: 8),
+        ],
+      ),
+      body: entries.isEmpty
+          ? _emptyBody(context)
+          : ListView(
+              padding: const EdgeInsets.fromLTRB(24, 8, 24, 16),
+              children: [
+                Text(
+                  FlutterI18n.translate(
+                    context,
+                    'extensions.summary',
+                    translationParams: {
+                      'count': '${entries.length}',
+                      'sites': '${entries.map(siteOfEntry).toSet().length}',
+                    },
+                  ),
+                  style: TextStyle(fontSize: 12, color: muted),
+                ),
+                const SizedBox(height: 13),
+                for (var i = 0; i < entries.length; i += 2) ...[
+                  if (i > 0) const SizedBox(height: 12),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: _landscapeTile(
+                          context,
+                          entries[i],
+                          i,
+                          pending[entries[i].info.package],
+                          controller,
+                        ),
+                      ),
+                      const SizedBox(width: 24),
+                      Expanded(
+                        child: i + 1 < entries.length
+                            ? _landscapeTile(
+                                context,
+                                entries[i + 1],
+                                i + 1,
+                                pending[entries[i + 1].info.package],
+                                controller,
+                              )
+                            : const SizedBox.shrink(),
+                      ),
+                    ],
+                  ),
+                ],
+                const SizedBox(height: 12),
+                Text(
+                  FlutterI18n.translate(context, 'extensions.swipeToDelete'),
+                  style: TextStyle(fontSize: 12, color: muted),
+                ),
+              ],
+            ),
+      bottomNavigationBar: SafeArea(
+        top: false,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 26, horizontal: 24),
+          child: Center(
+            heightFactor: 1,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 400),
+              child: SizedBox(
+                width: double.infinity,
+                height: 48,
+                child: FilledButton(
+                  style: FilledButton.styleFrom(
+                    backgroundColor: cs.primary,
+                    foregroundColor: AppTokens.textPrimary,
+                    minimumSize: const Size(400, 48),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(
+                        AppTokens.radiusButton,
+                      ),
+                    ),
+                  ),
+                  onPressed: () => context.push(ExtensionsRoutes.repo),
+                  child: Text(
+                    FlutterI18n.translate(context, 'extensions.installButton'),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      color: AppTokens.textPrimary,
+                      fontSize: 14,
+                      fontWeight: FontWeight.w600,
+                      height: 17 / 14,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _landscapeTile(
+    BuildContext context,
+    PluginEntry entry,
+    int index,
+    PluginRelease? release,
+    ExtensionsController controller,
+  ) {
+    return SwipeDeleteTile(
+      confirmTitleKey: 'extensions.delete',
+      confirmHintKey: 'extensions.deleteHint',
+      labelKey: 'extensions.delete',
+      child: _LandscapePluginCard(
+        entry: entry,
+        release: release,
+        index: index,
+        onTap: () => PluginLogSheet.show(
+          context,
+          site: siteOfEntry(entry),
+          logs: controller.logsOf(entry),
+        ),
+        onUpdate: () => _onUpdateEntry(context, entry.info.package),
+      ),
+      onDelete: () => _onDeleteEntry(context, entry, controller),
+    );
+  }
+
+  Future<void> _onDeleteEntry(
+    BuildContext context,
+    PluginEntry entry,
+    ExtensionsController controller,
+  ) async {
+    await _run(context, () async {
+      await controller.remove(entry);
+      if (!context.mounted) return;
+      _toast(context, FlutterI18n.translate(context, 'extensions.removed'));
+    });
   }
 
   /// 空态：区分「装载失败」与「未安装任何扩展」——有 .wasm 但全部没装上
@@ -359,6 +534,192 @@ class _ExtensionsPageState extends ConsumerState<ExtensionsPage> {
       context,
       message,
       icon: error ? Icons.error_outline : Icons.check_circle_outline,
+    );
+  }
+}
+
+const _tilePalette = <(Color, Color)>[
+  (Color(0xFF9CE4B4), Color(0xFF202726)),
+  (Color(0xFF6CE5B0), Color(0xFF202726)),
+  (Color(0xFF45AB66), Color(0xFFFFFFFF)),
+  (Color(0xFF2FAE7E), Color(0xFFFFFFFF)),
+  (Color(0xFFD5F5E7), Color(0xFF202726)),
+];
+
+/// 横屏插件卡（Figma `301:1639`）：80 高 rx12，左 44 圆角图标，
+/// 名称 14/600 → 域名 11.5 → 版本行（`vX · 最新` 或 `vA → vB 可更新`），
+/// 右侧 80×36 全圆角描边「更新」药丸（有更新时显示）。
+class _LandscapePluginCard extends StatefulWidget {
+  const _LandscapePluginCard({
+    required this.entry,
+    required this.release,
+    required this.index,
+    required this.onTap,
+    required this.onUpdate,
+  });
+
+  final PluginEntry entry;
+  final PluginRelease? release;
+  final int index;
+  final VoidCallback onTap;
+  final Future<void> Function() onUpdate;
+
+  @override
+  State<_LandscapePluginCard> createState() => _LandscapePluginCardState();
+}
+
+class _LandscapePluginCardState extends State<_LandscapePluginCard> {
+  var _updating = false;
+
+  Future<void> _tapUpdate() async {
+    if (_updating) return;
+    setState(() => _updating = true);
+    try {
+      await widget.onUpdate();
+    } finally {
+      if (mounted) setState(() => _updating = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final dark = cs.brightness == Brightness.dark;
+    final muted = dark
+        ? cs.onSurface.withValues(alpha: 0.55)
+        : const Color(0xFF9C93A1);
+    final deepGreen = dark ? cs.primary : const Color(0xFF1F9E6E);
+    final palette = _tilePalette[widget.index % _tilePalette.length];
+    final version = widget.entry.info.version;
+    final release = widget.release;
+    final String verText;
+    if (release != null) {
+      verText = FlutterI18n.translate(
+        context,
+        'extensions.updatable',
+        translationParams: {
+          'from': PluginUpdater.displayVersion(version),
+          'to': PluginUpdater.displayVersion(release.version),
+        },
+      );
+    } else if (version.trim().isEmpty) {
+      verText = FlutterI18n.translate(context, 'extensions.versionUnknown');
+    } else {
+      verText =
+          '${PluginUpdater.displayVersion(version)} · '
+          '${FlutterI18n.translate(context, 'extensions.latest')}';
+    }
+
+    return Material(
+      color: cs.surface,
+      borderRadius: BorderRadius.circular(AppTokens.radiusCard),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: widget.onTap,
+        child: SizedBox(
+          height: 80,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: Row(
+              children: [
+                PluginIcon(
+                  iconUrl: widget.entry.info.icon,
+                  fallback: Icons.extension,
+                  size: 44,
+                  fallbackColor: palette.$1,
+                  iconColor: palette.$2,
+                ),
+                const SizedBox(width: 16),
+                Expanded(
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        widget.entry.info.name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 14,
+                          height: 17 / 14,
+                          fontWeight: FontWeight.w600,
+                          color: cs.onSurface,
+                        ),
+                      ),
+                      const SizedBox(height: 5),
+                      Text(
+                        siteOfEntry(widget.entry),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          height: 14 / 11.5,
+                          color: muted,
+                        ),
+                      ),
+                      const SizedBox(height: 5),
+                      Text(
+                        verText,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          height: 14 / 11.5,
+                          fontWeight: release != null
+                              ? FontWeight.w500
+                              : FontWeight.w400,
+                          color: release != null ? deepGreen : muted,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                if (release != null) ...[
+                  const SizedBox(width: 12),
+                  Material(
+                    color: cs.surface,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(18),
+                      side: BorderSide(color: cs.primary),
+                    ),
+                    clipBehavior: Clip.antiAlias,
+                    child: InkWell(
+                      onTap: _updating ? null : _tapUpdate,
+                      child: SizedBox(
+                        width: 80,
+                        height: 36,
+                        child: Center(
+                          child: _updating
+                              ? SizedBox(
+                                  width: 16,
+                                  height: 16,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                    color: deepGreen,
+                                  ),
+                                )
+                              : Text(
+                                  FlutterI18n.translate(
+                                    context,
+                                    'extensions.update',
+                                  ),
+                                  maxLines: 1,
+                                  style: TextStyle(
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.w600,
+                                    color: deepGreen,
+                                  ),
+                                ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ),
+      ),
     );
   }
 }
