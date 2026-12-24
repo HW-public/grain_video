@@ -19,7 +19,10 @@ import 'package:grain_video/features/player/widgets/player_sticky_episode_header
 /// 独立于播放页壳：控制层显隐的 setState 不会重建它（避免 252 行
 /// 选集列表跟着控制条闪烁/掉帧）。
 class PlayerPortraitBody extends ConsumerStatefulWidget {
-  const PlayerPortraitBody({super.key});
+  const PlayerPortraitBody({super.key, this.backgroundColor});
+
+  /// 默认竖屏浅底 playerPageBg；平板分栏右栏传纯白 surface。
+  final Color? backgroundColor;
 
   @override
   ConsumerState<PlayerPortraitBody> createState() => _PlayerPortraitBodyState();
@@ -103,7 +106,7 @@ class _PlayerPortraitBodyState extends ConsumerState<PlayerPortraitBody> {
   Widget _episodeHeader(BuildContext context, PlayerViewState state) {
     final hasChips = state.episodes.length > episodeGroupSize;
     return Container(
-      color: AppTokens.playerPageBg,
+      color: widget.backgroundColor ?? AppTokens.playerPageBg,
       padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -283,7 +286,7 @@ class _PlayerPortraitBodyState extends ConsumerState<PlayerPortraitBody> {
         : args.src;
 
     return ColoredBox(
-      color: AppTokens.playerPageBg,
+      color: widget.backgroundColor ?? AppTokens.playerPageBg,
       child: CustomScrollView(
         key: const PageStorageKey('player-portrait-body'),
         controller: _scroll,

@@ -20,6 +20,7 @@ import 'package:grain_video/features/player/widgets/player_body_skeleton.dart';
 import 'package:grain_video/features/player/widgets/player_error_view.dart';
 import 'package:grain_video/features/player/widgets/player_portrait_body.dart';
 import 'package:grain_video/features/player/widgets/player_video_area.dart';
+import 'package:grain_video/features/player/widgets/tablet_split_body.dart';
 import 'package:grain_video/core/constants/log_tags.dart';
 
 /// 播放页：竖屏（视频区 + 标题/剧集信息 body）⇄ 横屏（全屏沉浸）。
@@ -355,6 +356,14 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
       SystemUiMode.immersiveSticky,
     ).catchError((Object _) => SystemUiMode.edgeToEdge);
     if (!landscape || !mounted || !_immersive) return;
+    if (!_lockPortrait) {
+      // 平板不锁方向：请求横屏后交还系统方向，不做虚拟旋转兜底。
+      await _setOrientations(const [
+        DeviceOrientation.landscapeLeft,
+        DeviceOrientation.landscapeRight,
+      ]);
+      return;
+    }
     await _setOrientations(const [
       DeviceOrientation.landscapeLeft,
       DeviceOrientation.landscapeRight,
@@ -418,12 +427,49 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
     // 换集时（loading 但已有选集）不切走整页：正文与选集列表保持，
     // 只有视频区回到海报态。仅首次进入（选集未就绪）显示加载页。
     if (state.loading && state.episodes.isEmpty) {
-      // 加载页与正式页同壳：同底色、视频区同高；竖屏顶部为浅色状态栏。
-      // 用户决定（2026-12-03）：进页不显示海报，视频区保持深色等待首帧。
       final topInset = math.max(
         MediaQuery.paddingOf(context).top,
         MediaQuery.viewPaddingOf(context).top,
       );
+      // 平板横屏：竖屏加载壳的 16:9 视频高在横屏下会占满整屏，把下方骨架
+      // 挤出屏幕只剩整块深底（看着像卡住）。改摆成与分栏页同几何的骨架，
+      // 详情回来后原地替换成 TabletSplitBody，无布局跳变。
+      if (!_lockPortrait &&
+          MediaQuery.orientationOf(context) == Orientation.landscape) {
+        return AnnotatedRegion<SystemUiOverlayStyle>(
+          value: _darkOverlayStyle,
+          child: Scaffold(
+            backgroundColor: AppTokens.darkBg,
+            body: Column(
+              children: [
+                Container(height: topInset, color: AppTokens.darkBg),
+                const Expanded(
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Expanded(child: ColoredBox(color: AppTokens.darkBg)),
+                      ClipRRect(
+                        borderRadius: BorderRadius.horizontal(
+                          left: Radius.circular(24),
+                        ),
+                        child: SizedBox(
+                          width: 420,
+                          child: ColoredBox(
+                            color: AppTokens.surface,
+                            child: PlayerBodySkeleton(),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+      }
+      // 加载页与正式页同壳：同底色、视频区同高；竖屏顶部为浅色状态栏。
+      // 用户决定（2026-12-03）：进页不显示海报，视频区保持深色等待首帧。
       return AnnotatedRegion<SystemUiOverlayStyle>(
         value: _lightOverlayStyle,
         child: Scaffold(
@@ -527,6 +573,40 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
     // 退出全屏的瞬间窗口还没转回竖屏，也走这里，避免用竖屏公式排横屏窗口。
     final windowLandscape =
         MediaQuery.orientationOf(context) == Orientation.landscape;
+    // 平板横屏非沉浸走 Figma 143:346 分栏页；点全屏与其他端一致，
+    // 进普通整窗沉浸全屏（PlayerVideoArea(immersive: true)），退出回分栏页。
+    if (!_lockPortrait && windowLandscape) {
+      return AnnotatedRegion<SystemUiOverlayStyle>(
+        value: _darkOverlayStyle,
+        child: Scaffold(
+          backgroundColor: AppTokens.darkBg,
+          body: PopScope(
+            canPop: !_immersive,
+            onPopInvokedWithResult: (didPop, _) {
+              if (!didPop) unawaited(_exitImmersive());
+            },
+            child: _immersive
+                ? Listener(
+                    behavior: HitTestBehavior.translucent,
+                    onPointerDown: (_) => _scheduleAutoHide(),
+                    onPointerMove: (_) => _scheduleAutoHide(),
+                    child: PlayerVideoArea(
+                      title: state.args.title,
+                      immersive: true,
+                      controlsVisible: _controlsVisible,
+                      onToggleControls: _toggleControls,
+                      onBack: () => unawaited(_exitImmersive()),
+                      onFullscreen: () => unawaited(_exitImmersive()),
+                    ),
+                  )
+                : TabletSplitBody(
+                    onFullscreen: () => unawaited(_enterImmersive()),
+                    onBack: () => unawaited(Navigator.of(context).maybePop()),
+                  ),
+          ),
+        ),
+      );
+    }
     if (windowLandscape &&
         state.videoWidth > 0 &&
         state.videoHeight > 0 &&

@@ -1,0 +1,328 @@
+import 'dart:async';
+
+import 'package:drift/native.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:cupertino_ui/cupertino_ui.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_i18n/flutter_i18n.dart';
+import 'package:flutter_localizations/flutter_localizations.dart'
+    show GlobalWidgetsLocalizations;
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:media_kit/media_kit.dart';
+import 'package:media_kit_video/media_kit_video.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import 'package:grain_video/core/settings/app_settings.dart';
+import 'package:grain_video/data/db/database.dart';
+import 'package:grain_video/data/db/database_provider.dart';
+import 'package:grain_video/extension/models.dart';
+import 'package:grain_video/features/player/pages/player_page.dart';
+import 'package:grain_video/features/player/providers/player_args.dart';
+import 'package:grain_video/features/player/providers/player_providers.dart';
+import 'package:grain_video/features/player/providers/player_view_state.dart';
+import 'package:grain_video/features/player/widgets/player_body_skeleton.dart';
+import 'package:grain_video/features/player/widgets/player_immersive_controls.dart';
+import 'package:grain_video/features/player/widgets/player_portrait_body.dart';
+import 'package:grain_video/features/player/widgets/player_video_area.dart';
+import 'package:grain_video/features/player/widgets/tablet_split_body.dart';
+
+class _FakePlatformPlayer extends PlatformPlayer {
+  _FakePlatformPlayer() : super(configuration: const PlayerConfiguration());
+
+  @override
+  Future<void> open(Playable playable, {bool play = true}) async {
+    state = state.copyWith(playing: play);
+  }
+
+  @override
+  Future<void> play() async {
+    state = state.copyWith(playing: true);
+    playingController.add(true);
+  }
+
+  @override
+  Future<void> pause() async {
+    state = state.copyWith(playing: false);
+    playingController.add(false);
+  }
+
+  @override
+  Future<void> stop() async {
+    state = state.copyWith(playing: false);
+  }
+
+  @override
+  Future<void> seek(Duration duration) async {
+    state = state.copyWith(position: duration);
+  }
+
+  @override
+  Future<void> setRate(double rate) async {
+    state = state.copyWith(rate: rate);
+  }
+
+  @override
+  Future<void> setVolume(double volume) async {
+    state = state.copyWith(volume: volume);
+  }
+
+  @override
+  Future<void> setPlaylistMode(PlaylistMode playlistMode) async {}
+
+  @override
+  Future<Uint8List?> screenshot({
+    String? format = 'image/jpeg',
+    bool includeLibassSubtitles = false,
+  }) async => null;
+
+  Future<void> setProperty(String key, String value) async {}
+
+  Future<String> getProperty(String key) async => '';
+}
+
+class _FakeVideoController implements VideoController {
+  _FakeVideoController(this.player);
+
+  @override
+  final Player player;
+  @override
+  final platform = Completer<PlatformVideoController>();
+  @override
+  final notifier = ValueNotifier<PlatformVideoController?>(null);
+  @override
+  final id = ValueNotifier<int?>(null);
+  @override
+  final rect = ValueNotifier<Rect?>(null);
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => Future<void>.value();
+}
+
+class _FakePlayerController extends PlayerController {
+  _FakePlayerController({this.initialLoading = false});
+
+  final bool initialLoading;
+  final switchedUrls = <String>[];
+  var nextCalls = 0;
+
+  @override
+  PlayerViewState build() => PlayerViewState(
+    args: const PlayerArgs(
+      src: 'pkg.test',
+      bangumi: 'bg-1',
+      ep: 'ep-3',
+      title: '测试番',
+    ),
+    loading: initialLoading,
+    episodes: [
+      if (!initialLoading)
+        for (var i = 1; i <= 24; i++) Episode(title: '第 $i 集', url: 'ep-$i'),
+    ],
+    currentEpIndex: initialLoading ? -1 : 2,
+    description: '示例简介内容',
+    videoWidth: 1920,
+    videoHeight: 1080,
+  );
+
+  @override
+  Future<void> load(PlayerArgs args) async {}
+
+  @override
+  Future<void> switchEpisode(String episodeUrl) async {
+    switchedUrls.add(episodeUrl);
+    final index = state.episodes.indexWhere((e) => e.url == episodeUrl);
+    if (index >= 0) state = state.copyWith(currentEpIndex: index);
+  }
+
+  @override
+  Future<void> nextEpisode() async {
+    nextCalls++;
+  }
+
+  @override
+  Future<void> setRate(double rate) async {
+    state = state.copyWith(rate: rate);
+  }
+
+  @override
+  void toggle() {}
+
+  @override
+  void pauseOnExit() {}
+
+  @override
+  void detachPage() {}
+
+  @override
+  Future<void> saveProgress({bool onlyWhilePlaying = false}) async {}
+}
+
+Widget _wrap(ProviderContainer container) {
+  final delegate = FlutterI18nDelegate(
+    translationLoader: FileTranslationLoader(
+      basePath: 'assets/l10n',
+      fallbackFile: 'zh',
+      useCountryCode: false,
+    ),
+  );
+  return UncontrolledProviderScope(
+    container: container,
+    child: MaterialApp(
+      locale: const Locale('zh'),
+      home: const PlayerPage(
+        args: PlayerArgs(src: 'pkg.test', bangumi: 'bg-1', title: '测试番'),
+      ),
+      localizationsDelegates: [
+        delegate,
+        GlobalMaterialLocalizations.delegate,
+        GlobalCupertinoLocalizations.delegate,
+        GlobalWidgetsLocalizations.delegate,
+      ],
+      supportedLocales: const [Locale('zh'), Locale('en')],
+    ),
+  );
+}
+
+Future<_FakePlayerController> _pumpAt(
+  WidgetTester tester,
+  Size size, {
+  bool initialLoading = false,
+}) async {
+  tester.view.physicalSize = size;
+  tester.view.devicePixelRatio = 1;
+  addTearDown(tester.view.resetPhysicalSize);
+  addTearDown(tester.view.resetDevicePixelRatio);
+
+  final fake = _FakePlatformPlayer();
+  final player = Player(platformPlayer: fake);
+  final db = AppDatabase.forTesting(NativeDatabase.memory());
+  final fakeController = _FakePlayerController(initialLoading: initialLoading);
+  final fakeVideoController = _FakeVideoController(player);
+  final container = ProviderContainer(
+    overrides: [
+      databaseProvider.overrideWithValue(db),
+      playerProvider.overrideWithValue(player),
+      videoControllerProvider.overrideWithValue(fakeVideoController),
+      playerTuningProvider.overrideWithValue(Future<void>.value()),
+      playerControllerProvider.overrideWith(() => fakeController),
+    ],
+  );
+  addTearDown(() async {
+    await tester.pumpWidget(const SizedBox.shrink());
+    container.dispose();
+    await db.close();
+    await player.dispose();
+  });
+
+  tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+    SystemChannels.platform,
+    (call) async => null,
+  );
+  addTearDown(
+    () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      SystemChannels.platform,
+      null,
+    ),
+  );
+
+  await tester.pumpWidget(_wrap(container));
+  await tester.pump(const Duration(milliseconds: 100));
+  await tester.pump(const Duration(milliseconds: 100));
+  return fakeController;
+}
+
+void main() {
+  setUp(() {
+    SharedPreferences.setMockInitialValues({'gesture_hint_shown': true});
+    AppSettings.gestureHintShown = true;
+  });
+
+  tearDown(() {
+    AppSettings.gestureHintShown = false;
+  });
+
+  testWidgets('平板横屏默认分栏页，点全屏进普通整窗全屏，返回回分栏', (tester) async {
+    const statusBar = FakeViewPadding(top: 28);
+    tester.view.padding = statusBar;
+    tester.view.viewPadding = statusBar;
+    addTearDown(tester.view.reset);
+    await _pumpAt(tester, const Size(1194, 834));
+    expect(find.byType(TabletSplitBody), findsOneWidget);
+    expect(
+      tester.getTopLeft(find.byType(PlayerPortraitBody)).dy,
+      greaterThanOrEqualTo(28),
+      reason: '右栏白卡需避开状态栏高度，首次进入标题不被遮挡',
+    );
+    expect(
+      find.byType(PlayerPortraitBody),
+      findsOneWidget,
+      reason: '分栏右栏直接复用竖屏详情正文',
+    );
+    expect(
+      find.byType(PlayerVideoArea),
+      findsOneWidget,
+      reason: '分栏左侧直接复用竖屏视频区',
+    );
+    expect(
+      tester.widget<PlayerVideoArea>(find.byType(PlayerVideoArea)).immersive,
+      isFalse,
+    );
+    expect(find.byIcon(Icons.stay_current_landscape), findsOneWidget);
+    expect(find.text('追番'), findsNothing, reason: '旧稿追番残留不得恢复');
+
+    await tester.tap(find.byIcon(Icons.stay_current_landscape));
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(find.byType(TabletSplitBody), findsNothing);
+    expect(find.byType(PlayerPortraitBody), findsNothing);
+    expect(
+      tester.widget<PlayerVideoArea>(find.byType(PlayerVideoArea)).immersive,
+      isTrue,
+      reason: '点全屏进与其他端一致的整窗沉浸播放器，而非侧栏页',
+    );
+    expect(find.byType(ImmersiveControls), findsOneWidget);
+
+    await tester.binding.handlePopRoute();
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(find.byType(TabletSplitBody), findsOneWidget);
+    expect(
+      tester.widget<PlayerVideoArea>(find.byType(PlayerVideoArea)).immersive,
+      isFalse,
+    );
+  });
+
+  testWidgets('平板横屏首次加载显示分栏骨架，不出现整块深底空屏', (tester) async {
+    const statusBar = FakeViewPadding(top: 28);
+    tester.view.padding = statusBar;
+    tester.view.viewPadding = statusBar;
+    addTearDown(tester.view.reset);
+    await _pumpAt(tester, const Size(1194, 834), initialLoading: true);
+    final skeleton = find.byType(PlayerBodySkeleton);
+    expect(skeleton, findsOneWidget);
+    expect(tester.getTopLeft(skeleton).dy, greaterThanOrEqualTo(28));
+    expect(tester.getSize(skeleton).height, greaterThan(0));
+    expect(
+      tester.getTopLeft(skeleton).dx + tester.getSize(skeleton).width,
+      closeTo(1194, 1),
+    );
+  });
+
+  testWidgets('分栏右侧竖屏详情宫格点集回调到控制器', (tester) async {
+    final fakeController = await _pumpAt(tester, const Size(1194, 834));
+    await tester.tap(find.text('第 4 集'));
+    await tester.pump();
+    expect(fakeController.switchedUrls, contains('ep-4'));
+  });
+
+  testWidgets('平板竖屏仍走竖屏详情正文，不渲染横屏分栏', (tester) async {
+    await _pumpAt(tester, const Size(834, 1194));
+    expect(find.byType(TabletSplitBody), findsNothing);
+    expect(find.byType(PlayerPortraitBody), findsOneWidget);
+  });
+
+  testWidgets('手机横屏保持原整窗视频分支，不进入平板分栏', (tester) async {
+    await _pumpAt(tester, const Size(844, 390));
+    expect(find.byType(TabletSplitBody), findsNothing);
+    expect(find.byType(PlayerVideoArea), findsOneWidget);
+  });
+}
