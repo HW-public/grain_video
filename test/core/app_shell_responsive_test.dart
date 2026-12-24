@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:grain_video/app.dart';
 import 'package:grain_video/core/widgets/app_bottom_nav.dart';
+import 'package:grain_video/core/widgets/app_floating_nav_rail.dart';
 import 'package:grain_video/core/widgets/app_side_rail.dart';
 
 /// 导航形态只由窗口宽度决定：手机/平板竖屏用底导，平板横屏/桌面用 Rail。
@@ -27,28 +28,70 @@ void main() {
     await pumpAt(tester, const Size(390, 844));
     expect(find.byType(AppBottomNav), findsOneWidget);
     expect(find.byType(AppSideRail), findsNothing);
+    expect(find.byType(AppFloatingNavRail), findsNothing);
   });
 
   testWidgets('平板竖屏 768 仍用底部导航（对齐 iPad首页-竖屏帧）', (tester) async {
     await pumpAt(tester, const Size(768, 1024));
     expect(find.byType(AppBottomNav), findsOneWidget);
     expect(find.byType(AppSideRail), findsNothing);
+    expect(find.byType(AppFloatingNavRail), findsNothing);
   });
 
-  testWidgets('平板横屏 1024 换左侧 Rail（对齐 iPad首页-横屏帧）', (tester) async {
+  testWidgets('平板横屏 1024 用左侧悬浮胶囊导航（对齐 iPad首页-横屏帧 428:232）', (tester) async {
     await pumpAt(tester, const Size(1024, 768));
-    expect(find.byType(AppSideRail), findsOneWidget);
+    final capsule = find.byType(AppFloatingNavRail);
+    expect(capsule, findsOneWidget);
+    expect(find.byType(AppSideRail), findsNothing);
     expect(find.byType(AppBottomNav), findsNothing);
-    // 平板横屏 Rail 紧凑：只有图标 + 短标签，没有品牌名与副标题。
+    expect(tester.getTopLeft(capsule).dx, 16);
+    expect(tester.getSize(capsule), const Size(88, 368));
+    // 胶囊只有品牌标 + 4 项（首页/搜索/扩展/我的），无品牌名与副标题。
     expect(labelLike('禾禾影视', 'Grain Video'), findsNothing);
     expect(labelLike('聚合播放', 'All-in-one player'), findsNothing);
-    // 三个一级入口仍在。
     expect(homeLabel(), findsOneWidget);
     expect(searchLabel(), findsOneWidget);
     expect(meLabel(), findsOneWidget);
-    // 宽屏多出的「我的」快捷入口（用户拍板 2026-12-14）。
-    // 测试环境默认 en，故中英文都算命中。
-    expect(labelLike('扩展管理', 'Extensions'), findsOneWidget);
+    expect(labelLike('扩展', 'Extensions'), findsOneWidget);
+    expect(
+      find.descendant(of: capsule, matching: find.byType(Text)),
+      findsNWidgets(4),
+      reason: '胶囊内只有首页/搜索/扩展/我的 4 项文字',
+    );
+
+    // 选中底托与当前分支槽位居中；切换时与竖屏底导同曲线：旧底托收缩淡出、新底托放大淡入。
+    final indicator = find.byKey(const ValueKey('floating-nav-indicator'));
+    final outgoing = find.byKey(
+      const ValueKey('floating-nav-indicator-outgoing'),
+    );
+    final startCenter = tester.getCenter(indicator);
+    expect(
+      startCenter.dx,
+      moreOrLessEquals(tester.getCenter(homeLabel()).dx, epsilon: 0.5),
+    );
+    await tester.tap(meLabel());
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 60));
+    expect(outgoing, findsOneWidget);
+    double scaleYOf(Finder target) => tester
+        .widget<Transform>(
+          find.descendant(of: target, matching: find.byType(Transform)).first,
+        )
+        .transform
+        .storage[5];
+    final incomingScaleY = scaleYOf(indicator);
+    expect(scaleYOf(outgoing), lessThan(1.0));
+    expect(incomingScaleY, greaterThan(0.0));
+    expect(incomingScaleY, lessThan(1.0));
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(outgoing, findsNothing);
+    expect(
+      tester.getCenter(indicator).dy,
+      moreOrLessEquals(startCenter.dy + 204, epsilon: 0.5),
+    );
+    // 恢复回首页分支，避免后续用例落在「我的」页（页内本身有 Extensions 行）。
+    await tester.tap(homeLabel());
+    await tester.pump(const Duration(milliseconds: 400));
   });
 
   testWidgets('竖屏底导不显示 Rail 快捷入口', (tester) async {
@@ -117,6 +160,7 @@ void main() {
   testWidgets('桌面 1440 展开品牌信息的 Rail', (tester) async {
     await pumpAt(tester, const Size(1440, 900));
     expect(find.byType(AppSideRail), findsOneWidget);
+    expect(find.byType(AppFloatingNavRail), findsNothing);
     expect(find.byType(AppBottomNav), findsNothing);
     expect(labelLike('禾禾影视', 'Grain Video'), findsOneWidget);
     expect(labelLike('聚合播放', 'All-in-one player'), findsOneWidget);

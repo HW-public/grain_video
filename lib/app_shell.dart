@@ -10,14 +10,15 @@ import 'package:grain_video/core/routes.dart';
 import 'package:grain_video/core/services/notification_service.dart';
 import 'package:grain_video/core/update/update_check.dart';
 import 'package:grain_video/core/widgets/app_bottom_nav.dart';
+import 'package:grain_video/core/widgets/app_floating_nav_rail.dart';
 import 'package:grain_video/core/widgets/app_side_rail.dart';
 import 'package:grain_video/core/widgets/app_tab_scope.dart';
 
 /// 一级页面外壳：home / search / me 三个分支共用单个 Scaffold。
 ///
-/// 导航形态按窗口宽度切换（设计稿：iPad 竖屏 = 底部导航，iPad 横屏与桌面 =
-/// 左侧 Rail）：compact/medium 用底导，expanded 用 Rail。这是纯宽度判断，
-/// 不区分设备——平板横竖屏旋转时导航随之切换。
+/// 导航形态按窗口宽度切换：compact/medium（手机、平板竖屏）用悬浮底导；
+/// 平板横屏（expanded 且宽 <1200）用设计稿 428:232 左侧悬浮胶囊导航；
+/// 桌面级宽屏（>=1200）用展开 `AppSideRail`。纯宽度判断，随横竖屏切换。
 ///
 /// 切换 tab 只换 body（导航栏保持不动），修复整页路由滑入动画导致的
 /// 底导「跳动」；分支常驻树中，当前索引经 [AppTabScope] 下发。
@@ -76,6 +77,42 @@ class _HeHeAppShellState extends State<HeHeAppShell> {
     );
 
     final body = SafeArea(top: true, bottom: false, child: widget.shell);
+    final isDesktopWidth =
+        MediaQuery.sizeOf(context).width >= AppSideRail.brandTextMinWidth;
+
+    if (useRail && !isDesktopWidth) {
+      // iPad 横屏（Figma 428:232）：左侧悬浮胶囊浮在页面背景上，不画通高白栏；
+      // 内容区从 x=120 起（胶囊 16+88 与右间距 16 之外）。
+      return Scaffold(
+        extendBody: true,
+        body: Stack(
+          children: [
+            Positioned.fill(
+              left: AppFloatingNavRail.reservedWidth,
+              child: SafeArea(
+                top: true,
+                bottom: true,
+                left: false,
+                child: AppTabScope(
+                  index: widget.shell.currentIndex,
+                  child: widget.shell,
+                ),
+              ),
+            ),
+            Positioned(
+              left: 16,
+              top: 16 + MediaQuery.paddingOf(context).top,
+              child: AppFloatingNavRail(
+                currentIndex: widget.shell.currentIndex,
+                onSelect: select,
+                onExtensions: () =>
+                    GoRouter.of(context).push(AppRoutes.extensions),
+              ),
+            ),
+          ],
+        ),
+      );
+    }
 
     if (useRail) {
       return Scaffold(
@@ -86,14 +123,9 @@ class _HeHeAppShellState extends State<HeHeAppShell> {
             AppSideRail(
               currentIndex: widget.shell.currentIndex,
               onSelect: select,
-              // 只有桌面级宽度（>=1200，设计稿桌面帧 1440）才展开
-              // 「图标 + 文字 + 品牌名」；840~1199 的平板横屏保持紧凑 Rail
-              // （「iPad首页-横屏」帧的 rail 只有 logo 与图标）。
-              showBrandText:
-                  MediaQuery.sizeOf(context).width >=
-                  AppSideRail.brandTextMinWidth,
-              // 宽屏把「我的」里的常用入口提到一级（用户拍板 2026-12-14）；
-              // 竖屏底导仍是 首页/搜索/我的 三项。
+              showBrandText: true,
+              // 桌面级宽度把「我的」里的常用入口提到一级（2026-12-14）；
+              // 平板横屏悬浮胶囊与竖屏底导走各自入口。
               shortcuts: [
                 AppRailShortcut(
                   icon: Icons.extension_outlined,
