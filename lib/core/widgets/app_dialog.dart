@@ -1,9 +1,11 @@
 import 'package:material_ui/material_ui.dart';
 
+import 'package:grain_video/core/layout/breakpoints.dart';
 import 'package:grain_video/core/theme/tokens.dart';
 
-/// 确认对话框（帧 86:247 范式）：居中粗标题 + 居中灰副标 + 分隔线 +
-/// 双文字按钮（取消灰 / 确认主色粗体，危险操作传 danger）。
+/// 确认对话框：手机用移动端确认卡（320:14836 的 326 宽 / 64 圆图标 / 42 高按钮），
+/// 平板横屏用 318:10567（420 宽）、平板竖屏用 318:10658（356 宽）的 DangerDelete 组件。
+/// 稿内文案到按钮的大段固定留白收紧为 20；danger=true 用珊瑚红实心确认钮与垃圾桶图标。
 /// 返回 true=确认，false/null=取消。
 Future<bool?> showAppConfirmDialog(
   BuildContext context, {
@@ -17,90 +19,163 @@ Future<bool?> showAppConfirmDialog(
     context: context,
     builder: (dialogContext) {
       final cs = Theme.of(dialogContext).colorScheme;
+      final size = MediaQuery.sizeOf(dialogContext);
+      final phone = Breakpoints.isHandset(size);
+      final landscape =
+          MediaQuery.orientationOf(dialogContext) == Orientation.landscape;
+      final maxWidth = phone ? 326.0 : (landscape ? 420.0 : 356.0);
+      final hPad = phone ? 20.0 : 24.0;
+      final iconBox = phone ? 64.0 : 44.0;
+      final iconInner = phone ? 28.0 : 22.0;
+      final cardRadius = phone ? 18.0 : 20.0;
+      final iconGap = phone ? 14.0 : 12.0;
+      final titleSize = phone ? 17.0 : 16.0;
+      final titleHeight = phone ? 21 / 17 : 20 / 16;
+      final btnHeight = phone ? 42.0 : 40.0;
+      final btnGap = phone ? 10.0 : 8.0;
+      final accent = danger ? AppTokens.danger : cs.primary;
+      final hasMessage = message != null && message.isNotEmpty;
       return Dialog(
-        backgroundColor: cs.surface,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(AppTokens.radiusCard),
-        ),
-        insetPadding: const EdgeInsets.symmetric(horizontal: 40),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 20, 20, 6),
-              child: Text(
-                title,
-                textAlign: TextAlign.center,
-                style: TextStyle(
-                  fontSize: 16,
-                  fontWeight: FontWeight.w700,
-                  color: cs.onSurface,
-                ),
-              ),
+        backgroundColor: Colors.transparent,
+        elevation: 0,
+        insetPadding: const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
+        child: ConstrainedBox(
+          constraints: BoxConstraints(maxWidth: maxWidth),
+          child: Material(
+            color: AppTokens.surface,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(cardRadius),
+              side: phone
+                  ? BorderSide.none
+                  : const BorderSide(color: Color(0xFFE6EFEA)),
             ),
-            if (message != null && message.isNotEmpty)
-              Padding(
-                padding: const EdgeInsets.fromLTRB(20, 0, 20, 14),
-                child: Text(
-                  message,
-                  textAlign: TextAlign.center,
-                  style: TextStyle(
-                    fontSize: 13,
-                    color: cs.onSurface.withValues(alpha: 0.65),
-                  ),
-                ),
-              )
-            else
-              const SizedBox(height: 8),
-            Divider(height: 1, color: Theme.of(dialogContext).dividerColor),
-            SizedBox(
-              height: 48,
-              child: Row(
+            elevation: 8,
+            shadowColor: const Color(0x26000000),
+            clipBehavior: Clip.antiAlias,
+            child: Padding(
+              padding: EdgeInsets.fromLTRB(hPad, 20, hPad, 20),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
                 children: [
-                  Expanded(
-                    child: InkWell(
-                      borderRadius: const BorderRadius.only(
-                        bottomLeft: Radius.circular(AppTokens.radiusCard),
+                  Container(
+                    key: const ValueKey('app-confirm-icon-bg'),
+                    width: iconBox,
+                    height: iconBox,
+                    decoration: BoxDecoration(
+                      color: danger
+                          ? const Color(0xFFFDEEEC)
+                          : accent.withValues(alpha: 0.12),
+                      borderRadius: BorderRadius.circular(
+                        phone ? iconBox / 2 : 13,
                       ),
-                      onTap: () => Navigator.of(dialogContext).pop(false),
-                      child: Center(
-                        child: Text(
-                          cancelLabel,
-                          style: TextStyle(
-                            fontSize: 14,
-                            color: cs.onSurface.withValues(alpha: 0.65),
-                          ),
-                        ),
+                    ),
+                    child: Center(
+                      child: Icon(
+                        danger
+                            ? Icons.delete_outline_rounded
+                            : Icons.help_outline_rounded,
+                        size: iconInner,
+                        color: accent,
                       ),
                     ),
                   ),
-                  Container(
-                    width: 1,
-                    height: 24,
-                    color: Theme.of(dialogContext).dividerColor,
+                  SizedBox(height: iconGap),
+                  Text(
+                    title,
+                    textAlign: TextAlign.center,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: titleSize,
+                      height: titleHeight,
+                      fontWeight: phone ? FontWeight.w700 : FontWeight.w600,
+                      color: AppTokens.textPrimary,
+                    ),
                   ),
-                  Expanded(
-                    child: InkWell(
-                      borderRadius: const BorderRadius.only(
-                        bottomRight: Radius.circular(AppTokens.radiusCard),
+                  if (hasMessage) ...[
+                    const SizedBox(height: 10),
+                    Text(
+                      message,
+                      textAlign: TextAlign.center,
+                      maxLines: 3,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 12,
+                        height: 16 / 12,
+                        color: AppTokens.textSecondary,
                       ),
-                      onTap: () => Navigator.of(dialogContext).pop(true),
-                      child: Center(
-                        child: Text(
-                          confirmLabel,
-                          style: TextStyle(
-                            fontSize: 14,
-                            fontWeight: FontWeight.w700,
-                            color: danger ? AppTokens.danger : cs.primary,
+                    ),
+                  ],
+                  const SizedBox(height: 20),
+                  SizedBox(
+                    height: btnHeight,
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Material(
+                            color: phone
+                                ? const Color(0xFFF4F6F5)
+                                : const Color(0xFFF8FBFA),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(10),
+                              side: phone
+                                  ? BorderSide.none
+                                  : const BorderSide(
+                                      color: AppTokens.cacheCardBorder,
+                                    ),
+                            ),
+                            clipBehavior: Clip.antiAlias,
+                            child: InkWell(
+                              onTap: () =>
+                                  Navigator.of(dialogContext).pop(false),
+                              child: Center(
+                                child: Text(
+                                  cancelLabel,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    fontSize: 13,
+                                    height: 16 / 13,
+                                    fontWeight: FontWeight.w500,
+                                    color: AppTokens.textSecondary,
+                                  ),
+                                ),
+                              ),
+                            ),
                           ),
                         ),
-                      ),
+                        SizedBox(width: btnGap),
+                        Expanded(
+                          child: Material(
+                            color: accent,
+                            borderRadius: BorderRadius.circular(10),
+                            clipBehavior: Clip.antiAlias,
+                            child: InkWell(
+                              onTap: () =>
+                                  Navigator.of(dialogContext).pop(true),
+                              child: Center(
+                                child: Text(
+                                  confirmLabel,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: 13,
+                                    height: 16 / 13,
+                                    fontWeight: FontWeight.w600,
+                                    color: danger ? Colors.white : cs.onPrimary,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
                   ),
                 ],
               ),
             ),
-          ],
+          ),
         ),
       );
     },

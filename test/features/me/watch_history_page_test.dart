@@ -87,7 +87,7 @@ void main() {
     );
     await tester.tap(find.descendant(of: tile, matching: find.text('删除')));
     await tester.pumpAndSettle();
-    // 确认框为 app_dialog 的 Dialog 范式（帧 86:247），非 AlertDialog。
+    // 确认框为 app_dialog 的确认弹窗范式，非 AlertDialog。
     expect(find.byType(Dialog), findsOneWidget);
 
     // 确认后移除，列表与数据库同步。
