@@ -10,6 +10,7 @@ import 'package:grain_video/core/services/app_logger.dart';
 import 'package:grain_video/core/theme/app_theme.dart';
 import 'package:grain_video/features/me/pages/feedback_page.dart';
 import 'package:grain_video/features/me/routes.dart';
+import 'package:grain_video/features/me/widgets/feedback_shot_thumb.dart';
 import 'package:grain_video/router.dart';
 import 'package:url_launcher_platform_interface/method_channel_url_launcher.dart';
 import 'package:url_launcher_platform_interface/url_launcher_platform_interface.dart';
@@ -397,5 +398,28 @@ void main() {
     expect(launchedUrls, isEmpty);
     await tester.pump(const Duration(seconds: 3));
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('窄横屏 840×600 添加 2 张截图后缩略图不压联系方式栏且不溢出', (tester) async {
+    tester.view.physicalSize = const Size(840, 600);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    pickedPaths = [
+      '/cache/feedback_shots/a.png',
+      '/cache/feedback_shots/b.jpg',
+    ];
+    await tester.pumpWidget(_buildApp());
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('点击上传截图'));
+    await tester.pump(const Duration(milliseconds: 300));
+
+    expect(tester.takeException(), isNull);
+    final thumbs = find.byType(FeedbackShotThumb);
+    expect(thumbs, findsNWidgets(2));
+    final lastBottom = tester.getRect(thumbs.last).bottom;
+    final labelTop = tester.getTopLeft(find.text('联系方式（选填）')).dy;
+    expect(lastBottom, lessThanOrEqualTo(labelTop));
   });
 }

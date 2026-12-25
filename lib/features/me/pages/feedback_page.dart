@@ -973,65 +973,77 @@ class _FeedbackPageState extends State<FeedbackPage> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 if (_shots.length < _maxShots)
-                  Material(
-                    type: MaterialType.transparency,
-                    child: InkWell(
-                      onTap: () => unawaited(_pickShots()),
-                      borderRadius: BorderRadius.circular(10),
-                      child: SizedBox(
-                        height: _pick(c, 76, 66),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            SizedBox(
-                              width: _pick(c, 76, 60),
-                              height: _pick(c, 76, 60),
-                              child: Stack(
-                                alignment: Alignment.center,
-                                children: [
-                                  const Positioned.fill(
-                                    child: CustomPaint(
-                                      painter: FeedbackDashedBoxPainter(),
+                  Flexible(
+                    fit: FlexFit.loose,
+                    child: Material(
+                      type: MaterialType.transparency,
+                      child: InkWell(
+                        onTap: () => unawaited(_pickShots()),
+                        borderRadius: BorderRadius.circular(10),
+                        child: SizedBox(
+                          height: _pick(c, 76, 66),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              SizedBox(
+                                width: _pick(c, 76, 60),
+                                height: _pick(c, 76, 60),
+                                child: Stack(
+                                  alignment: Alignment.center,
+                                  children: [
+                                    const Positioned.fill(
+                                      child: CustomPaint(
+                                        painter: FeedbackDashedBoxPainter(),
+                                      ),
                                     ),
-                                  ),
-                                  SvgPicture.string(
-                                    _plusGraySvg,
-                                    width: _pick(c, 20, 18),
-                                    height: _pick(c, 20, 18),
-                                  ),
-                                ],
+                                    SvgPicture.string(
+                                      _plusGraySvg,
+                                      width: _pick(c, 20, 18),
+                                      height: _pick(c, 20, 18),
+                                    ),
+                                  ],
+                                ),
                               ),
-                            ),
-                            SizedBox(width: _pick(c, 16, 12)),
-                            Padding(
-                              padding: EdgeInsets.only(top: _pick(c, 12, 6)),
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Text(
-                                    _t('feedback.shotUploadTitle'),
-                                    style: TextStyle(
-                                      fontSize: _pick(c, 12.5, 12),
-                                      height: 15 / _pick(c, 12.5, 12),
-                                      fontWeight: FontWeight.w500,
-                                      color: AppTokens.textSecondary,
-                                    ),
+                              SizedBox(width: _pick(c, 16, 12)),
+                              Flexible(
+                                child: Padding(
+                                  padding: EdgeInsets.only(
+                                    top: _pick(c, 12, 6),
                                   ),
-                                  SizedBox(height: _pick(c, 9, 4)),
-                                  Text(
-                                    _t('feedback.shotUploadSubWide'),
-                                    style: TextStyle(
-                                      fontSize: _pick(c, 11.5, 11),
-                                      height: 14 / _pick(c, 11.5, 11),
-                                      color: AppTokens.textTertiary,
-                                    ),
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Text(
+                                        _t('feedback.shotUploadTitle'),
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: TextStyle(
+                                          fontSize: _pick(c, 12.5, 12),
+                                          height: 15 / _pick(c, 12.5, 12),
+                                          fontWeight: FontWeight.w500,
+                                          color: AppTokens.textSecondary,
+                                        ),
+                                      ),
+                                      SizedBox(height: _pick(c, 9, 4)),
+                                      Text(
+                                        _t('feedback.shotUploadSubWide'),
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: TextStyle(
+                                          fontSize: _pick(c, 11.5, 11),
+                                          height: 14 / _pick(c, 11.5, 11),
+                                          color: AppTokens.textTertiary,
+                                        ),
+                                      ),
+                                    ],
                                   ),
-                                ],
+                                ),
                               ),
-                            ),
-                          ],
+                            ],
+                          ),
                         ),
                       ),
                     ),
@@ -1039,18 +1051,28 @@ class _FeedbackPageState extends State<FeedbackPage> {
                 if (_shots.isNotEmpty) ...[
                   if (_shots.length < _maxShots) const SizedBox(width: 24),
                   Flexible(
-                    child: Wrap(
-                      spacing: 10,
-                      runSpacing: 8,
-                      children: [
-                        for (var i = 0; i < _shots.length; i++)
-                          FeedbackShotThumb(
-                            key: ValueKey(_shots[i]),
-                            path: _shots[i],
-                            removeLabel: _t('feedback.shotRemove'),
-                            onRemove: () => setState(() => _shots.removeAt(i)),
-                          ),
-                      ],
+                    child: SizedBox(
+                      height: _pick(c, 76, 66),
+                      child: SingleChildScrollView(
+                        scrollDirection: Axis.horizontal,
+                        child: Row(
+                          children: [
+                            for (var i = 0; i < _shots.length; i++) ...[
+                              if (i > 0) const SizedBox(width: 10),
+                              Align(
+                                alignment: Alignment.topLeft,
+                                child: FeedbackShotThumb(
+                                  key: ValueKey(_shots[i]),
+                                  path: _shots[i],
+                                  removeLabel: _t('feedback.shotRemove'),
+                                  onRemove: () =>
+                                      setState(() => _shots.removeAt(i)),
+                                ),
+                              ),
+                            ],
+                          ],
+                        ),
+                      ),
                     ),
                   ),
                 ],
