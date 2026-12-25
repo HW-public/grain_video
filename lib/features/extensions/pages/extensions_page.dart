@@ -370,10 +370,12 @@ class _ExtensionsPageState extends ConsumerState<ExtensionsPage> {
     ExtensionsController controller,
   ) {
     return SwipeDeleteTile(
+      key: ValueKey('swipe:${entry.info.package}'),
       confirmTitleKey: 'extensions.delete',
       confirmHintKey: 'extensions.deleteHint',
       labelKey: 'extensions.delete',
       child: _LandscapePluginCard(
+        key: ValueKey(entry.info.package),
         entry: entry,
         release: release,
         index: index,
@@ -551,6 +553,7 @@ const _tilePalette = <(Color, Color)>[
 /// 右侧 80×36 全圆角描边「更新」药丸（有更新时显示）。
 class _LandscapePluginCard extends StatefulWidget {
   const _LandscapePluginCard({
+    super.key,
     required this.entry,
     required this.release,
     required this.index,

@@ -203,6 +203,7 @@ class _ExtensionsRepoPageState extends ConsumerState<ExtensionsRepoPage> {
                           release.package,
                         );
                         return _RepoCard(
+                          key: ValueKey(release.package),
                           release: release,
                           installed: isInstalled,
                           // pendingUpdates 含未安装项：只有已安装才算可更新。
@@ -363,6 +364,7 @@ class _SearchPill extends StatelessWidget {
 /// 名称 14/600 + 站点·版本 12 muted，右侧 80×36 r999 状态药丸。
 class _RepoCard extends StatefulWidget {
   const _RepoCard({
+    super.key,
     required this.release,
     required this.installed,
     required this.updatable,
