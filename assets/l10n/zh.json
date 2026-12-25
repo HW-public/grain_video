@@ -573,12 +573,15 @@
     "title": "帮助中心",
     "subtitle": "查找常见问题的解决方案，或了解更新与数据管理说明",
     "searchHint": "搜索问题关键词，如：强制更新、扩展源…",
+    "searchHintWide": "搜索问题关键词，如：强制更新、扩展源、缓存…",
     "catAll": "全部",
+    "catAllWide": "全部问题",
     "catUpdate": "版本更新",
     "catSource": "扩展源与播放",
     "catDownload": "离线下载",
     "catPrivacy": "数据与隐私",
     "empty": "没有找到相关的问题",
+    "faqSectionTitle": "常见问题",
     "faq_update_q": "为什么提示「需要更新后继续使用」？",
     "faq_update_intro": "为保障扩展源解析与播放服务稳定，旧版本已停止支持。请按以下步骤完成升级：",
     "faqUpdateStep1": "点击弹窗中的「立即更新」，等待安装包下载完成。",
@@ -609,6 +612,7 @@
     "faqDecodeStep3": "若仍无法播放，请带上诊断日志到「问题反馈」反馈，便于我们定位。",
     "contactTitle": "没找到答案？",
     "contactSubtitle": "提交问题时附上诊断日志，能帮助我们更快定位并解决。",
-    "contactButton": "提交反馈"
+    "contactButton": "提交反馈",
+    "contactButtonWide": "提交问题反馈"
   }
 }

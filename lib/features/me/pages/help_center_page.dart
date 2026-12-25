@@ -3,6 +3,7 @@ import 'package:flutter_svg/flutter_svg.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'package:grain_video/core/layout/breakpoints.dart';
 import 'package:grain_video/core/theme/tokens.dart';
 import 'package:grain_video/core/widgets/async_view.dart';
 import 'package:grain_video/features/me/routes.dart' show MeRoutes;
@@ -143,9 +144,24 @@ class _HelpCenterPageState extends State<HelpCenterPage> {
     _onQueryChanged('');
   }
 
+  static bool _isTabletLandscape(BuildContext context) {
+    final size = MediaQuery.sizeOf(context);
+    return MediaQuery.orientationOf(context) == Orientation.landscape &&
+        !Breakpoints.isHandset(size) &&
+        Breakpoints.fromWidth(size.width) == WindowSizeClass.expanded;
+  }
+
+  int _categoryCount(String id) =>
+      id == 'all' ? _faqs.length : _faqs.where((f) => f.category == id).length;
+
+  String _categoryLabel(String id) => id == 'all'
+      ? _t('help.catAllWide')
+      : _t('help.cat${id[0].toUpperCase()}${id.substring(1)}');
+
   @override
   Widget build(BuildContext context) {
     final visible = _faqs.where(_matches).toList(growable: false);
+    if (_isTabletLandscape(context)) return _buildLandscape(visible);
     return Scaffold(
       backgroundColor: AppTokens.helpPageBg,
       appBar: AppBar(
@@ -241,6 +257,484 @@ class _HelpCenterPageState extends State<HelpCenterPage> {
       ),
     );
   }
+
+  Widget _buildLandscape(List<_FaqOption> visible) {
+    return Scaffold(
+      backgroundColor: AppTokens.helpPageBg,
+      appBar: AppBar(
+        backgroundColor: Colors.transparent,
+        elevation: 0,
+        scrolledUnderElevation: 0,
+        toolbarHeight: 52,
+        titleSpacing: 0,
+        title: Text(
+          _t('help.title'),
+          style: const TextStyle(
+            fontSize: 18,
+            fontWeight: FontWeight.w700,
+            color: AppTokens.textPrimary,
+          ),
+        ),
+      ),
+      body: LayoutBuilder(
+        builder: (context, constraints) {
+          final compact = constraints.maxHeight < 750;
+          final colH = compact
+              ? (constraints.maxHeight - 48).clamp(380.0, 670.0)
+              : 670.0;
+          return SingleChildScrollView(
+            padding: EdgeInsets.fromLTRB(
+              24,
+              compact ? 4 : 6,
+              24,
+              compact ? 10 : 12,
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  _t('help.subtitle'),
+                  style: const TextStyle(
+                    fontSize: 13,
+                    height: 16 / 13,
+                    color: AppTokens.textTertiary,
+                  ),
+                ),
+                SizedBox(height: compact ? 12 : 18),
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    SizedBox(
+                      width: 300,
+                      height: colH,
+                      child: Stack(
+                        children: [
+                          _buildLandscapeCatCard(compact),
+                          _buildLandscapeContactCard(compact),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: 24),
+                    Expanded(
+                      child: SizedBox(
+                        height: colH,
+                        child: _buildLandscapeRight(visible, compact),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          );
+        },
+      ),
+    );
+  }
+
+  Widget _buildLandscapeCatCard(bool c) {
+    return Positioned(
+      left: 0,
+      right: 0,
+      top: 0,
+      height: _hp(c, 268, 204),
+      child: Container(
+        decoration: BoxDecoration(
+          color: AppTokens.surface,
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(color: AppTokens.helpBorder),
+        ),
+        child: Stack(
+          children: [
+            for (var i = 0; i < _categories.length; i++)
+              Positioned(
+                left: 10,
+                right: 10,
+                top: (c ? 8.0 : 12.0) + (c ? 37.0 : 50.0) * i,
+                height: _hp(c, 42, 31),
+                child: Builder(
+                  builder: (context) {
+                    final id = _categories[i];
+                    final selected = _category == id;
+                    return Material(
+                      color: selected
+                          ? AppTokens.helpMintSoft
+                          : Colors.transparent,
+                      borderRadius: BorderRadius.circular(10),
+                      clipBehavior: Clip.antiAlias,
+                      child: InkWell(
+                        key: Key('help-cat-$id'),
+                        onTap: () => _selectCategory(id),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 14),
+                          child: Row(
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  _categoryLabel(id),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: _hp(c, 13.5, 12.5),
+                                    height: 16 / _hp(c, 13.5, 12.5),
+                                    fontWeight: selected
+                                        ? FontWeight.w600
+                                        : FontWeight.w400,
+                                    color: selected
+                                        ? AppTokens.helpMintInk
+                                        : AppTokens.textSecondary,
+                                  ),
+                                ),
+                              ),
+                              Text(
+                                '${_categoryCount(id)}',
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  height: 15 / 12,
+                                  fontWeight: selected
+                                      ? FontWeight.w600
+                                      : FontWeight.w400,
+                                  color: selected
+                                      ? AppTokens.helpMintInk
+                                      : AppTokens.textTertiary,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    );
+                  },
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildLandscapeContactCard(bool c) {
+    return Positioned(
+      left: 0,
+      right: 0,
+      top: _hp(c, 288, 216),
+      bottom: 0,
+      child: Container(
+        decoration: BoxDecoration(
+          color: AppTokens.surface,
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(color: AppTokens.helpBorder),
+        ),
+        child: Stack(
+          children: [
+            Positioned(
+              left: c ? 16 : 24,
+              right: c ? 16 : 24,
+              top: c ? 16 : 24,
+              child: Text(
+                _t('help.contactTitle'),
+                style: TextStyle(
+                  fontSize: _hp(c, 15, 14),
+                  height: 18 / _hp(c, 15, 14),
+                  fontWeight: FontWeight.w600,
+                  color: AppTokens.textPrimary,
+                ),
+              ),
+            ),
+            Positioned(
+              left: c ? 16 : 24,
+              right: c ? 16 : 24,
+              top: c ? 40 : 52,
+              child: Text(
+                _t('help.contactSubtitle'),
+                maxLines: 3,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: _hp(c, 12, 11.5),
+                  height: 15 / _hp(c, 12, 11.5),
+                  color: AppTokens.textSecondary,
+                ),
+              ),
+            ),
+            Positioned(
+              left: c ? 14 : 20,
+              right: c ? 14 : 20,
+              bottom: c ? 14 : 22,
+              height: c ? 40 : 42,
+              child: Material(
+                color: AppTokens.defaultPalette.primary,
+                borderRadius: BorderRadius.circular(10),
+                clipBehavior: Clip.antiAlias,
+                child: InkWell(
+                  key: const Key('help-contact-feedback'),
+                  onTap: () => context.push(MeRoutes.feedback),
+                  child: Center(
+                    child: Text(
+                      _t('help.contactButtonWide'),
+                      style: TextStyle(
+                        fontSize: _hp(c, 13.5, 13),
+                        fontWeight: FontWeight.w600,
+                        color: AppTokens.textPrimary,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildLandscapeRight(List<_FaqOption> visible, bool c) {
+    return Stack(
+      children: [
+        Positioned(
+          left: 0,
+          right: 0,
+          top: 0,
+          child: _SearchBar(
+            controller: _search,
+            hint: _t('help.searchHintWide'),
+            onChanged: _onQueryChanged,
+            onClear: _clearQuery,
+            height: _hp(c, 40, 36),
+            leading: _hp(c, 14, 12),
+            iconGap: _hp(c, 10, 8),
+          ),
+        ),
+        Positioned(
+          left: 0,
+          top: _hp(c, 64, 48),
+          child: Text(
+            _t('help.faqSectionTitle'),
+            style: const TextStyle(
+              fontSize: 14,
+              height: 17 / 14,
+              fontWeight: FontWeight.w600,
+              color: AppTokens.textPrimary,
+            ),
+          ),
+        ),
+        Positioned(
+          left: 0,
+          right: 0,
+          top: _hp(c, 92, 72),
+          bottom: 0,
+          child: Container(
+            decoration: BoxDecoration(
+              color: AppTokens.surface,
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(color: AppTokens.helpBorder),
+            ),
+            clipBehavior: Clip.antiAlias,
+            child: visible.isEmpty
+                ? Center(
+                    child: EmptyState(
+                      icon: Icons.search_off_outlined,
+                      message: _t('help.empty'),
+                    ),
+                  )
+                : ListView(
+                    padding: EdgeInsets.zero,
+                    children: [
+                      for (var i = 0; i < visible.length; i++) ...[
+                        if (i > 0)
+                          Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 20),
+                            child: Container(
+                              height: 1,
+                              color: AppTokens.helpBorder,
+                            ),
+                          ),
+                        _LandscapeFaqItem(
+                          key: Key('help-faq-${visible[i].id}'),
+                          question: _t('help.faq_${visible[i].id}_q'),
+                          tag: _t(visible[i].tagKey),
+                          intro: _t('help.faq_${visible[i].id}_intro'),
+                          steps: [
+                            for (final key in visible[i].stepKeys) _t(key),
+                          ],
+                          expanded: _expandedId == visible[i].id,
+                          compact: c,
+                          onTap: () => _toggle(visible[i].id),
+                        ),
+                      ],
+                    ],
+                  ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+double _hp(bool c, double full, double compact) => c ? compact : full;
+
+class _LandscapeFaqItem extends StatelessWidget {
+  const _LandscapeFaqItem({
+    super.key,
+    required this.question,
+    required this.tag,
+    required this.intro,
+    required this.steps,
+    required this.expanded,
+    required this.compact,
+    required this.onTap,
+  });
+
+  final String question;
+  final String tag;
+  final String intro;
+  final List<String> steps;
+  final bool expanded;
+  final bool compact;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = compact;
+    return ColoredBox(
+      color: expanded ? AppTokens.helpTintBg : Colors.transparent,
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          onTap: onTap,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Padding(
+                padding: EdgeInsets.fromLTRB(20, _hp(c, 20, 12), 20, 0),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        question,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: _hp(c, 14, 13),
+                          height: 17 / _hp(c, 14, 13),
+                          fontWeight: expanded
+                              ? FontWeight.w600
+                              : FontWeight.w500,
+                          color: expanded
+                              ? AppTokens.helpMintInk
+                              : AppTokens.textPrimary,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Container(
+                      width: 68,
+                      height: 22,
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(
+                        color: expanded
+                            ? AppTokens.surface
+                            : AppTokens.helpTintBg,
+                        borderRadius: BorderRadius.circular(11),
+                      ),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 6),
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Text(
+                            tag,
+                            maxLines: 1,
+                            style: TextStyle(
+                              fontSize: 10.5,
+                              height: 13 / 10.5,
+                              fontWeight: FontWeight.w500,
+                              color: expanded
+                                  ? AppTokens.helpMintInk
+                                  : AppTokens.textTertiary,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 20),
+                    Icon(
+                      expanded ? Icons.remove_rounded : Icons.add_rounded,
+                      size: 16,
+                      color: expanded
+                          ? AppTokens.helpMintInk
+                          : AppTokens.textTertiary,
+                    ),
+                  ],
+                ),
+              ),
+              if (expanded)
+                Padding(
+                  padding: EdgeInsets.fromLTRB(
+                    20,
+                    _hp(c, 12, 8),
+                    20,
+                    _hp(c, 38, 14),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        intro,
+                        style: TextStyle(
+                          fontSize: _hp(c, 12.5, 12),
+                          height: 15 / _hp(c, 12.5, 12),
+                          color: AppTokens.textSecondary,
+                        ),
+                      ),
+                      SizedBox(height: _hp(c, 19, 10)),
+                      for (var i = 0; i < steps.length; i++)
+                        Padding(
+                          padding: EdgeInsets.only(
+                            top: i == 0 ? 0 : _hp(c, 16, 8),
+                          ),
+                          child: Row(
+                            children: [
+                              Container(
+                                width: 20,
+                                height: 20,
+                                alignment: Alignment.center,
+                                decoration: const BoxDecoration(
+                                  color: AppTokens.helpMintSoft,
+                                  shape: BoxShape.circle,
+                                ),
+                                child: Text(
+                                  '${i + 1}',
+                                  style: const TextStyle(
+                                    fontSize: 11,
+                                    height: 13 / 11,
+                                    fontWeight: FontWeight.w700,
+                                    color: AppTokens.helpMintInk,
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: Text(
+                                  steps[i],
+                                  style: TextStyle(
+                                    fontSize: _hp(c, 12.5, 12),
+                                    height: 15 / _hp(c, 12.5, 12),
+                                    color: AppTokens.textSecondary,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                    ],
+                  ),
+                )
+              else
+                SizedBox(height: _hp(c, 22, 12)),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 class _SearchBar extends StatelessWidget {
@@ -249,17 +743,23 @@ class _SearchBar extends StatelessWidget {
     required this.hint,
     required this.onChanged,
     required this.onClear,
+    this.height = 38,
+    this.leading = 12,
+    this.iconGap = 8,
   });
 
   final TextEditingController controller;
   final String hint;
   final ValueChanged<String> onChanged;
   final VoidCallback onClear;
+  final double height;
+  final double leading;
+  final double iconGap;
 
   @override
   Widget build(BuildContext context) {
     return Container(
-      height: 38,
+      height: height,
       decoration: BoxDecoration(
         color: AppTokens.surface,
         borderRadius: BorderRadius.circular(10),
@@ -267,9 +767,9 @@ class _SearchBar extends StatelessWidget {
       ),
       child: Row(
         children: [
-          const SizedBox(width: 12),
+          SizedBox(width: leading),
           SvgPicture.string(LogsSvgs.search, width: 16, height: 16),
-          const SizedBox(width: 8),
+          SizedBox(width: iconGap),
           Expanded(
             child: TextField(
               key: const Key('help-search'),

@@ -228,4 +228,52 @@ void main() {
       expect(find.text('更新遇到问题？查看帮助'), findsOneWidget);
     },
   );
+  testWidgets('平板横屏 1194×834 帮助中心左右双栏尺寸与设计一致且筛选可用', (tester) async {
+    tester.view.physicalSize = const Size(1194, 834);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await tester.pumpWidget(_buildApp());
+    await tester.pumpAndSettle();
+
+    final catCard = find
+        .ancestor(of: find.text('全部问题'), matching: find.byType(Container))
+        .first;
+    expect(tester.getSize(catCard), const Size(300, 268));
+    expect(tester.getTopLeft(catCard), const Offset(24, 92));
+
+    expect(find.text('常见问题'), findsOneWidget);
+    expect(find.text('版本更新'), findsWidgets);
+    expect(find.text('提交问题反馈'), findsOneWidget);
+    expect(find.byKey(const Key('help-faq-update')), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('help-cat-source')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('help-faq-source')), findsOneWidget);
+    expect(find.byKey(const Key('help-faq-update')), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('平板横屏 1066×600 帮助中心一屏放下且联系卡可跳转反馈页', (tester) async {
+    tester.view.physicalSize = const Size(1066, 600);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await tester.pumpWidget(_buildApp());
+    await tester.pumpAndSettle();
+
+    final contactBtn = find.byKey(const Key('help-contact-feedback'));
+    expect(tester.getBottomLeft(contactBtn).dy, lessThanOrEqualTo(600));
+    expect(
+      tester.getBottomLeft(find.byKey(const Key('help-cat-privacy'))).dy,
+      lessThanOrEqualTo(600),
+    );
+
+    await tester.tap(contactBtn);
+    await tester.pumpAndSettle();
+    expect(find.byType(FeedbackPage), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
 }

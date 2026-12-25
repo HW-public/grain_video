@@ -573,12 +573,15 @@
     "title": "Help Center",
     "subtitle": "Find solutions to common issues, or learn about updates and data management",
     "searchHint": "Search keywords, e.g. force update, extensions…",
+    "searchHintWide": "Search keywords, e.g. force update, extensions, cache…",
     "catAll": "All",
+    "catAllWide": "All questions",
     "catUpdate": "Updates",
     "catSource": "Sources & playback",
     "catDownload": "Offline downloads",
     "catPrivacy": "Data & privacy",
     "empty": "No matching questions",
+    "faqSectionTitle": "FAQ",
     "faq_update_q": "Why does it say \"update to continue\"?",
     "faq_update_intro": "Older versions are no longer supported to keep extension parsing and playback stable. Follow these steps to upgrade:",
     "faqUpdateStep1": "Tap \"Update now\" in the dialog and wait for the package to finish downloading.",
@@ -609,6 +612,7 @@
     "faqDecodeStep3": "If it still fails, submit feedback with diagnostic logs via Feedback so we can investigate.",
     "contactTitle": "Didn't find an answer?",
     "contactSubtitle": "Attach diagnostic logs to your report so we can locate and fix the issue faster.",
-    "contactButton": "Send feedback"
+    "contactButton": "Send feedback",
+    "contactButtonWide": "Submit feedback"
   }
 }
