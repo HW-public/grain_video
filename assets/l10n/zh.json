@@ -522,6 +522,7 @@
     "colTime": "时间",
     "colLevel": "级别",
     "colModule": "模块",
+    "colMessage": "日志内容",
     "footerCount": "已显示 {shown} / {total} 条 · 日志仅保留最近 7 天",
     "empty": "暂无日志",
     "emptyFiltered": "没有匹配的日志",

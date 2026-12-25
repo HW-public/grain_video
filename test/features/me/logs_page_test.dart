@@ -186,4 +186,45 @@ void main() {
     expect(find.text('暂无日志'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets('平板横屏 1194×834 运行日志按 312:2090 表头列对齐与筛选合并卡', (tester) async {
+    tester.view.physicalSize = const Size(1194, 834);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await tester.pumpWidget(_buildApp());
+    await tester.pumpAndSettle();
+
+    // 表头四列 x：页面边距 24 + 卡内边距 20 = 44，依次 +128/+92/+108。
+    expect(tester.getTopLeft(find.text('时间')).dx, closeTo(44, 0.5));
+    expect(tester.getTopLeft(find.text('级别')).dx, closeTo(172, 0.5));
+    expect(tester.getTopLeft(find.text('模块')).dx, closeTo(264, 0.5));
+    expect(tester.getTopLeft(find.text('日志内容')).dx, closeTo(372, 0.5));
+    expect(find.byType(TextField), findsOneWidget);
+    expect(find.text('已显示 4 / 4 条 · 日志仅保留最近 7 天'), findsOneWidget);
+    expect(tester.getBottomLeft(find.text('清空日志')).dy, lessThanOrEqualTo(834));
+
+    await tester.tap(find.text('错误 2'));
+    await tester.pumpAndSettle();
+    expect(find.text('已显示 2 / 4 条 · 日志仅保留最近 7 天'), findsOneWidget);
+
+    await tester.enterText(find.byType(TextField), '0xa9');
+    await tester.pumpAndSettle();
+    expect(find.text('已显示 1 / 4 条 · 日志仅保留最近 7 天'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('平板横屏矮窗口（1066×600）运行日志一屏放下且无溢出', (tester) async {
+    tester.view.physicalSize = const Size(1066, 600);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await tester.pumpWidget(_buildApp());
+    await tester.pumpAndSettle();
+    expect(tester.getBottomLeft(find.text('清空日志')).dy, lessThanOrEqualTo(600));
+    expect(tester.getBottomLeft(find.text('导出分享')).dy, lessThanOrEqualTo(600));
+    expect(tester.takeException(), isNull);
+  });
 }

@@ -522,6 +522,7 @@
     "colTime": "Time",
     "colLevel": "Level",
     "colModule": "Module",
+    "colMessage": "Message",
     "footerCount": "Showing {shown} / {total} · Logs kept for the last 7 days",
     "empty": "No logs yet",
     "emptyFiltered": "No matching logs",

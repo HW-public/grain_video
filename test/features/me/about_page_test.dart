@@ -301,4 +301,59 @@ void main() {
       expect(rowText('已经是最新版本了'), findsOneWidget);
     },
   );
+
+  testWidgets('平板横屏 1194×834 关于页按 312:2091 居中品牌与双卡且保留入口', (tester) async {
+    tester.view.physicalSize = const Size(1194, 834);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await tester.pumpWidget(_buildApp());
+    await tester.pumpAndSettle();
+
+    final leftCard = find
+        .ancestor(of: find.text('检查更新'), matching: find.byType(Container))
+        .first;
+    final rightCard = find
+        .ancestor(of: find.text('GitHub 仓库'), matching: find.byType(Container))
+        .first;
+    expect(tester.getSize(leftCard).width, closeTo(561, 0.5));
+    expect(tester.getTopLeft(leftCard).dx, closeTo(24, 0.5));
+    expect(tester.getSize(rightCard).width, closeTo(561, 0.5));
+    expect(tester.getTopLeft(rightCard).dx, closeTo(609, 0.5));
+    expect(find.text('v1.4.0'), findsOneWidget);
+    expect(find.text('HW-public/grain_video'), findsOneWidget);
+    for (final label in ['问题反馈', '分享应用', '开源许可', '帮助中心', '运行日志']) {
+      expect(find.text(label), findsOneWidget, reason: label);
+    }
+    expect(find.text('生长即进度'), findsOneWidget);
+    expect(find.text('© 2026 禾禾影视'), findsOneWidget);
+
+    var calls = 0;
+    AppUpdater.debugFetchOverride = () async {
+      calls++;
+      return null;
+    };
+    await tester.tap(find.byKey(const Key('about-check-update')));
+    await tester.pumpAndSettle();
+    expect(calls, 1);
+    await tester.pump(const Duration(seconds: 3));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('平板横屏矮窗口（1066×600）关于页可滚动且入口不丢', (tester) async {
+    tester.view.physicalSize = const Size(1066, 600);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await tester.pumpWidget(_buildApp());
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(find.text('帮助中心'), 120);
+    await tester.pumpAndSettle();
+    expect(find.text('帮助中心'), findsOneWidget);
+    expect(find.text('© 2026 禾禾影视'), findsWidgets);
+    expect(tester.takeException(), isNull);
+  });
 }
