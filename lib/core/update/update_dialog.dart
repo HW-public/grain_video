@@ -7,6 +7,7 @@ import 'package:open_filex/open_filex.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import 'package:grain_video/core/exceptions/error_text.dart';
+import 'package:grain_video/core/layout/breakpoints.dart';
 import 'package:grain_video/core/routes.dart';
 import 'package:grain_video/core/services/app_logger.dart';
 import 'package:grain_video/core/theme/tokens.dart';
@@ -77,13 +78,26 @@ class _AppUpdateDialogState extends State<AppUpdateDialog> {
     return blocks;
   }
 
+  static bool _isTabletLandscape(BuildContext context) {
+    final size = MediaQuery.sizeOf(context);
+    return MediaQuery.orientationOf(context) == Orientation.landscape &&
+        !Breakpoints.isHandset(size) &&
+        Breakpoints.fromWidth(size.width) == WindowSizeClass.expanded;
+  }
+
   @override
   Widget build(BuildContext context) {
     final release = widget.release;
     final force = release.force;
+    final wide = _isTabletLandscape(context);
     final downloading = _progress != null;
     final cs = Theme.of(context).colorScheme;
     final blocks = _noteBlocks(context);
+    final nonHeading = [
+      for (final b in blocks)
+        if (!b.heading) b,
+    ];
+    final bullets = nonHeading.isNotEmpty ? nonHeading : blocks;
     final current = _currentVersion.isEmpty ? '—' : _currentVersion;
 
     return PopScope(
@@ -94,8 +108,8 @@ class _AppUpdateDialogState extends State<AppUpdateDialog> {
         insetPadding: const EdgeInsets.symmetric(horizontal: 32, vertical: 24),
         child: ConstrainedBox(
           constraints: BoxConstraints(
-            maxWidth: 326,
-            maxHeight: MediaQuery.sizeOf(context).height * 0.68,
+            maxWidth: wide ? 440 : 326,
+            maxHeight: MediaQuery.sizeOf(context).height * (wide ? 0.88 : 0.68),
           ),
           child: Material(
             color: cs.surface,
@@ -111,7 +125,12 @@ class _AppUpdateDialogState extends State<AppUpdateDialog> {
                 ),
               ),
               child: Padding(
-                padding: const EdgeInsets.fromLTRB(20, 24, 20, 12),
+                padding: EdgeInsets.fromLTRB(
+                  wide ? 24 : 20,
+                  24,
+                  wide ? 24 : 20,
+                  12,
+                ),
                 child: Stack(
                   clipBehavior: Clip.none,
                   children: [
@@ -119,18 +138,30 @@ class _AppUpdateDialogState extends State<AppUpdateDialog> {
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         if (force)
-                          ..._buildForceHeader(release)
+                          ..._buildForceHeader(release, wide, current)
                         else
-                          ..._buildNormalHeader(release),
+                          ..._buildNormalHeader(release, wide),
                         if (blocks.isNotEmpty) ...[
-                          const SizedBox(height: 14),
+                          SizedBox(height: wide ? 18 : 14),
                           Flexible(
-                            child: UpdateNotesCard(
-                              blocks: blocks,
-                              current: current,
-                              latest: release.version,
-                              force: force,
-                            ),
+                            child: force && wide
+                                ? ConstrainedBox(
+                                    constraints: const BoxConstraints(
+                                      maxHeight: 150,
+                                    ),
+                                    child: _ForceBulletsCard(blocks: bullets),
+                                  )
+                                : ConstrainedBox(
+                                    constraints: BoxConstraints(
+                                      maxHeight: wide ? 206 : 600,
+                                    ),
+                                    child: UpdateNotesCard(
+                                      blocks: blocks,
+                                      current: current,
+                                      latest: release.version,
+                                      force: force,
+                                    ),
+                                  ),
                           ),
                         ],
                         if (downloading) ...[
@@ -141,10 +172,10 @@ class _AppUpdateDialogState extends State<AppUpdateDialog> {
                             trackColor: cs.primary.withValues(alpha: 0.12),
                           ),
                         ],
-                        const SizedBox(height: 16),
+                        SizedBox(height: wide ? 20 : 16),
                         SizedBox(
                           width: double.infinity,
-                          height: 42,
+                          height: wide ? 44 : 42,
                           child: FilledButton(
                             style: FilledButton.styleFrom(
                               backgroundColor: force
@@ -198,8 +229,8 @@ class _AppUpdateDialogState extends State<AppUpdateDialog> {
                                           ),
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
-                                    style: const TextStyle(
-                                      fontSize: 13,
+                                    style: TextStyle(
+                                      fontSize: wide ? (force ? 13.5 : 14) : 13,
                                       fontWeight: FontWeight.w600,
                                     ),
                                   ),
@@ -209,7 +240,7 @@ class _AppUpdateDialogState extends State<AppUpdateDialog> {
                           ),
                         ),
                         SizedBox(
-                          height: 36,
+                          height: wide ? 34 : 36,
                           child: TextButton(
                             style: TextButton.styleFrom(
                               foregroundColor: AppTokens.textTertiary,
@@ -227,8 +258,8 @@ class _AppUpdateDialogState extends State<AppUpdateDialog> {
                                 context,
                                 force ? 'update.helpLink' : 'update.later',
                               ),
-                              style: const TextStyle(
-                                fontSize: 11,
+                              style: TextStyle(
+                                fontSize: wide ? (force ? 11.5 : 12.5) : 11,
                                 fontWeight: FontWeight.w400,
                               ),
                             ),
@@ -238,8 +269,8 @@ class _AppUpdateDialogState extends State<AppUpdateDialog> {
                     ),
                     if (!force)
                       Positioned(
-                        top: 8,
-                        right: 8,
+                        top: wide ? -2 : 8,
+                        right: wide ? 0 : 8,
                         child: Tooltip(
                           message: FlutterI18n.translate(
                             context,
@@ -272,12 +303,12 @@ class _AppUpdateDialogState extends State<AppUpdateDialog> {
     );
   }
 
-  List<Widget> _buildNormalHeader(AppRelease release) {
+  List<Widget> _buildNormalHeader(AppRelease release, bool wide) {
     return [
-      const Center(
+      Center(
         child: SizedBox.square(
-          dimension: 52,
-          child: DecoratedBox(
+          dimension: wide ? 56 : 52,
+          child: const DecoratedBox(
             decoration: BoxDecoration(
               color: AppTokens.cacheMintSoft,
               shape: BoxShape.circle,
@@ -295,20 +326,20 @@ class _AppUpdateDialogState extends State<AppUpdateDialog> {
       Text(
         FlutterI18n.translate(context, 'update.newVersion'),
         textAlign: TextAlign.center,
-        style: const TextStyle(
-          fontSize: 17,
-          height: 21 / 17,
+        style: TextStyle(
+          fontSize: wide ? 19 : 17,
+          height: wide ? 23 / 19 : 21 / 17,
           fontWeight: FontWeight.w700,
           color: AppTokens.textPrimary,
         ),
       ),
-      const SizedBox(height: 9),
+      const SizedBox(height: 10),
       Center(
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
             Container(
-              height: 22,
+              height: wide ? 24 : 22,
               padding: const EdgeInsets.symmetric(horizontal: 10),
               alignment: Alignment.center,
               decoration: BoxDecoration(
@@ -333,9 +364,9 @@ class _AppUpdateDialogState extends State<AppUpdateDialog> {
                     : FlutterI18n.translate(context, 'update.recommended'),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
-                  fontSize: 11,
-                  height: 13 / 11,
+                style: TextStyle(
+                  fontSize: wide ? 11.5 : 11,
+                  height: wide ? 14 / 11.5 : 13 / 11,
                   color: AppTokens.textTertiary,
                 ),
               ),
@@ -346,12 +377,16 @@ class _AppUpdateDialogState extends State<AppUpdateDialog> {
     ];
   }
 
-  List<Widget> _buildForceHeader(AppRelease release) {
+  List<Widget> _buildForceHeader(
+    AppRelease release,
+    bool wide,
+    String current,
+  ) {
     return [
-      const Center(
+      Center(
         child: SizedBox.square(
-          dimension: 52,
-          child: DecoratedBox(
+          dimension: wide ? 56 : 52,
+          child: const DecoratedBox(
             decoration: BoxDecoration(
               color: AppTokens.updateForceSoft,
               shape: BoxShape.circle,
@@ -365,7 +400,7 @@ class _AppUpdateDialogState extends State<AppUpdateDialog> {
           ),
         ),
       ),
-      const SizedBox(height: 10),
+      SizedBox(height: wide ? 12 : 10),
       Center(
         child: Container(
           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4.5),
@@ -388,54 +423,71 @@ class _AppUpdateDialogState extends State<AppUpdateDialog> {
       Text(
         FlutterI18n.translate(context, 'update.forceTitle'),
         textAlign: TextAlign.center,
-        style: const TextStyle(
-          fontSize: 17,
-          height: 21 / 17,
+        style: TextStyle(
+          fontSize: wide ? 19 : 17,
+          height: wide ? 23 / 19 : 21 / 17,
           fontWeight: FontWeight.w700,
           color: AppTokens.textPrimary,
         ),
       ),
-      const SizedBox(height: 9),
-      Center(
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Container(
-              height: 22,
-              padding: const EdgeInsets.symmetric(horizontal: 10),
-              alignment: Alignment.center,
-              decoration: BoxDecoration(
-                color: AppTokens.updateForceSoft,
-                borderRadius: BorderRadius.circular(12),
-              ),
-              child: Text(
-                'v${release.version}',
-                style: const TextStyle(
-                  fontSize: 11.5,
-                  height: 14 / 11.5,
-                  fontWeight: FontWeight.w600,
-                  color: AppTokens.updateForceTag,
+      SizedBox(height: wide ? 12 : 9),
+      if (wide)
+        Text(
+          FlutterI18n.translate(
+            context,
+            'update.forceDescWide',
+            translationParams: {'current': current, 'version': release.version},
+          ),
+          textAlign: TextAlign.center,
+          maxLines: 3,
+          overflow: TextOverflow.ellipsis,
+          style: const TextStyle(
+            fontSize: 12.5,
+            height: 17 / 12.5,
+            color: AppTokens.textSecondary,
+          ),
+        )
+      else
+        Center(
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                height: 22,
+                padding: const EdgeInsets.symmetric(horizontal: 10),
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color: AppTokens.updateForceSoft,
+                  borderRadius: BorderRadius.circular(12),
                 ),
-              ),
-            ),
-            if (release.date != null) ...[
-              const SizedBox(width: 8),
-              Flexible(
                 child: Text(
-                  release.date!,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
+                  'v${release.version}',
                   style: const TextStyle(
-                    fontSize: 11,
-                    height: 13 / 11,
-                    color: AppTokens.textTertiary,
+                    fontSize: 11.5,
+                    height: 14 / 11.5,
+                    fontWeight: FontWeight.w600,
+                    color: AppTokens.updateForceTag,
                   ),
                 ),
               ),
+              if (release.date != null) ...[
+                const SizedBox(width: 8),
+                Flexible(
+                  child: Text(
+                    release.date!,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontSize: 11,
+                      height: 13 / 11,
+                      color: AppTokens.textTertiary,
+                    ),
+                  ),
+                ),
+              ],
             ],
-          ],
+          ),
         ),
-      ),
     ];
   }
 
@@ -504,5 +556,64 @@ class _AppUpdateDialogState extends State<AppUpdateDialog> {
         scope: AppToastScope.global,
       );
     }
+  }
+}
+
+class _ForceBulletsCard extends StatelessWidget {
+  const _ForceBulletsCard({required this.blocks});
+
+  final List<NoteBlock> blocks;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: double.infinity,
+      decoration: BoxDecoration(
+        color: AppTokens.updateForceNotesBg,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: AppTokens.updateForceNotesBorder),
+      ),
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            for (var i = 0; i < blocks.length; i++)
+              Padding(
+                padding: EdgeInsets.only(top: i == 0 ? 0 : 10),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Padding(
+                      padding: EdgeInsets.only(top: 4.5),
+                      child: SizedBox.square(
+                        dimension: 6,
+                        child: DecoratedBox(
+                          decoration: BoxDecoration(
+                            color: AppTokens.danger,
+                            shape: BoxShape.circle,
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 9),
+                    Expanded(
+                      child: Text(
+                        blocks[i].text,
+                        style: const TextStyle(
+                          fontSize: 12.5,
+                          height: 15 / 12.5,
+                          color: AppTokens.textSecondary,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
   }
 }

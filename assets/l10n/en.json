@@ -412,6 +412,7 @@
     "forceTag": "Important update",
     "forceTitle": "Update required to continue",
     "forceDesc": "v{current} is unsupported. Update to v{latest} to continue.",
+    "forceDescWide": "To keep extension sources and playback working properly, v{current} is no longer supported. Please update to v{version} to continue.",
     "forceNow": "Update to v{version} now",
     "helpLink": "Trouble updating? Get help",
     "downloadSource": "Source",

@@ -211,4 +211,97 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+  testWidgets('平板横屏普通更新与强制更新对话框宽版尺寸与内容符合设计', (tester) async {
+    tester.view.physicalSize = const Size(1194, 834);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await tester.pumpWidget(_buildApp());
+    await tester.pumpAndSettle();
+    final context = tester.element(find.text('触发'));
+
+    unawaited(
+      AppUpdateDialog.show(_release(force: false), fallbackContext: context),
+    );
+    await tester.pumpAndSettle();
+
+    final normalBtn = find.widgetWithText(FilledButton, '立即更新');
+    expect(tester.getSize(normalBtn), const Size(392, 44));
+    expect(find.byIcon(Icons.close_rounded), findsOneWidget);
+    final normalPop = tester.widget<PopScope>(
+      find.ancestor(of: normalBtn, matching: find.byType(PopScope)).first,
+    );
+    expect(normalPop.canPop, isTrue);
+    expect(tester.takeException(), isNull);
+
+    await tester.tap(find.text('稍后提醒'));
+    await tester.pumpAndSettle();
+
+    unawaited(
+      AppUpdateDialog.show(_release(force: true), fallbackContext: context),
+    );
+    await tester.pumpAndSettle();
+
+    final forceBtn = find.widgetWithText(FilledButton, '立即更新至 v1.1.0');
+    expect(tester.getSize(forceBtn), const Size(392, 44));
+    expect(find.textContaining('已停止支持'), findsOneWidget);
+    expect(find.text('更新遇到问题？查看帮助'), findsOneWidget);
+    expect(find.byIcon(Icons.close_rounded), findsNothing);
+    final forcePop = tester.widget<PopScope>(
+      find.ancestor(of: forceBtn, matching: find.byType(PopScope)).first,
+    );
+    expect(forcePop.canPop, isFalse);
+    expect(tester.getBottomLeft(forceBtn).dy, lessThanOrEqualTo(834));
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('矮横屏 1066×600 更新与强制更新对话框均一屏可见', (tester) async {
+    tester.view.physicalSize = const Size(1066, 600);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await tester.pumpWidget(_buildApp());
+    await tester.pumpAndSettle();
+    final context = tester.element(find.text('触发'));
+
+    for (final force in [false, true]) {
+      unawaited(
+        AppUpdateDialog.show(_release(force: force), fallbackContext: context),
+      );
+      await tester.pumpAndSettle();
+      final label = force ? '立即更新至 v1.1.0' : '立即更新';
+      final btn = find.widgetWithText(FilledButton, label);
+      expect(tester.getBottomLeft(btn).dy, lessThanOrEqualTo(600));
+      expect(tester.takeException(), isNull);
+      Navigator.of(context, rootNavigator: true).pop();
+      await tester.pumpAndSettle();
+    }
+  });
+  testWidgets('矮横屏 1066×600 长更新日志宽版对话框内部滚动不溢出', (tester) async {
+    tester.view.physicalSize = const Size(1066, 600);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await tester.pumpWidget(_buildApp());
+    await tester.pumpAndSettle();
+    final context = tester.element(find.text('触发'));
+    final longRelease = AppRelease(
+      tagName: 'v2.0.0',
+      date: '2026-12-25',
+      force: true,
+      apkUrl: 'https://example.com/app.apk',
+      notes: [
+        for (var i = 1; i <= 40; i++) '- feat: 第 $i 条很长的更新内容用于验证宽版内部滚动区域不会撑破屏幕',
+      ].join('\n'),
+    );
+    unawaited(AppUpdateDialog.show(longRelease, fallbackContext: context));
+    await tester.pumpAndSettle();
+    final btn = find.widgetWithText(FilledButton, '立即更新至 v2.0.0');
+    expect(tester.getBottomLeft(btn).dy, lessThanOrEqualTo(600));
+    expect(find.text('更新遇到问题？查看帮助'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
 }

@@ -412,6 +412,7 @@
     "forceTag": "重要安全更新",
     "forceTitle": "需要更新后继续使用",
     "forceDesc": "v{current} 已停止支持，请升级至 v{latest} 后继续使用",
+    "forceDescWide": "为保障扩展源与播放服务正常运作，v{current} 已停止支持。请升级至 v{version} 后继续使用。",
     "forceNow": "立即更新至 v{version}",
     "helpLink": "更新遇到问题？查看帮助",
     "downloadSource": "下载源",
