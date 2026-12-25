@@ -55,77 +55,15 @@ class SplashBody extends StatelessWidget {
           top: 190,
           width: 140,
           height: 140,
-          child: GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            onTapDown: (_) => onIconTapDown(),
-            onTapUp: (_) => onIconTapUp(),
-            onTapCancel: onIconTapUp,
-            onTap: onIconTap,
-            child: AnimatedBuilder(
-              animation: Listenable.merge([bounce, press]),
-              builder: (context, child) {
-                final b = bounce.value;
-                final elastic = b == 0 ? 1.0 : Curves.elasticOut.transform(b);
-                // 按下缩到 0.96，松手后弹性回弹（先略微放大再回落）。
-                final pressScale = 1 - 0.04 * press.value;
-                final bounceScale = b == 0 ? 1.0 : 0.96 + 0.04 * elastic;
-                return Transform.scale(
-                  scale: pressScale * bounceScale,
-                  child: child,
-                );
-              },
-              child: Stack(
-                clipBehavior: Clip.none,
-                children: [
-                  // 图标本体 + 底部绿色投影。
-                  Positioned.fill(
-                    child: Container(
-                      decoration: BoxDecoration(
-                        borderRadius: BorderRadius.circular(44),
-                        boxShadow: [
-                          BoxShadow(
-                            color: AppTokens.mint.primarySoft.withValues(
-                              alpha: 0.3,
-                            ),
-                            blurRadius: 32,
-                            offset: const Offset(0, 12),
-                          ),
-                        ],
-                      ),
-                      child: ClipRRect(
-                        borderRadius: BorderRadius.circular(44),
-                        child: Image.asset(
-                          'assets/brand/mint.png',
-                          width: 140,
-                          height: 140,
-                          fit: BoxFit.cover,
-                        ),
-                      ),
-                    ),
-                  ),
-                  // 沿圆角轮廓向外扩散的两圈水波纹（画在图标外侧，
-                  // 不裁剪，能看到圆角矩形轮廓的波浪）。
-                  Positioned.fill(
-                    child: IgnorePointer(
-                      child: CustomPaint(
-                        painter: IconRipplePainter(animation: pulse),
-                      ),
-                    ),
-                  ),
-                  // 图标表面斜向高光扫过（裁剪在图标圆角内）。
-                  Positioned.fill(
-                    child: IgnorePointer(
-                      child: ClipRRect(
-                        borderRadius: BorderRadius.circular(44),
-                        child: CustomPaint(
-                          painter: IconShinePainter(animation: pulse),
-                        ),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
+          child: buildSplashLogo(
+            size: 140,
+            radius: 44,
+            pulse: pulse,
+            press: press,
+            bounce: bounce,
+            onIconTapDown: onIconTapDown,
+            onIconTapUp: onIconTapUp,
+            onIconTap: onIconTap,
           ),
         ),
         // 品牌名。
@@ -260,4 +198,76 @@ class SplashBody extends StatelessWidget {
       ],
     );
   }
+}
+
+/// 启动页品牌图标组合（圆角投影 + 水波纹 + 斜向高光 + 按下/弹跳缩放），
+/// 手机与平板稿共用同一交互与视觉层级。
+Widget buildSplashLogo({
+  required double size,
+  required double radius,
+  required Animation<double> pulse,
+  required Animation<double> press,
+  required Animation<double> bounce,
+  required VoidCallback onIconTapDown,
+  required VoidCallback onIconTapUp,
+  required VoidCallback onIconTap,
+}) {
+  return GestureDetector(
+    behavior: HitTestBehavior.opaque,
+    onTapDown: (_) => onIconTapDown(),
+    onTapUp: (_) => onIconTapUp(),
+    onTapCancel: onIconTapUp,
+    onTap: onIconTap,
+    child: AnimatedBuilder(
+      animation: Listenable.merge([bounce, press]),
+      builder: (context, child) {
+        final b = bounce.value;
+        final elastic = b == 0 ? 1.0 : Curves.elasticOut.transform(b);
+        final pressScale = 1 - 0.04 * press.value;
+        final bounceScale = b == 0 ? 1.0 : 0.96 + 0.04 * elastic;
+        return Transform.scale(scale: pressScale * bounceScale, child: child);
+      },
+      child: Stack(
+        clipBehavior: Clip.none,
+        children: [
+          Positioned.fill(
+            child: Container(
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(radius),
+                boxShadow: [
+                  BoxShadow(
+                    color: AppTokens.mint.primarySoft.withValues(alpha: 0.3),
+                    blurRadius: 32,
+                    offset: const Offset(0, 12),
+                  ),
+                ],
+              ),
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(radius),
+                child: Image.asset(
+                  'assets/brand/mint.png',
+                  width: size,
+                  height: size,
+                  fit: BoxFit.cover,
+                ),
+              ),
+            ),
+          ),
+          Positioned.fill(
+            child: IgnorePointer(
+              child: CustomPaint(painter: IconRipplePainter(animation: pulse)),
+            ),
+          ),
+          Positioned.fill(
+            child: IgnorePointer(
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(radius),
+                child: CustomPaint(painter: IconShinePainter(animation: pulse)),
+              ),
+            ),
+          ),
+        ],
+      ),
+    ),
+  );
 }

@@ -4,9 +4,11 @@ import 'package:flutter_localizations/flutter_localizations.dart'
     show GlobalWidgetsLocalizations;
 import 'package:material_ui/material_ui.dart';
 
+import 'package:grain_video/core/layout/breakpoints.dart';
 import 'package:grain_video/core/theme/tokens.dart';
 import 'package:grain_video/core/widgets/splash/splash_backdrop_painter.dart';
 import 'package:grain_video/core/widgets/splash/splash_body.dart';
+import 'package:grain_video/core/widgets/splash/splash_tablet_body.dart';
 import 'package:grain_video/core/widgets/splash/splash_metrics.dart';
 
 /// 启动页（Figma 320:14190，390×844 薄荷绿稿）：
@@ -125,9 +127,13 @@ class _SplashPageState extends State<SplashPage> with TickerProviderStateMixin {
   /// 轻点：按住轻微收缩（_blobPress）+ 松手弹性回弹（_blobBounce）+
   /// 扩散波纹与表面高光（_blobPulseTop/Bottom）；拖动超过 6px 视为拖拽，
   /// 不触发点击弹跳与波纹。
+  /// 当前画布上的光斑与图标命中矩形（build 时按手机/平板画布刷新）。
+  Rect _iconRect = const Rect.fromLTWH(125, 190, 140, 140);
+  Rect _blobTopRect = const Rect.fromLTWH(140, -160, 480, 390);
+  Rect _blobBottomRect = const Rect.fromLTWH(-180, 660, 420, 345);
+
   int _blobAt(Offset local) {
-    const iconRect = Rect.fromLTWH(125, 190, 140, 140);
-    if (iconRect.contains(local)) return -1;
+    if (_iconRect.contains(local)) return -1;
     bool inEllipse(Rect rect) {
       final rx = rect.width / 2;
       final ry = rect.height / 2;
@@ -136,8 +142,8 @@ class _SplashPageState extends State<SplashPage> with TickerProviderStateMixin {
       return dx * dx + dy * dy <= 1.0;
     }
 
-    if (inEllipse(const Rect.fromLTWH(140, -160, 480, 390))) return 0;
-    if (inEllipse(const Rect.fromLTWH(-180, 660, 420, 345))) return 1;
+    if (inEllipse(_blobTopRect)) return 0;
+    if (inEllipse(_blobBottomRect)) return 1;
     return -1;
   }
 
@@ -291,50 +297,125 @@ class _SplashPageState extends State<SplashPage> with TickerProviderStateMixin {
       supportedLocales: const [Locale('zh'), Locale('en')],
       home: Scaffold(
         backgroundColor: AppTokens.splashBg,
-        body: Stack(
-          fit: StackFit.expand,
-          children: [
-            CustomPaint(
-              painter: SplashBackdropPainter(
-                _controller,
-                blobBounce: _blobBounce,
-                blobIndex: _blobIndex,
-                blobDrag: _blobDrag,
-                blobPress: _blobPress,
-                pulseTop: _blobPulseTop,
-                pulseBottom: _blobPulseBottom,
-              ),
-            ),
-            Center(
-              child: FittedBox(
-                fit: BoxFit.contain,
-                child: MediaQuery.withNoTextScaling(
-                  child: SizedBox(
-                    width: splashDesignWidth,
-                    height: splashDesignHeight,
-                    child: Listener(
-                      behavior: HitTestBehavior.opaque,
-                      onPointerDown: _onPointerDown,
-                      onPointerMove: _onPointerMove,
-                      onPointerUp: _onPointerUp,
-                      onPointerCancel: _onPointerCancel,
-                      child: SplashBody(
-                        progress: widget.progress,
-                        animation: _controller,
-                        drag: _drag,
-                        pulse: _pulse,
-                        press: _press,
-                        bounce: _bounce,
-                        onIconTapDown: _onIconTapDown,
-                        onIconTapUp: _onIconTapUp,
-                        onIconTap: _onIconTap,
+        body: LayoutBuilder(
+          builder: (context, constraints) {
+            final size = constraints.biggest;
+            if (!Breakpoints.isHandset(size)) {
+              return _buildTabletCanvas(context, size);
+            }
+            _iconRect = const Rect.fromLTWH(125, 190, 140, 140);
+            _blobTopRect = const Rect.fromLTWH(140, -160, 480, 390);
+            _blobBottomRect = const Rect.fromLTWH(-180, 660, 420, 345);
+            return Stack(
+              fit: StackFit.expand,
+              children: [
+                CustomPaint(
+                  painter: SplashBackdropPainter(
+                    _controller,
+                    blobBounce: _blobBounce,
+                    blobIndex: _blobIndex,
+                    blobDrag: _blobDrag,
+                    blobPress: _blobPress,
+                    pulseTop: _blobPulseTop,
+                    pulseBottom: _blobPulseBottom,
+                  ),
+                ),
+                Center(
+                  child: FittedBox(
+                    fit: BoxFit.contain,
+                    child: MediaQuery.withNoTextScaling(
+                      child: SizedBox(
+                        width: splashDesignWidth,
+                        height: splashDesignHeight,
+                        child: Listener(
+                          behavior: HitTestBehavior.opaque,
+                          onPointerDown: _onPointerDown,
+                          onPointerMove: _onPointerMove,
+                          onPointerUp: _onPointerUp,
+                          onPointerCancel: _onPointerCancel,
+                          child: SplashBody(
+                            progress: widget.progress,
+                            animation: _controller,
+                            drag: _drag,
+                            pulse: _pulse,
+                            press: _press,
+                            bounce: _bounce,
+                            onIconTapDown: _onIconTapDown,
+                            onIconTapUp: _onIconTapUp,
+                            onIconTap: _onIconTap,
+                          ),
+                        ),
                       ),
                     ),
                   ),
                 ),
+              ],
+            );
+          },
+        ),
+      ),
+    );
+  }
+
+  Widget _buildTabletCanvas(BuildContext context, Size size) {
+    final landscape = size.width >= size.height;
+    _iconRect = landscape
+        ? const Rect.fromLTWH(501, 142, 192, 192)
+        : const Rect.fromLTWH(321, 240, 192, 192);
+    _blobTopRect = landscape
+        ? const Rect.fromLTWH(740, -220, 640, 520)
+        : const Rect.fromLTWH(420, -220, 640, 520);
+    _blobBottomRect = landscape
+        ? const Rect.fromLTWH(-200, 540, 560, 460)
+        : const Rect.fromLTWH(-220, 860, 560, 460);
+    final canvasW = landscape ? 1194.0 : 834.0;
+    final canvasH = landscape ? 834.0 : 1194.0;
+    return Center(
+      child: FittedBox(
+        fit: BoxFit.contain,
+        child: MediaQuery.withNoTextScaling(
+          child: SizedBox(
+            width: canvasW,
+            height: canvasH,
+            child: Listener(
+              behavior: HitTestBehavior.opaque,
+              onPointerDown: _onPointerDown,
+              onPointerMove: _onPointerMove,
+              onPointerUp: _onPointerUp,
+              onPointerCancel: _onPointerCancel,
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  CustomPaint(
+                    painter: SplashBackdropPainter(
+                      _controller,
+                      blobBounce: _blobBounce,
+                      blobIndex: _blobIndex,
+                      blobDrag: _blobDrag,
+                      blobPress: _blobPress,
+                      pulseTop: _blobPulseTop,
+                      pulseBottom: _blobPulseBottom,
+                      designSize: Size(canvasW, canvasH),
+                      blobTopRect: _blobTopRect,
+                      blobBottomRect: _blobBottomRect,
+                    ),
+                  ),
+                  SplashTabletBody(
+                    landscape: landscape,
+                    progress: widget.progress,
+                    animation: _controller,
+                    drag: _drag,
+                    pulse: _pulse,
+                    press: _press,
+                    bounce: _bounce,
+                    onIconTapDown: _onIconTapDown,
+                    onIconTapUp: _onIconTapUp,
+                    onIconTap: _onIconTap,
+                  ),
+                ],
               ),
             ),
-          ],
+          ),
         ),
       ),
     );

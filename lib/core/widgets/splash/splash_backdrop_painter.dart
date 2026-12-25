@@ -27,6 +27,9 @@ class SplashBackdropPainter extends CustomPainter {
     required this.blobPress,
     required this.pulseTop,
     required this.pulseBottom,
+    this.designSize = const Size(390, 844),
+    this.blobTopRect = const Rect.fromLTWH(140, -160, 480, 390),
+    this.blobBottomRect = const Rect.fromLTWH(-180, 660, 420, 345),
   }) : super(
          repaint: Listenable.merge([
            animation,
@@ -52,6 +55,12 @@ class SplashBackdropPainter extends CustomPainter {
   /// 两枚光斑轻点后的波纹/高光进度（0→1）。
   final Animation<double> pulseTop;
   final Animation<double> pulseBottom;
+
+  /// 设计画布尺寸与两枚光斑在该画布上的基准矩形（手机默认 390×844 稿，
+  /// 平板传入 iPad 横/竖屏稿对应值）。
+  final Size designSize;
+  final Rect blobTopRect;
+  final Rect blobBottomRect;
 
   /// 点击某光斑时的弹跳缩放：elasticOut 回弹，幅度轻微。
   double _bounceScale(int index) {
@@ -175,8 +184,8 @@ class SplashBackdropPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     final t = animation.value * splashCycleSeconds;
-    final sx = size.width / splashDesignWidth;
-    final sy = size.height / splashDesignHeight;
+    final sx = size.width / designSize.width;
+    final sy = size.height / designSize.height;
     final drag = blobDrag.value;
     final press = blobPress.value;
 
@@ -187,7 +196,7 @@ class SplashBackdropPainter extends CustomPainter {
       canvas,
       sx,
       sy,
-      const Rect.fromLTWH(140, -160, 480, 390),
+      blobTopRect,
       AppTokens.splashBlobTop,
       dx: 14 * math.cos(topPhase),
       dy: 9 * math.sin(topPhase),
@@ -205,7 +214,7 @@ class SplashBackdropPainter extends CustomPainter {
       canvas,
       sx,
       sy,
-      const Rect.fromLTWH(-180, 660, 420, 345),
+      blobBottomRect,
       AppTokens.splashBlobBottom,
       dx: 12 * math.cos(bottomPhase),
       dy: 11 * math.sin(bottomPhase),
@@ -226,5 +235,8 @@ class SplashBackdropPainter extends CustomPainter {
       oldDelegate.blobDrag != blobDrag ||
       oldDelegate.blobPress != blobPress ||
       oldDelegate.pulseTop != pulseTop ||
-      oldDelegate.pulseBottom != pulseBottom;
+      oldDelegate.pulseBottom != pulseBottom ||
+      oldDelegate.designSize != designSize ||
+      oldDelegate.blobTopRect != blobTopRect ||
+      oldDelegate.blobBottomRect != blobBottomRect;
 }
