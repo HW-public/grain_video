@@ -178,4 +178,103 @@ void main() {
     await tester.pump(const Duration(seconds: 3));
     expect(tester.takeException(), isNull);
   });
+  testWidgets('平板横屏 1194×834 开源许可双栏尺寸与设计一致', (tester) async {
+    tester.view.physicalSize = const Size(1194, 834);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await tester.pumpWidget(_buildApp(initialLocation: MeRoutes.licenses));
+    await tester.pumpAndSettle();
+
+    final leftCard = find
+        .ancestor(of: find.text('感谢开源社区'), matching: find.byType(Stack))
+        .first;
+    expect(tester.getSize(leftCard), const Size(336, 670));
+    // 测试环境顶部 inset 为 0：52(AppBar) + 6 + 16 + 18 = 92。
+    expect(tester.getTopLeft(leftCard), const Offset(24, 92));
+
+    final listCard = find
+        .ancestor(
+          of: find.text(LicenseEntries.all.first.name),
+          matching: find.byType(Container),
+        )
+        .first;
+    expect(tester.getSize(listCard).width, 786);
+    expect(tester.getTopLeft(listCard).dx, 384);
+
+    expect(find.text('36'), findsOneWidget);
+    expect(find.text('个开源组件'), findsOneWidget);
+    expect(find.text('开源组件清单'), findsOneWidget);
+    expect(find.text('点击查看许可证全文'), findsOneWidget);
+    expect(find.byKey(const Key('license-view-full')), findsOneWidget);
+    expect(
+      tester.getBottomLeft(find.byKey(const Key('license-view-full'))).dy,
+      lessThanOrEqualTo(834),
+    );
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('平板横屏矮窗口 1066×600 开源许可一屏放下且可进入详情', (tester) async {
+    tester.view.physicalSize = const Size(1066, 600);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await tester.pumpWidget(_buildApp(initialLocation: MeRoutes.licenses));
+    await tester.pumpAndSettle();
+
+    final btn = find.byKey(const Key('license-view-full'));
+    expect(tester.getBottomLeft(btn).dy, lessThanOrEqualTo(600));
+    expect(
+      tester.getBottomLeft(find.text('第三方组件版权归原作者所有 · 许可证全文详见各项目仓库')).dy,
+      lessThanOrEqualTo(600),
+    );
+
+    await tester.tap(btn);
+    await tester.pumpAndSettle();
+    expect(find.byType(LicenseDetailPage), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('平板横屏 1194×834 与 1066×600 许可详情三卡布局且一屏放下', (tester) async {
+    tester.view.physicalSize = const Size(1194, 834);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await tester.pumpWidget(
+      _buildApp(
+        initialLocation: MeRoutes.licenseDetailFor(LicenseEntries.all.first.id),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.byType(LicenseDetailPage), findsOneWidget);
+    expect(find.text('许可权限摘要'), findsOneWidget);
+    expect(find.text('上游与合规提示'), findsOneWidget);
+    expect(find.text('查看上游仓库'), findsOneWidget);
+    expect(find.text('复制许可证全文'), findsOneWidget);
+    expect(
+      tester.getBottomLeft(find.text('复制许可证全文')).dy,
+      lessThanOrEqualTo(834),
+    );
+
+    tester.view.physicalSize = const Size(1066, 600);
+    await tester.pumpAndSettle();
+    expect(
+      tester.getBottomLeft(find.text('查看上游仓库')).dy,
+      lessThanOrEqualTo(600),
+    );
+    expect(
+      tester.getBottomLeft(find.text('复制许可证全文')).dy,
+      lessThanOrEqualTo(600),
+    );
+
+    await tester.tap(find.text('复制许可证全文'));
+    await tester.pump(const Duration(milliseconds: 200));
+    await tester.pump(const Duration(seconds: 3));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+  });
 }
