@@ -3,21 +3,26 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_i18n/flutter_i18n.dart';
 import 'package:flutter_svg/flutter_svg.dart';
+import 'package:go_router/go_router.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import 'package:grain_video/core/constants/urls.dart';
+import 'package:grain_video/core/layout/breakpoints.dart';
 import 'package:grain_video/core/services/app_logger.dart';
 import 'package:grain_video/core/services/feedback_platform.dart';
 import 'package:grain_video/core/theme/tokens.dart';
 import 'package:grain_video/core/update/app_updater.dart';
 import 'package:grain_video/core/widgets/app_dialog.dart';
+import 'package:grain_video/features/me/routes.dart' show MeRoutes;
+import 'package:grain_video/features/me/widgets/feedback_dashed_box_painter.dart';
 import 'package:grain_video/features/me/widgets/feedback_diag_card.dart';
+import 'package:grain_video/features/me/widgets/feedback_diag_toggle.dart';
 import 'package:grain_video/features/me/widgets/feedback_section_label.dart';
 import 'package:grain_video/features/me/widgets/feedback_shot_thumb.dart';
 import 'package:grain_video/features/me/widgets/feedback_svgs.dart';
 import 'package:grain_video/features/me/widgets/feedback_type_option.dart';
 import 'package:grain_video/features/me/widgets/feedback_type_row.dart';
 import 'package:grain_video/features/me/widgets/feedback_upload_bar.dart';
-import 'package:grain_video/core/constants/urls.dart';
 
 /// 问题反馈（Figma 320:15470）：
 /// 副标题 → 自动附带诊断信息卡（开关，默认开）→ 表单白卡
@@ -234,6 +239,7 @@ class _FeedbackPageState extends State<FeedbackPage> {
 
   @override
   Widget build(BuildContext context) {
+    if (_isTabletLandscape(context)) return _buildLandscape(context);
     final palette = Theme.of(context).colorScheme;
     final descLength = _desc.text.characters.length;
     return Scaffold(
@@ -523,4 +529,738 @@ class _FeedbackPageState extends State<FeedbackPage> {
       ),
     );
   }
+
+  static bool _isTabletLandscape(BuildContext context) {
+    final size = MediaQuery.sizeOf(context);
+    return MediaQuery.orientationOf(context) == Orientation.landscape &&
+        !Breakpoints.isHandset(size) &&
+        Breakpoints.fromWidth(size.width) == WindowSizeClass.expanded;
+  }
+
+  Widget _buildLandscape(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    return Scaffold(
+      appBar: AppBar(
+        backgroundColor: Colors.transparent,
+        elevation: 0,
+        scrolledUnderElevation: 0,
+        toolbarHeight: 52,
+        titleSpacing: 0,
+        title: Text(
+          _t('feedback.title'),
+          style: const TextStyle(
+            fontSize: 18,
+            fontWeight: FontWeight.w700,
+            color: AppTokens.textPrimary,
+          ),
+        ),
+      ),
+      body: LayoutBuilder(
+        builder: (context, constraints) {
+          final compact = constraints.maxHeight < 740;
+          final cardHeight = compact
+              ? (constraints.maxHeight - 46).clamp(440.0, 670.0)
+              : 670.0;
+          return SingleChildScrollView(
+            padding: EdgeInsets.fromLTRB(
+              24,
+              compact ? 4 : 6,
+              24,
+              compact ? 12 : 24,
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  _t('feedback.subtitle'),
+                  style: const TextStyle(
+                    fontSize: 13,
+                    height: 16 / 13,
+                    color: AppTokens.textTertiary,
+                  ),
+                ),
+                SizedBox(height: compact ? 12 : 18),
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    SizedBox(
+                      width: 356,
+                      child: _buildLandscapeGuideCard(cs, compact, cardHeight),
+                    ),
+                    const SizedBox(width: 24),
+                    Expanded(
+                      child: _buildLandscapeFormCard(cs, compact, cardHeight),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          );
+        },
+      ),
+    );
+  }
+
+  Widget _buildLandscapeGuideCard(ColorScheme cs, bool c, double cardH) {
+    final pitch = c ? 46.0 : 62.0;
+    return SizedBox(
+      height: cardH,
+      child: Stack(
+        children: [
+          Positioned.fill(
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                color: cs.surface,
+                borderRadius: BorderRadius.circular(16),
+                border: Border.all(color: AppTokens.feedbackCardBorder),
+              ),
+            ),
+          ),
+          Positioned(
+            left: 24,
+            top: _pick(c, 24, 16),
+            child: Container(
+              width: _pick(c, 48, 42),
+              height: _pick(c, 48, 42),
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                color: AppTokens.cacheMintSoft,
+                borderRadius: BorderRadius.circular(c ? 12 : 14),
+              ),
+              child: SvgPicture.string(
+                FeedbackSvgs.brandLogo,
+                width: _pick(c, 26, 22),
+                height: _pick(c, 26, 22),
+              ),
+            ),
+          ),
+          Positioned(
+            left: 24,
+            top: _pick(c, 88, 66),
+            child: Text(
+              _t('feedback.guideTitle'),
+              style: TextStyle(
+                fontSize: _pick(c, 17, 16),
+                height: _pick(c, 21 / 17, 20 / 16),
+                fontWeight: FontWeight.w700,
+                color: AppTokens.textPrimary,
+              ),
+            ),
+          ),
+          Positioned(
+            left: 24,
+            top: _pick(c, 118, 92),
+            width: 308,
+            child: Text(
+              _t('feedback.guideSub'),
+              style: TextStyle(
+                fontSize: _pick(c, 12.5, 11.5),
+                height: _pick(c, 15 / 12.5, 14.5 / 11.5),
+                color: AppTokens.textSecondary,
+              ),
+            ),
+          ),
+          Positioned(
+            left: 24,
+            top: _pick(c, 184, 132),
+            child: Container(
+              width: 308,
+              height: 1,
+              color: AppTokens.feedbackCardBorder,
+            ),
+          ),
+          Positioned(
+            left: 24,
+            top: _pick(c, 202, 142),
+            child: FeedbackSectionLabel(_t('feedback.tipsTitle')),
+          ),
+          for (var i = 0; i < 3; i++) ...[
+            Positioned(
+              left: 24,
+              top: _pick(c, 236.0, 168.0) + pitch * i,
+              child: Container(
+                width: _pick(c, 22, 20),
+                height: _pick(c, 22, 20),
+                alignment: Alignment.center,
+                decoration: const BoxDecoration(
+                  color: AppTokens.cacheMintSoft,
+                  shape: BoxShape.circle,
+                ),
+                child: Text(
+                  '${i + 1}',
+                  style: TextStyle(
+                    fontSize: _pick(c, 11, 10.5),
+                    height: 13 / 11,
+                    fontWeight: FontWeight.w700,
+                    color: AppTokens.brandDeep,
+                  ),
+                ),
+              ),
+            ),
+            Positioned(
+              left: _pick(c, 58, 50),
+              top: _pick(c, 234.0, 166.0) + pitch * i,
+              child: Text(
+                _t('feedback.tip${i + 1}Title'),
+                style: TextStyle(
+                  fontSize: _pick(c, 13, 12.5),
+                  height: _pick(c, 16 / 13, 16 / 12.5),
+                  fontWeight: FontWeight.w600,
+                  color: AppTokens.textPrimary,
+                ),
+              ),
+            ),
+            Positioned(
+              left: _pick(c, 58, 50),
+              top: _pick(c, 256.0, 184.0) + pitch * i,
+              child: Text(
+                _t('feedback.tip${i + 1}Sub'),
+                style: TextStyle(
+                  fontSize: _pick(c, 11.5, 11),
+                  height: 14 / _pick(c, 11.5, 11),
+                  color: AppTokens.textTertiary,
+                ),
+              ),
+            ),
+          ],
+          Positioned(
+            left: 20,
+            right: 20,
+            top: _pick(c, 436, 300),
+            height: _pick(c, 104, 78),
+            child: _buildLandscapeDiagBox(c),
+          ),
+          Positioned(
+            left: 24,
+            top: _pick(c, 564, 392),
+            child: FeedbackSectionLabel(_t('feedback.moreHelpTitle')),
+          ),
+          Positioned(
+            left: 24,
+            top: _pick(c, 592, 412),
+            child: Material(
+              type: MaterialType.transparency,
+              child: InkWell(
+                onTap: () => context.push(MeRoutes.help),
+                child: Text(
+                  _t('feedback.faqLink'),
+                  style: TextStyle(
+                    fontSize: _pick(c, 12.5, 12),
+                    height: 15 / _pick(c, 12.5, 12),
+                    color: AppTokens.textSecondary,
+                  ),
+                ),
+              ),
+            ),
+          ),
+          Positioned(
+            left: 24,
+            top: _pick(c, 618, 434),
+            child: Material(
+              type: MaterialType.transparency,
+              child: InkWell(
+                onTap: () => launchUrl(
+                  Uri.parse(AppUrls.issues),
+                  mode: LaunchMode.externalApplication,
+                ),
+                child: Text(
+                  _t('feedback.issuesLink'),
+                  style: TextStyle(
+                    fontSize: _pick(c, 12.5, 12),
+                    height: 15 / _pick(c, 12.5, 12),
+                    color: AppTokens.brandDeep,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildLandscapeDiagBox(bool c) {
+    return Stack(
+      children: [
+        Positioned.fill(
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              color: AppTokens.feedbackDiagBg,
+              borderRadius: BorderRadius.circular(12),
+            ),
+          ),
+        ),
+        Positioned(
+          left: _pick(c, 16, 12),
+          top: _pick(c, 16, 10),
+          child: Text(
+            _t('feedback.diagTitle'),
+            style: TextStyle(
+              fontSize: _pick(c, 13, 12.5),
+              height: 16 / _pick(c, 13, 12.5),
+              fontWeight: FontWeight.w600,
+              color: AppTokens.brandDeep,
+            ),
+          ),
+        ),
+        Positioned(
+          left: _pick(c, 16, 12),
+          right: _pick(c, 16, 12),
+          top: _pick(c, 40, 29),
+          child: Text(
+            _t('feedback.diagSubtitleWide'),
+            style: TextStyle(
+              fontSize: _pick(c, 11.5, 11),
+              height: 14 / _pick(c, 11.5, 11),
+              color: AppTokens.textSecondary,
+            ),
+          ),
+        ),
+        Positioned(
+          left: 256,
+          top: _pick(c, 6, 5),
+          child: FeedbackDiagToggle(
+            enabled: _diag,
+            onChanged: (v) => setState(() => _diag = v),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildLandscapeFormCard(ColorScheme cs, bool c, double cardH) {
+    final descLength = _desc.text.characters.length;
+    return SizedBox(
+      height: cardH,
+      child: Stack(
+        children: [
+          Positioned.fill(
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                color: cs.surface,
+                borderRadius: BorderRadius.circular(16),
+                border: Border.all(color: AppTokens.feedbackCardBorder),
+              ),
+            ),
+          ),
+          Positioned(
+            left: 28,
+            top: _pick(c, 26, 14),
+            child: FeedbackSectionLabel(_t('feedback.typeLabel')),
+          ),
+          Positioned(
+            left: 28,
+            top: _pick(c, 56, 36),
+            right: 28,
+            height: _pick(c, 70, 58),
+            child: Row(
+              children: [
+                for (var i = 0; i < _types.length; i++) ...[
+                  if (i > 0) const SizedBox(width: 10),
+                  Expanded(child: _buildLandscapeTypeCard(_types[i], c)),
+                ],
+              ],
+            ),
+          ),
+          Positioned(
+            left: 28,
+            top: _pick(c, 152, 106),
+            child: FeedbackSectionLabel(_t('feedback.descLabel')),
+          ),
+          Positioned(
+            left: 90,
+            top: _pick(c, 154, 108),
+            child: Text(
+              _t('feedback.descRequired'),
+              style: const TextStyle(
+                fontSize: 11,
+                height: 13 / 11,
+                color: AppTokens.danger,
+              ),
+            ),
+          ),
+          Positioned(
+            left: 28,
+            right: 28,
+            top: _pick(c, 180, 128),
+            height: _pick(c, 190, 118),
+            child: Stack(
+              children: [
+                Positioned.fill(
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      color: AppTokens.feedbackFieldBg,
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(color: AppTokens.feedbackCardBorder),
+                    ),
+                  ),
+                ),
+                Positioned.fill(
+                  child: TextField(
+                    controller: _desc,
+                    maxLength: _maxDesc,
+                    maxLines: null,
+                    expands: true,
+                    textAlignVertical: TextAlignVertical.top,
+                    cursorColor: AppTokens.brandDeep,
+                    style: const TextStyle(
+                      fontSize: 12.5,
+                      height: 15 / 12.5,
+                      color: AppTokens.textPrimary,
+                    ),
+                    decoration: InputDecoration(
+                      hintText: _t('feedback.descHint'),
+                      hintMaxLines: 3,
+                      hintStyle: const TextStyle(
+                        fontSize: 12.5,
+                        height: 15 / 12.5,
+                        color: AppTokens.textTertiary,
+                      ),
+                      border: InputBorder.none,
+                      enabledBorder: InputBorder.none,
+                      focusedBorder: InputBorder.none,
+                      counterText: '',
+                      contentPadding: EdgeInsets.fromLTRB(
+                        _pick(c, 16, 14),
+                        _pick(c, 16, 10),
+                        _pick(c, 16, 14),
+                        28,
+                      ),
+                    ),
+                    onChanged: (_) => setState(() {}),
+                  ),
+                ),
+                Positioned(
+                  right: _pick(c, 16, 12),
+                  bottom: _pick(c, 13, 8),
+                  child: IgnorePointer(
+                    child: Text(
+                      _t('feedback.descCount', {'count': '$descLength'}),
+                      style: const TextStyle(
+                        fontSize: 11,
+                        height: 13 / 11,
+                        color: AppTokens.textTertiary,
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          Positioned(
+            left: 28,
+            top: _pick(c, 394, 254),
+            child: FeedbackSectionLabel(_t('feedback.shotLabel')),
+          ),
+          Positioned(
+            left: 148,
+            top: _pick(c, 396, 256),
+            child: Text(
+              _t('feedback.shotCountHint'),
+              style: const TextStyle(
+                fontSize: 11.5,
+                height: 14 / 11.5,
+                color: AppTokens.textTertiary,
+              ),
+            ),
+          ),
+          Positioned(
+            left: 28,
+            top: _pick(c, 422, 272),
+            right: 28,
+            height: _pick(c, 76, 66),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                if (_shots.length < _maxShots)
+                  Material(
+                    type: MaterialType.transparency,
+                    child: InkWell(
+                      onTap: () => unawaited(_pickShots()),
+                      borderRadius: BorderRadius.circular(10),
+                      child: SizedBox(
+                        height: _pick(c, 76, 66),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            SizedBox(
+                              width: _pick(c, 76, 60),
+                              height: _pick(c, 76, 60),
+                              child: Stack(
+                                alignment: Alignment.center,
+                                children: [
+                                  const Positioned.fill(
+                                    child: CustomPaint(
+                                      painter: FeedbackDashedBoxPainter(),
+                                    ),
+                                  ),
+                                  SvgPicture.string(
+                                    _plusGraySvg,
+                                    width: _pick(c, 20, 18),
+                                    height: _pick(c, 20, 18),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            SizedBox(width: _pick(c, 16, 12)),
+                            Padding(
+                              padding: EdgeInsets.only(top: _pick(c, 12, 6)),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Text(
+                                    _t('feedback.shotUploadTitle'),
+                                    style: TextStyle(
+                                      fontSize: _pick(c, 12.5, 12),
+                                      height: 15 / _pick(c, 12.5, 12),
+                                      fontWeight: FontWeight.w500,
+                                      color: AppTokens.textSecondary,
+                                    ),
+                                  ),
+                                  SizedBox(height: _pick(c, 9, 4)),
+                                  Text(
+                                    _t('feedback.shotUploadSubWide'),
+                                    style: TextStyle(
+                                      fontSize: _pick(c, 11.5, 11),
+                                      height: 14 / _pick(c, 11.5, 11),
+                                      color: AppTokens.textTertiary,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                if (_shots.isNotEmpty) ...[
+                  if (_shots.length < _maxShots) const SizedBox(width: 24),
+                  Flexible(
+                    child: Wrap(
+                      spacing: 10,
+                      runSpacing: 8,
+                      children: [
+                        for (var i = 0; i < _shots.length; i++)
+                          FeedbackShotThumb(
+                            key: ValueKey(_shots[i]),
+                            path: _shots[i],
+                            removeLabel: _t('feedback.shotRemove'),
+                            onRemove: () => setState(() => _shots.removeAt(i)),
+                          ),
+                      ],
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+          Positioned(
+            left: 28,
+            top: _pick(c, 522, 346),
+            child: FeedbackSectionLabel(_t('feedback.contactLabel')),
+          ),
+          Positioned(
+            left: 28,
+            right: 28,
+            top: _pick(c, 550, 366),
+            height: _pick(c, 42, 36),
+            child: Stack(
+              children: [
+                Positioned.fill(
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      color: AppTokens.feedbackFieldBg,
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(color: AppTokens.feedbackCardBorder),
+                    ),
+                  ),
+                ),
+                Positioned.fill(
+                  child: Row(
+                    children: [
+                      SizedBox(width: _pick(c, 14, 12)),
+                      SvgPicture.string(
+                        FeedbackSvgs.mail,
+                        width: 18,
+                        height: 18,
+                      ),
+                      SizedBox(width: _pick(c, 10, 8)),
+                      Expanded(
+                        child: TextField(
+                          controller: _contact,
+                          cursorColor: AppTokens.brandDeep,
+                          style: const TextStyle(
+                            fontSize: 12.5,
+                            height: 15 / 12.5,
+                            color: AppTokens.textPrimary,
+                          ),
+                          decoration: InputDecoration(
+                            hintText: _t('feedback.contactHint'),
+                            hintStyle: const TextStyle(
+                              fontSize: 12.5,
+                              height: 15 / 12.5,
+                              color: AppTokens.textTertiary,
+                            ),
+                            border: InputBorder.none,
+                            isDense: true,
+                            contentPadding: EdgeInsets.zero,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+          Positioned(
+            left: 0,
+            right: 0,
+            top: c ? cardH - 60 : cardH - 80,
+            child: Container(height: 1, color: AppTokens.feedbackCardBorder),
+          ),
+          Positioned(
+            left: 28,
+            top: c ? cardH - 37 : cardH - 63,
+            child: SvgPicture.string(FeedbackSvgs.lock, width: 14, height: 14),
+          ),
+          Positioned(
+            left: 50,
+            top: c ? cardH - 38 : cardH - 64,
+            child: Text(
+              _t('feedback.privacy'),
+              style: const TextStyle(
+                fontSize: 11.5,
+                height: 14 / 11.5,
+                color: AppTokens.textTertiary,
+              ),
+            ),
+          ),
+          Positioned(
+            right: 28,
+            top: c ? cardH - 48 : cardH - 68,
+            width: 200,
+            height: _pick(c, 42, 38),
+            child: FilledButton(
+              style: FilledButton.styleFrom(
+                backgroundColor: cs.primary,
+                foregroundColor: AppTokens.textPrimary,
+                padding: EdgeInsets.zero,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(10),
+                ),
+              ),
+              onPressed: () => unawaited(_submit()),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  SvgPicture.string(FeedbackSvgs.send, width: 16, height: 16),
+                  const SizedBox(width: 8),
+                  Text(
+                    _t('feedback.submit'),
+                    style: const TextStyle(
+                      fontSize: 13.5,
+                      height: 16 / 13.5,
+                      fontWeight: FontWeight.w600,
+                      color: AppTokens.textPrimary,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildLandscapeTypeCard(FeedbackTypeOption option, bool c) {
+    final selected = _typeId == option.id;
+    return Material(
+      type: MaterialType.transparency,
+      child: InkWell(
+        onTap: () => setState(() => _typeId = option.id),
+        borderRadius: BorderRadius.circular(10),
+        child: Stack(
+          children: [
+            Positioned.fill(
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  color: selected
+                      ? AppTokens.cacheMintSoft
+                      : AppTokens.feedbackFieldBg,
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(
+                    color: selected
+                        ? AppTokens.brandDeep
+                        : AppTokens.feedbackCardBorder,
+                    width: selected ? 1.5 : 1,
+                  ),
+                ),
+              ),
+            ),
+            Positioned(
+              left: _pick(c, 12, 10),
+              top: _pick(c, 12, 8),
+              child: SvgPicture.string(
+                option.svg,
+                width: _pick(c, 20, 18),
+                height: _pick(c, 20, 18),
+              ),
+            ),
+            Positioned(
+              left: _pick(c, 38, 32),
+              top: _pick(c, 11, 9),
+              child: Text(
+                _t(option.titleKey),
+                style: TextStyle(
+                  fontSize: _pick(c, 13, 12.5),
+                  height: 16 / _pick(c, 13, 12.5),
+                  fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+                  color: selected ? AppTokens.brandDeep : AppTokens.textPrimary,
+                ),
+              ),
+            ),
+            Positioned(
+              left: _pick(c, 12, 10),
+              right: 8,
+              top: _pick(c, 42, 35),
+              child: Text(
+                _t(option.subKey),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: _pick(c, 10.5, 10),
+                  height: 13 / _pick(c, 10.5, 10),
+                  color: AppTokens.textTertiary,
+                ),
+              ),
+            ),
+            if (selected)
+              Positioned(
+                right: 8,
+                top: _pick(c, 8, 6),
+                child: SvgPicture.string(
+                  FeedbackSvgs.check,
+                  width: 14,
+                  height: 14,
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
 }
+
+double _pick(bool compact, double full, double compactValue) =>
+    compact ? compactValue : full;
+const _plusGraySvg =
+    '<svg width="20" height="20" viewBox="0 0 20 20" fill="none" '
+    'xmlns="http://www.w3.org/2000/svg">'
+    '<path d="M10 4.1667V15.8333M4.1667 10H15.8333" stroke="#9C93A1" '
+    'stroke-width="1.8" stroke-linecap="round"/></svg>';

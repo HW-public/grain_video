@@ -335,4 +335,67 @@ void main() {
     expect(find.text('点击上传截图'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets('平板横屏 1194×834 问题反馈按 315:4213 左右双卡且交互可用', (tester) async {
+    tester.view.physicalSize = const Size(1194, 834);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await tester.pumpWidget(_buildApp());
+    await tester.pumpAndSettle();
+
+    final guideCard = find
+        .ancestor(of: find.text('帮助我们改进'), matching: find.byType(Stack))
+        .first;
+    final formCard = find
+        .ancestor(of: find.text('反馈类型'), matching: find.byType(Stack))
+        .first;
+    // 测试环境无顶部状态栏 inset，AppBar 高 52 → 副标题 58..74，卡片顶 = 74 + 18 = 92。
+    expect(tester.getSize(guideCard), const Size(356, 670));
+    expect(tester.getTopLeft(guideCard), const Offset(24, 92));
+    expect(tester.getSize(formCard), const Size(766, 670));
+    expect(tester.getTopLeft(formCard), const Offset(404, 92));
+
+    expect(find.text('提交前的小建议'), findsOneWidget);
+    expect(find.text('其他帮助渠道'), findsOneWidget);
+    expect(find.text('· 常见问题 FAQ'), findsOneWidget);
+    expect(find.text('· GitHub Issues 反馈'), findsOneWidget);
+    expect(find.text('最多 3 张，单张不超过 5 MB'), findsOneWidget);
+    expect(tester.getBottomLeft(find.text('提交反馈')).dy, lessThanOrEqualTo(834));
+
+    await tester.tap(find.text('功能建议'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField).first, '横屏描述不少于十个字测试');
+    await tester.pump();
+    expect(find.text('12 / 500'), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('feedback-diag-toggle')));
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.tap(find.text('提交反馈'));
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(launchedUrls, hasLength(1));
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('平板横屏矮窗口（1066×600）问题反馈一屏放下无需滚动且可提交', (tester) async {
+    tester.view.physicalSize = const Size(1066, 600);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await tester.pumpWidget(_buildApp());
+    await tester.pumpAndSettle();
+    expect(tester.getBottomLeft(find.text('提交反馈')).dy, lessThanOrEqualTo(600));
+    expect(
+      tester.getBottomLeft(find.text('· GitHub Issues 反馈')).dy,
+      lessThanOrEqualTo(600),
+    );
+    expect(tester.getTopLeft(find.text('联系方式（选填）')).dy, lessThan(600));
+    await tester.tap(find.text('提交反馈'));
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(launchedUrls, isEmpty);
+    await tester.pump(const Duration(seconds: 3));
+    expect(tester.takeException(), isNull);
+  });
 }
