@@ -19,6 +19,7 @@ import 'package:grain_video/features/me/pages/appearance_page.dart';
 import 'package:grain_video/features/me/pages/cache_clear_page.dart';
 import 'package:grain_video/features/me/pages/network_proxy_page.dart';
 import 'package:grain_video/features/me/routes.dart';
+import 'package:grain_video/features/me/widgets/cache_row.dart';
 import 'package:grain_video/features/me/widgets/theme_preview_card.dart';
 import 'package:grain_video/router.dart';
 
@@ -250,6 +251,108 @@ void main() {
         .first;
     expect(tester.getBottomLeft(leftCard).dy, lessThanOrEqualTo(600));
     expect(tester.getBottomLeft(rightCard).dy, lessThanOrEqualTo(600));
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('平板横屏 1194×834 外观页按 312:2087 三列排布并可切换主题', (tester) async {
+    tester.view.physicalSize = const Size(1194, 834);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await tester.pumpWidget(
+      _buildApp(initialLocation: MeRoutes.settingsAppearance),
+    );
+    await tester.pumpAndSettle();
+
+    // 卡宽 (1146-48)/3 = 366，间距 24 → 卡 x 为 24/414/804，文字内缩 16 → 40/430/820。
+    expect(tester.getTopLeft(find.text('薄荷绿 Mint')).dx, closeTo(40, 0.5));
+    expect(tester.getTopLeft(find.text('粉橘 Sakura')).dx, closeTo(430, 0.5));
+    expect(tester.getTopLeft(find.text('珊瑚橙 Coral')).dx, closeTo(820, 0.5));
+    // 显示模式文字 x = 卡起点 + 108。
+    expect(tester.getTopLeft(find.text('亮色（推荐）')).dx, closeTo(132, 0.5));
+    expect(find.text('紧凑'), findsOneWidget);
+    expect(find.text('直角 0'), findsOneWidget);
+
+    await tester.tap(find.text('粉橘 Sakura'));
+    await tester.pumpAndSettle();
+    expect(AppSettings.paletteName, 'sakura');
+    await tester.tap(find.text('跟随系统'));
+    await tester.pumpAndSettle();
+    expect(AppSettings.themeMode, ThemeMode.system);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('平板横屏矮窗口（1066×600）外观页可滚动且不溢出', (tester) async {
+    tester.view.physicalSize = const Size(1066, 600);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await tester.pumpWidget(
+      _buildApp(initialLocation: MeRoutes.settingsAppearance),
+    );
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(find.text('圆角'), 120);
+    await tester.pumpAndSettle();
+    expect(find.text('圆角'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('平板横屏 1194×834 缓存清理按 312:2089 左右双列且勾选联动', (tester) async {
+    tester.view.physicalSize = const Size(1194, 834);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await tester.pumpWidget(_buildApp(initialLocation: MeRoutes.settingsCache));
+    await tester.pumpAndSettle();
+
+    final leftCard = find
+        .ancestor(of: find.text('存储概览'), matching: find.byType(Container))
+        .first;
+    final listCard = find
+        .ancestor(of: find.text('封面与海报'), matching: find.byType(Container))
+        .first;
+    expect(tester.getSize(leftCard).width, closeTo(396, 0.5));
+    expect(tester.getTopLeft(leftCard).dx, closeTo(24, 0.5));
+    expect(tester.getSize(listCard).width, closeTo(726, 0.5));
+    expect(tester.getTopLeft(listCard).dx, closeTo(444, 0.5));
+    expect(tester.getTopLeft(find.text('存储概览')).dx, closeTo(48, 0.5));
+    expect(find.textContaining('离线剧集占用'), findsOneWidget);
+    expect(find.text('管理下载 →'), findsOneWidget);
+
+    bool historyChecked() => tester
+        .widget<CacheRow>(find.widgetWithText(CacheRow, '播放历史与进度'))
+        .checked;
+    expect(historyChecked(), isFalse);
+    await tester.tap(find.text('播放历史与进度'));
+    await tester.pumpAndSettle();
+    expect(historyChecked(), isTrue);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('平板横屏矮窗口（1066×600）缓存清理左右列一屏放下无需滚动', (tester) async {
+    tester.view.physicalSize = const Size(1066, 600);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await tester.pumpWidget(_buildApp(initialLocation: MeRoutes.settingsCache));
+    await tester.pumpAndSettle();
+    final leftCard = find
+        .ancestor(of: find.text('存储概览'), matching: find.byType(Container))
+        .first;
+    expect(tester.getBottomLeft(leftCard).dy, lessThanOrEqualTo(600));
+    expect(find.text('清理所选缓存'), findsOneWidget);
+    expect(
+      tester.getBottomLeft(find.text('清理所选缓存')).dy,
+      lessThanOrEqualTo(600),
+    );
+    expect(
+      tester.getBottomLeft(find.text('管理下载 →')).dy,
+      lessThanOrEqualTo(600),
+    );
     expect(tester.takeException(), isNull);
   });
 }

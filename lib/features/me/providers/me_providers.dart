@@ -4,6 +4,7 @@ import 'package:grain_video/core/cache/app_image_cache.dart';
 import 'package:grain_video/core/services/app_logger.dart';
 import 'package:grain_video/core/update/app_updater.dart';
 import 'package:grain_video/data/db/database.dart';
+import 'package:grain_video/data/db/database_provider.dart';
 import 'package:grain_video/data/db/refresh_on_table_updates.dart';
 import 'package:grain_video/data/db/watch_history_repository.dart';
 import 'package:grain_video/data/db/favorites_repository.dart';
@@ -86,4 +87,10 @@ final historyCacheSizeProvider = FutureProvider<int>((ref) {
   final repo = ref.watch(watchHistoryRepositoryProvider);
   refreshOnTableUpdates(ref, repo.watchUpdates());
   return repo.sizeBytes();
+});
+
+final downloadBytesProvider = FutureProvider<int>((ref) async {
+  final db = ref.watch(databaseProvider);
+  final rows = await db.select(db.downloads).get();
+  return rows.fold<int>(0, (sum, d) => sum + d.receivedBytes);
 });

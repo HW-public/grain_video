@@ -14,6 +14,7 @@ class CacheRow extends StatelessWidget {
     required this.trackColor,
     required this.checked,
     required this.onChanged,
+    this.landscape = false,
   });
 
   final CacheItem item;
@@ -21,26 +22,30 @@ class CacheRow extends StatelessWidget {
   final Color trackColor;
   final bool checked;
   final ValueChanged<bool>? onChanged;
+  final bool landscape;
 
   @override
   Widget build(BuildContext context) {
     final bytes = item.bytes;
     final content = SizedBox(
-      height: 64,
+      height: landscape ? 76 : 64,
       child: Padding(
-        padding: const EdgeInsets.only(left: 12, right: 14),
+        padding: EdgeInsets.only(
+          left: landscape ? 22 : 12,
+          right: landscape ? 22 : 14,
+        ),
         child: Row(
           children: [
             Container(
-              width: 40,
-              height: 40,
+              width: landscape ? 44 : 40,
+              height: landscape ? 44 : 40,
               decoration: BoxDecoration(
                 color: item.tileColor,
-                borderRadius: BorderRadius.circular(11),
+                borderRadius: BorderRadius.circular(landscape ? 12 : 11),
               ),
               child: Icon(item.icon, size: 20, color: item.iconColor),
             ),
-            const SizedBox(width: 12),
+            SizedBox(width: landscape ? 14 : 12),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -53,9 +58,9 @@ class CacheRow extends StatelessWidget {
                           FlutterI18n.translate(context, item.titleKey),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            fontSize: 13,
-                            height: 16 / 13,
+                          style: TextStyle(
+                            fontSize: landscape ? 14.5 : 13,
+                            height: 18 / 14.5,
                             fontWeight: FontWeight.w600,
                             color: AppTokens.textPrimary,
                           ),
@@ -64,7 +69,7 @@ class CacheRow extends StatelessWidget {
                       if (item.index == cacheHistoryIndex) ...[
                         const SizedBox(width: 6),
                         Container(
-                          height: 18,
+                          height: 20,
                           padding: const EdgeInsets.symmetric(horizontal: 6),
                           alignment: Alignment.center,
                           decoration: BoxDecoration(
@@ -84,14 +89,14 @@ class CacheRow extends StatelessWidget {
                       ],
                     ],
                   ),
-                  const SizedBox(height: 5),
+                  SizedBox(height: landscape ? 6 : 5),
                   Text(
                     FlutterI18n.translate(context, item.descKey),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      fontSize: 10.5,
-                      height: 13 / 10.5,
+                    style: TextStyle(
+                      fontSize: landscape ? 12.5 : 10.5,
+                      height: 15 / 12.5,
                       color: AppTokens.textTertiary,
                     ),
                   ),
@@ -100,7 +105,7 @@ class CacheRow extends StatelessWidget {
             ),
             const SizedBox(width: 8),
             SizedBox(
-              width: 84,
+              width: landscape ? 150 : 84,
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.end,
                 mainAxisAlignment: MainAxisAlignment.center,
@@ -109,21 +114,22 @@ class CacheRow extends StatelessWidget {
                     formatBytes(bytes),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      fontSize: 12,
-                      height: 15 / 12,
+                    style: TextStyle(
+                      fontSize: landscape ? 14 : 12,
+                      height: 17 / 14,
                       fontWeight: FontWeight.w600,
                       color: AppTokens.textPrimary,
                     ),
                   ),
-                  const SizedBox(height: 9),
+                  SizedBox(height: landscape ? 10 : 9),
                   SizedBox(
-                    height: 4,
+                    width: double.infinity,
+                    height: landscape ? 6 : 4,
                     child: ClipRRect(
-                      borderRadius: BorderRadius.circular(2.5),
+                      borderRadius: BorderRadius.circular(3),
                       child: LinearProgressIndicator(
                         value: bytes <= 0 ? 0 : bytes / maxCategoryBytes,
-                        minHeight: 4,
+                        minHeight: landscape ? 6 : 4,
                         backgroundColor: trackColor,
                         valueColor: AlwaysStoppedAnimation(item.color),
                       ),
@@ -132,7 +138,7 @@ class CacheRow extends StatelessWidget {
                 ],
               ),
             ),
-            const SizedBox(width: 12),
+            const SizedBox(width: 16),
             Semantics(
               label: FlutterI18n.translate(context, item.titleKey),
               checked: checked,
