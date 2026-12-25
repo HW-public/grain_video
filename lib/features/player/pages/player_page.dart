@@ -142,21 +142,37 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
   bool _orientationApplied = false;
   bool _lockPortrait = true;
 
+  /// 本次会话曾出现过平板级窗口（短边 ≥600）：退出播放页时即使当前处于
+  /// 分屏窄窗，也不把手机专用的 portraitUp 锁泄漏给整个平板。
+  bool _everNonHandsetWindow = false;
+
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    if (_orientationApplied) return;
-    _orientationApplied = true;
-    // 手机：锁竖屏，横屏全屏由内容虚拟旋转实现；平板：不锁方向交还系统，
-    // 否则横持平板进播放页退出后会被 portraitUp 锁成竖屏窗口（两侧留白）。
-    _lockPortrait = Breakpoints.isHandset(MediaQuery.sizeOf(context));
-    unawaited(
-      _setOrientations(
-        _lockPortrait
-            ? const [DeviceOrientation.portraitUp]
-            : const <DeviceOrientation>[],
-      ),
-    );
+    final size = MediaQuery.sizeOf(context);
+    final handset = Breakpoints.isHandset(size);
+    _everNonHandsetWindow = _everNonHandsetWindow || !handset;
+    if (!_orientationApplied) {
+      _orientationApplied = true;
+      _lockPortrait = handset;
+      unawaited(
+        _setOrientations(
+          _lockPortrait
+              ? const [DeviceOrientation.portraitUp]
+              : const <DeviceOrientation>[],
+        ),
+      );
+    } else if (!_immersive && _lockPortrait != handset) {
+      // 分屏拖动窗口跨过 600dp 阈值时同步更新设备形态与方向锁。
+      _lockPortrait = handset;
+      unawaited(
+        _setOrientations(
+          _lockPortrait
+              ? const [DeviceOrientation.portraitUp]
+              : const <DeviceOrientation>[],
+        ),
+      );
+    }
   }
 
   Future<void> _captureInitialAvState() async {
@@ -356,14 +372,6 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
       SystemUiMode.immersiveSticky,
     ).catchError((Object _) => SystemUiMode.edgeToEdge);
     if (!landscape || !mounted || !_immersive) return;
-    if (!_lockPortrait) {
-      // 平板不锁方向：请求横屏后交还系统方向，不做虚拟旋转兜底。
-      await _setOrientations(const [
-        DeviceOrientation.landscapeLeft,
-        DeviceOrientation.landscapeRight,
-      ]);
-      return;
-    }
     await _setOrientations(const [
       DeviceOrientation.landscapeLeft,
       DeviceOrientation.landscapeRight,
@@ -388,9 +396,11 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
       ref.read(playerControllerProvider.notifier).unlock();
     }
     _fs.value = 0;
+    final handset = Breakpoints.isHandset(MediaQuery.sizeOf(context));
     setState(() {
       _immersive = false;
       _virtualRotate = false;
+      if (!_immersive) _lockPortrait = handset;
     });
     // 手机转回竖屏；平板解锁交还系统（不强制转竖屏）。
     await _restoreOrientations();
@@ -398,7 +408,7 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
 
   Future<void> _restoreOrientations() async {
     await _setOrientations(
-      _lockPortrait
+      _lockPortrait && !_everNonHandsetWindow
           ? const [DeviceOrientation.portraitUp]
           : const <DeviceOrientation>[],
     );
@@ -573,8 +583,8 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
     // 退出全屏的瞬间窗口还没转回竖屏，也走这里，避免用竖屏公式排横屏窗口。
     final windowLandscape =
         MediaQuery.orientationOf(context) == Orientation.landscape;
-    // 平板横屏非沉浸走 Figma 143:346 分栏页；点全屏与其他端一致，
-    // 进普通整窗沉浸全屏（PlayerVideoArea(immersive: true)），退出回分栏页。
+    // 平板横屏非沉浸走 Figma 143:346 分栏页；全屏与分栏共用常驻壳，
+    // 只改视频矩形与右栏 Offstage，不销毁正文和视频元素。
     if (!_lockPortrait && windowLandscape) {
       return AnnotatedRegion<SystemUiOverlayStyle>(
         value: _darkOverlayStyle,
@@ -585,24 +595,19 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
             onPopInvokedWithResult: (didPop, _) {
               if (!didPop) unawaited(_exitImmersive());
             },
-            child: _immersive
-                ? Listener(
-                    behavior: HitTestBehavior.translucent,
-                    onPointerDown: (_) => _scheduleAutoHide(),
-                    onPointerMove: (_) => _scheduleAutoHide(),
-                    child: PlayerVideoArea(
-                      title: state.args.title,
-                      immersive: true,
-                      controlsVisible: _controlsVisible,
-                      onToggleControls: _toggleControls,
-                      onBack: () => unawaited(_exitImmersive()),
-                      onFullscreen: () => unawaited(_exitImmersive()),
-                    ),
-                  )
-                : TabletSplitBody(
-                    onFullscreen: () => unawaited(_enterImmersive()),
-                    onBack: () => unawaited(Navigator.of(context).maybePop()),
-                  ),
+            child: Listener(
+              behavior: HitTestBehavior.translucent,
+              onPointerDown: (_) => _scheduleAutoHide(),
+              onPointerMove: (_) => _scheduleAutoHide(),
+              child: TabletSplitBody(
+                immersive: _immersive,
+                controlsVisible: _controlsVisible,
+                onToggleControls: _toggleControls,
+                onExitFullscreen: () => unawaited(_exitImmersive()),
+                onFullscreen: () => unawaited(_enterImmersive()),
+                onBack: () => unawaited(Navigator.of(context).maybePop()),
+              ),
+            ),
           ),
         ),
       );

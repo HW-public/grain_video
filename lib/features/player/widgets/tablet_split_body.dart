@@ -8,21 +8,29 @@ import 'package:grain_video/features/player/providers/player_providers.dart';
 import 'package:grain_video/features/player/widgets/player_portrait_body.dart';
 import 'package:grain_video/features/player/widgets/player_video_area.dart';
 
-/// 平板横屏分栏页（Figma 143:346）：不另写详情组件，左侧直接复用竖屏
-/// [PlayerVideoArea]（非全屏：顶部返回/标题/设置 + 底部进度与控制行，
-/// 全屏入口回调到普通整窗沉浸全屏），右侧 420 白卡直接复用竖屏详情
-/// [PlayerPortraitBody]（只把底色换成纯白，选集/简介/收藏下载全共用）。
-/// 顶部预留状态栏高度（与竖屏壳一致，取 padding/viewPadding 较大值），
-/// 避免 edgeToEdge 下状态栏盖住右栏标题与非全屏视频顶栏。
+/// 平板横屏分栏 / 全屏共用壳（Figma 143:346）：
+/// [PlayerVideoArea] 全程只在同一个树槽位挂载，进出全屏只改它的矩形与
+/// [PlayerVideoArea.immersive]，不重建底层 Video；右侧选集正文在非全屏时
+/// 用 [Offstage] 保活，保留分组、倒序与滚动位置。
 class TabletSplitBody extends ConsumerWidget {
   const TabletSplitBody({
     super.key,
     required this.onFullscreen,
     required this.onBack,
+    this.immersive = false,
+    this.onExitFullscreen,
+    this.controlsVisible = true,
+    this.onToggleControls,
   });
 
   final VoidCallback onFullscreen;
   final VoidCallback onBack;
+  final bool immersive;
+  final VoidCallback? onExitFullscreen;
+  final bool controlsVisible;
+  final VoidCallback? onToggleControls;
+
+  static const double _sideWidth = 420;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -30,42 +38,65 @@ class TabletSplitBody extends ConsumerWidget {
       MediaQuery.paddingOf(context).top,
       MediaQuery.viewPaddingOf(context).top,
     );
-    return Column(
-      children: [
-        Container(height: topInset, color: AppTokens.darkBg),
-        Expanded(
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
+    final bottomInset = math.max(
+      MediaQuery.paddingOf(context).bottom,
+      MediaQuery.viewPaddingOf(context).bottom,
+    );
+    final title = ref.watch(playerControllerProvider).args.title;
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final maxW = constraints.maxWidth.isFinite ? constraints.maxWidth : 0.0;
+        final maxH = constraints.maxHeight.isFinite
+            ? constraints.maxHeight
+            : 0.0;
+        final sideW = math.min(_sideWidth, maxW);
+        return ColoredBox(
+          color: AppTokens.darkBg,
+          child: Stack(
             children: [
-              Expanded(
-                child: ColoredBox(
-                  color: AppTokens.darkBg,
-                  child: PlayerVideoArea(
-                    title: ref.watch(playerControllerProvider).args.title,
-                    controlsVisible: true,
-                    onBack: onBack,
-                    onLandscapeFullscreen: onFullscreen,
-                  ),
+              Positioned(
+                left: 0,
+                top: immersive ? 0 : topInset,
+                width: immersive ? maxW : math.max(0, maxW - sideW),
+                height: immersive ? maxH : math.max(0, maxH - topInset),
+                child: PlayerVideoArea(
+                  title: title,
+                  immersive: immersive,
+                  controlsVisible: controlsVisible,
+                  onToggleControls: onToggleControls,
+                  bottomPadding: immersive ? 0 : bottomInset,
+                  onBack: immersive ? (onExitFullscreen ?? onBack) : onBack,
+                  onFullscreen: immersive ? onExitFullscreen : null,
+                  onLandscapeFullscreen: immersive ? null : onFullscreen,
                 ),
               ),
-              const ClipRRect(
-                borderRadius: BorderRadius.horizontal(
-                  left: Radius.circular(24),
-                ),
-                child: SizedBox(
-                  width: 420,
-                  child: ColoredBox(
-                    color: AppTokens.surface,
-                    child: PlayerPortraitBody(
-                      backgroundColor: AppTokens.surface,
+              Positioned(
+                right: 0,
+                top: immersive ? 0 : topInset,
+                width: sideW,
+                height: immersive ? maxH : math.max(0, maxH - topInset),
+                child: Offstage(
+                  offstage: immersive,
+                  child: ClipRRect(
+                    borderRadius: const BorderRadius.horizontal(
+                      left: Radius.circular(24),
+                    ),
+                    child: ColoredBox(
+                      color: AppTokens.surface,
+                      child: Padding(
+                        padding: EdgeInsets.only(bottom: bottomInset),
+                        child: const PlayerPortraitBody(
+                          backgroundColor: AppTokens.surface,
+                        ),
+                      ),
                     ),
                   ),
                 ),
               ),
             ],
           ),
-        ),
-      ],
+        );
+      },
     );
   }
 }

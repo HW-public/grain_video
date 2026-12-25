@@ -278,7 +278,7 @@ void main() {
 
     await tester.tap(find.byIcon(Icons.stay_current_landscape));
     await tester.pump(const Duration(milliseconds: 500));
-    expect(find.byType(TabletSplitBody), findsNothing);
+    expect(find.byType(TabletSplitBody), findsOneWidget);
     expect(find.byType(PlayerPortraitBody), findsNothing);
     expect(
       tester.widget<PlayerVideoArea>(find.byType(PlayerVideoArea)).immersive,
@@ -329,5 +329,77 @@ void main() {
     await _pumpAt(tester, const Size(844, 390));
     expect(find.byType(TabletSplitBody), findsNothing);
     expect(find.byType(PlayerVideoArea), findsOneWidget);
+  });
+
+  testWidgets('平板分栏单击画面可显隐控制层，底部控制避让系统导航栏', (tester) async {
+    const insets = FakeViewPadding(top: 28, bottom: 48);
+    tester.view.padding = insets;
+    tester.view.viewPadding = insets;
+    addTearDown(tester.view.reset);
+    await _pumpAt(tester, const Size(1194, 834));
+
+    expect(
+      tester
+          .widget<PlayerVideoArea>(find.byType(PlayerVideoArea))
+          .bottomPadding,
+      48,
+    );
+    expect(find.byIcon(Icons.stay_current_landscape), findsOneWidget);
+
+    await tester.tapAt(const Offset(200, 200));
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(
+      tester
+          .widget<PlayerVideoArea>(find.byType(PlayerVideoArea))
+          .controlsVisible,
+      isFalse,
+    );
+    expect(find.byIcon(Icons.stay_current_landscape), findsNothing);
+
+    await tester.tapAt(const Offset(200, 200));
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(
+      tester
+          .widget<PlayerVideoArea>(find.byType(PlayerVideoArea))
+          .controlsVisible,
+      isTrue,
+    );
+    expect(find.byIcon(Icons.stay_current_landscape), findsOneWidget);
+  });
+
+  testWidgets('平板进出全屏 Video 子树与右侧正文 State 全程常驻不销毁', (tester) async {
+    await _pumpAt(tester, const Size(1194, 834));
+    final bodyState = tester.state(find.byType(PlayerPortraitBody));
+    final videoElement = tester.element(find.byType(Video));
+
+    await tester.tap(find.byIcon(Icons.stay_current_landscape));
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(find.byType(Video, skipOffstage: false), findsOneWidget);
+    expect(tester.element(find.byType(Video)), same(videoElement));
+
+    await tester.binding.handlePopRoute();
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(find.byType(Video, skipOffstage: false), findsOneWidget);
+    expect(tester.element(find.byType(Video)), same(videoElement));
+    expect(tester.state(find.byType(PlayerPortraitBody)), same(bodyState));
+  });
+
+  testWidgets('平板系统拒绝横屏时 700ms 后启用虚拟旋转兜底全屏', (tester) async {
+    await _pumpAt(tester, const Size(834, 1194));
+    expect(find.byIcon(Icons.stay_current_landscape), findsOneWidget);
+
+    await tester.tap(find.byIcon(Icons.stay_current_landscape));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 800));
+    await tester.pump(const Duration(milliseconds: 300));
+
+    expect(find.byType(ImmersiveControls), findsOneWidget);
+    expect(
+      MediaQuery.of(tester.element(find.byType(PlayerVideoArea))).size.height,
+      greaterThan(
+        MediaQuery.of(tester.element(find.byType(PlayerVideoArea))).size.width,
+      ),
+    );
+    expect(tester.takeException(), isNull);
   });
 }

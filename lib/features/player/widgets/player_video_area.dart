@@ -31,6 +31,7 @@ class PlayerVideoArea extends ConsumerWidget {
     this.onLandscapeFullscreen,
     this.controlsVisible = true,
     this.onToggleControls,
+    this.bottomPadding = 0,
   });
 
   final String title;
@@ -48,6 +49,9 @@ class PlayerVideoArea extends ConsumerWidget {
 
   final bool controlsVisible;
   final VoidCallback? onToggleControls;
+
+  /// 非沉浸态底部控制遮罩额外抬升高度（平板分栏贴屏底时避让系统导航栏）。
+  final double bottomPadding;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -357,7 +361,7 @@ class PlayerVideoArea extends ConsumerWidget {
                   colors: [Color(0xA6000000), Colors.transparent],
                 ),
               ),
-              padding: const EdgeInsets.fromLTRB(12, 20, 4, 0),
+              padding: EdgeInsets.fromLTRB(12, 20, 4, bottomPadding),
               child: _PortraitControls(
                 onPortraitFullscreen: onPortraitFullscreen,
                 onLandscapeFullscreen: onLandscapeFullscreen,

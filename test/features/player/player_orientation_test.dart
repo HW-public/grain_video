@@ -101,4 +101,43 @@ void main() {
     expect(calls, isNotEmpty);
     expect(calls.every((c) => c.isEmpty), isTrue);
   });
+
+  testWidgets('平板分屏窄窗拉宽再缩窄后退出，不向全 App 泄漏 portraitUp', (tester) async {
+    tester.view.physicalSize = const Size(540, 780);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final calls = <List<String>>[];
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      SystemChannels.platform,
+      (call) async {
+        if (call.method == 'SystemChrome.setPreferredOrientations') {
+          calls.add(List<String>.from(call.arguments as List));
+        }
+        return null;
+      },
+    );
+    addTearDown(
+      () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        SystemChannels.platform,
+        null,
+      ),
+    );
+
+    await tester.pumpWidget(_wrap());
+    await tester.pumpAndSettle();
+
+    tester.view.physicalSize = const Size(1024, 768);
+    await tester.pumpAndSettle();
+    expect(calls.last, isEmpty, reason: '拉回全宽后交还系统方向');
+
+    tester.view.physicalSize = const Size(540, 780);
+    await tester.pumpAndSettle();
+    expect(calls.last, portrait);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pumpAndSettle();
+    expect(calls.last, isEmpty, reason: '曾在平板宽窗口出现过，退出解锁而非残留竖屏锁');
+  });
 }
