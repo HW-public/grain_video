@@ -8,6 +8,7 @@ import 'package:grain_video/data/db/database_provider.dart';
 import 'package:grain_video/data/db/refresh_on_table_updates.dart';
 import 'package:grain_video/data/db/watch_history_repository.dart';
 import 'package:grain_video/data/db/favorites_repository.dart';
+import 'package:grain_video/data/db/follows_repository.dart';
 import 'package:grain_video/extension/plugin_manager.dart';
 
 /// 「我的-观看历史」列表：AsyncNotifier 保持三态语义。
@@ -58,6 +59,14 @@ final watchHistoryListProvider =
 final favoritesListProvider = FutureProvider<List<Favorite>>((ref) {
   final installed = ref.watch(installedPluginPackagesProvider);
   final repo = ref.watch(favoritesRepositoryProvider);
+  refreshOnTableUpdates(ref, repo.watchUpdates());
+  return repo.list(sourcePackages: installed);
+});
+
+/// 收藏卡片关联的追番进度（看到 N/M 集 / 已完结徽标与筛选），随追番表写入刷新。
+final favoritesFollowsProvider = FutureProvider<List<Follow>>((ref) {
+  final installed = ref.watch(installedPluginPackagesProvider);
+  final repo = ref.watch(followsRepositoryProvider);
   refreshOnTableUpdates(ref, repo.watchUpdates());
   return repo.list(sourcePackages: installed);
 });
