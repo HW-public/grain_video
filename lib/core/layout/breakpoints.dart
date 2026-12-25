@@ -5,9 +5,8 @@ import 'package:material_ui/material_ui.dart';
 /// 窗口宽度分级（Material 3 三档，与设计稿 iPad 竖/横屏的导航形态一致）：
 /// compact < 600（手机）、medium 600~840（平板竖屏）、expanded >= 840（平板横屏/桌面）。
 ///
-/// 导航形态只由**可用宽度**决定，与设备类型无关：iPad 竖屏 768 落在 medium
-/// 用底部导航，横屏 1024 落在 expanded 换左侧 Rail——与「iPad首页-竖屏」
-/// 「iPad首页-横屏」两帧正好对应。
+/// 导航形态由宽度与是否手机共同决定（[Breakpoints.usesSideNav]）：平板竖屏
+/// 窄于 840 用底部导航，平板横屏 ≥840 换左侧 Rail，手机横屏即使宽 ≥840 仍用底导。
 enum WindowSizeClass { compact, medium, expanded }
 
 abstract final class Breakpoints {
@@ -27,6 +26,11 @@ abstract final class Breakpoints {
   /// 仍判手机、平板竖屏 768×1024 判平板。用于方向锁定等「设备形态」判断，
   /// 与只看宽度的 [fromWidth]（导航形态）区分。
   static bool isHandset(Size size) => size.shortestSide < mediumMin;
+
+  /// 外壳是否使用左侧导航（悬浮胶囊 / 侧栏 Rail）：宽 ≥840 且非手机短边。
+  /// 手机横屏（如 844×390 / 915×412）宽虽 ≥840，但短边 <600 仍用手机底导。
+  static bool usesSideNav(Size size) =>
+      !isHandset(size) && fromWidth(size.width) == WindowSizeClass.expanded;
 }
 
 /// 海报瀑布流的列宽策略：按目标卡宽算列数，窄屏保底 2 列。

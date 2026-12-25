@@ -66,10 +66,9 @@ class _HeHeAppShellState extends State<HeHeAppShell> {
 
   @override
   Widget build(BuildContext context) {
-    final sizeClass = Breakpoints.of(context);
-    // medium（平板竖屏）仍用底导：设计稿 iPad 竖屏帧就是底导，
-    // 600~840 之间塞 Rail 会把内容区压到 520 以下，反而更挤。
-    final useRail = sizeClass == WindowSizeClass.expanded;
+    final size = MediaQuery.sizeOf(context);
+    // medium（平板竖屏 <840）与手机横屏仍用底导；宽 ≥840 且非手机短边用左侧导航。
+    final useRail = Breakpoints.usesSideNav(size);
     void select(int i) => widget.shell.goBranch(
       i,
       // 重点当前 tab：回到该分支首页。

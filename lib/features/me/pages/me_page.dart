@@ -16,10 +16,8 @@ class MePage extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final size = MediaQuery.sizeOf(context);
-    if (Breakpoints.fromWidth(size.width) == WindowSizeClass.expanded &&
-        !Breakpoints.isHandset(size) &&
-        MediaQuery.orientationOf(context) == Orientation.landscape &&
-        size.width < 1200) {
+    if (Breakpoints.usesSideNav(size) &&
+        MediaQuery.orientationOf(context) == Orientation.landscape) {
       return Scaffold(
         backgroundColor: Theme.of(context).scaffoldBackgroundColor,
         body: const MeLandscapeBody(),

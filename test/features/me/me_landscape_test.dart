@@ -148,4 +148,27 @@ void main() {
     expect(find.byType(AppBottomNav), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets('iPad Pro 横屏 1366×1024 外壳与「我的」同为横屏侧导版', (tester) async {
+    await _pumpAt(tester, const Size(1366, 1024));
+    expect(find.byType(MeLandscapeBody), findsOneWidget);
+    expect(find.byType(AppBottomNav), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('横屏大手机 915×412 外壳与「我的」同为手机底导版', (tester) async {
+    await _pumpAt(tester, const Size(915, 412));
+    expect(find.byType(AppBottomNav), findsOneWidget);
+    expect(find.byType(AppFloatingNavRail), findsNothing);
+    expect(find.byType(MeLandscapeBody), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('iPad Pro 竖屏 1024×1366 外壳用 Rail 且「我的」不崩', (tester) async {
+    await _pumpAt(tester, const Size(1024, 1366));
+    expect(find.byType(MePage), findsOneWidget);
+    expect(find.byType(AppBottomNav), findsNothing);
+    expect(find.byType(MeLandscapeBody), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
 }
