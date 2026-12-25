@@ -227,7 +227,7 @@ void main() {
     await tester.pumpAndSettle();
 
     final normalBtn = find.widgetWithText(FilledButton, '立即更新');
-    expect(tester.getSize(normalBtn), const Size(392, 44));
+    expect(tester.getSize(normalBtn), const Size(512, 40));
     expect(find.byIcon(Icons.close_rounded), findsOneWidget);
     final normalPop = tester.widget<PopScope>(
       find.ancestor(of: normalBtn, matching: find.byType(PopScope)).first,
@@ -244,7 +244,7 @@ void main() {
     await tester.pumpAndSettle();
 
     final forceBtn = find.widgetWithText(FilledButton, '立即更新至 v1.1.0');
-    expect(tester.getSize(forceBtn), const Size(392, 44));
+    expect(tester.getSize(forceBtn), const Size(512, 40));
     expect(find.textContaining('已停止支持'), findsOneWidget);
     expect(find.text('更新遇到问题？查看帮助'), findsOneWidget);
     expect(find.byIcon(Icons.close_rounded), findsNothing);
@@ -303,5 +303,55 @@ void main() {
     expect(tester.getBottomLeft(btn).dy, lessThanOrEqualTo(600));
     expect(find.text('更新遇到问题？查看帮助'), findsOneWidget);
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('手机/平板竖屏/平板横屏普通更新弹窗宽度分档且高度紧凑不顶满屏高', (tester) async {
+    final richRelease = AppRelease(
+      tagName: 'v1.1.0',
+      date: '2026-12-20',
+      force: false,
+      apkUrl: 'https://example.com/app.apk',
+      notes: [
+        '## 更新内容',
+        '### 扩展与管理',
+        '- 新功能：插件引擎升级至 1.3.0，支持更多设备运行扩展',
+        '- 优化：扩展图标显示调整',
+        '### 界面与动效',
+        '- 修复：页面返回时底层卡片联动缩放的问题',
+      ].join('\n'),
+    );
+    final cases = <(Size, double, double)>[
+      (const Size(390, 844), 326, 430),
+      (const Size(834, 1194), 460, 520),
+      (const Size(600, 1067), 460, 520),
+      (const Size(1194, 834), 560, 430),
+      (const Size(1066, 600), 560, 430),
+    ];
+    addTearDown(tester.view.reset);
+    for (final (size, wantW, maxH) in cases) {
+      tester.view.physicalSize = size;
+      tester.view.devicePixelRatio = 1;
+      await tester.pumpWidget(_buildApp());
+      await tester.pumpAndSettle();
+      final context = tester.element(find.text('触发'));
+      unawaited(AppUpdateDialog.show(richRelease, fallbackContext: context));
+      await tester.pumpAndSettle();
+
+      final card = find
+          .descendant(of: find.byType(Dialog), matching: find.byType(Material))
+          .first;
+      final rect = tester.getRect(card);
+      expect(rect.width, closeTo(wantW, 0.5), reason: 'size=$size width');
+      expect(
+        rect.height,
+        lessThanOrEqualTo(maxH),
+        reason: 'size=$size height=${rect.height}',
+      );
+      expect(rect.height, lessThan(size.height * 0.72));
+      expect(tester.takeException(), isNull, reason: 'size=$size');
+      Navigator.of(context, rootNavigator: true).pop();
+      await tester.pumpAndSettle();
+      await tester.pumpWidget(const SizedBox.shrink());
+    }
   });
 }

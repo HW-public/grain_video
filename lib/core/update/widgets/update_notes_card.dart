@@ -23,7 +23,7 @@ class UpdateNotesCard extends StatelessWidget {
   Widget build(BuildContext context) {
     return Container(
       width: double.infinity,
-      padding: const EdgeInsets.all(14),
+      padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
       decoration: BoxDecoration(
         color: force ? AppTokens.updateForceNotesBg : AppTokens.updateNotesBg,
         borderRadius: BorderRadius.circular(14),
@@ -63,13 +63,13 @@ class UpdateNotesCard extends StatelessWidget {
               ),
             ],
           ),
-          const SizedBox(height: 10),
+          const SizedBox(height: 8),
           const Divider(
             height: 1,
             thickness: 1,
             color: AppTokens.cacheCardBorder,
           ),
-          const SizedBox(height: 10),
+          const SizedBox(height: 8),
           Flexible(
             child: SingleChildScrollView(
               child: Column(

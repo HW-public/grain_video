@@ -14,11 +14,12 @@ class UpdateNoteRow extends StatelessWidget {
   Widget build(BuildContext context) {
     if (block.heading) {
       return Padding(
-        padding: EdgeInsets.only(top: first ? 0 : 10, bottom: 6),
+        padding: EdgeInsets.only(top: first ? 0 : 8, bottom: 4),
         child: Text(
           block.text,
           style: const TextStyle(
             fontSize: 12.5,
+            height: 18 / 12.5,
             fontWeight: FontWeight.w700,
             color: AppTokens.textPrimary,
           ),
@@ -27,7 +28,7 @@ class UpdateNoteRow extends StatelessWidget {
     }
     final tag = block.tag;
     return Padding(
-      padding: EdgeInsets.only(top: first ? 0 : 8),
+      padding: EdgeInsets.only(top: first ? 0 : 6),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [

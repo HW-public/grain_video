@@ -78,18 +78,21 @@ class _AppUpdateDialogState extends State<AppUpdateDialog> {
     return blocks;
   }
 
-  static bool _isTabletLandscape(BuildContext context) {
-    final size = MediaQuery.sizeOf(context);
-    return MediaQuery.orientationOf(context) == Orientation.landscape &&
-        !Breakpoints.isHandset(size) &&
-        Breakpoints.fromWidth(size.width) == WindowSizeClass.expanded;
-  }
-
   @override
   Widget build(BuildContext context) {
     final release = widget.release;
     final force = release.force;
-    final wide = _isTabletLandscape(context);
+    final screenSize = MediaQuery.sizeOf(context);
+    final phone = Breakpoints.isHandset(screenSize);
+    final landscape =
+        MediaQuery.orientationOf(context) == Orientation.landscape;
+    final dialogMaxWidth = phone ? 326.0 : (landscape ? 560.0 : 460.0);
+    final wideLandscape =
+        landscape &&
+        !phone &&
+        Breakpoints.fromWidth(screenSize.width) == WindowSizeClass.expanded;
+    final notesMaxHeight = phone ? 204.0 : (landscape ? 196.0 : 290.0);
+    final forceNotesMaxHeight = phone ? 132.0 : (landscape ? 140.0 : 190.0);
     final downloading = _progress != null;
     final cs = Theme.of(context).colorScheme;
     final blocks = _noteBlocks(context);
@@ -108,8 +111,8 @@ class _AppUpdateDialogState extends State<AppUpdateDialog> {
         insetPadding: const EdgeInsets.symmetric(horizontal: 32, vertical: 24),
         child: ConstrainedBox(
           constraints: BoxConstraints(
-            maxWidth: wide ? 440 : 326,
-            maxHeight: MediaQuery.sizeOf(context).height * (wide ? 0.88 : 0.68),
+            maxWidth: dialogMaxWidth,
+            maxHeight: MediaQuery.sizeOf(context).height * 0.88,
           ),
           child: Material(
             color: cs.surface,
@@ -126,10 +129,10 @@ class _AppUpdateDialogState extends State<AppUpdateDialog> {
               ),
               child: Padding(
                 padding: EdgeInsets.fromLTRB(
-                  wide ? 24 : 20,
-                  24,
-                  wide ? 24 : 20,
-                  12,
+                  phone ? 20 : 24,
+                  16,
+                  phone ? 20 : 24,
+                  8,
                 ),
                 child: Stack(
                   clipBehavior: Clip.none,
@@ -138,22 +141,29 @@ class _AppUpdateDialogState extends State<AppUpdateDialog> {
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         if (force)
-                          ..._buildForceHeader(release, wide, current)
+                          ..._buildForceHeader(
+                            release,
+                            phone,
+                            wideLandscape,
+                            current,
+                          )
                         else
-                          ..._buildNormalHeader(release, wide),
+                          ..._buildNormalHeader(release, phone),
                         if (blocks.isNotEmpty) ...[
-                          SizedBox(height: wide ? 18 : 14),
+                          const SizedBox(height: 10),
                           Flexible(
-                            child: force && wide
+                            child: force && wideLandscape
                                 ? ConstrainedBox(
-                                    constraints: const BoxConstraints(
-                                      maxHeight: 150,
+                                    constraints: BoxConstraints(
+                                      maxHeight: forceNotesMaxHeight,
                                     ),
                                     child: _ForceBulletsCard(blocks: bullets),
                                   )
                                 : ConstrainedBox(
                                     constraints: BoxConstraints(
-                                      maxHeight: wide ? 206 : 600,
+                                      maxHeight: force
+                                          ? forceNotesMaxHeight
+                                          : notesMaxHeight,
                                     ),
                                     child: UpdateNotesCard(
                                       blocks: blocks,
@@ -165,17 +175,17 @@ class _AppUpdateDialogState extends State<AppUpdateDialog> {
                           ),
                         ],
                         if (downloading) ...[
-                          const SizedBox(height: 14),
+                          const SizedBox(height: 10),
                           UpdateProgressBar(
                             progress: _progress!,
                             color: force ? AppTokens.danger : cs.primary,
                             trackColor: cs.primary.withValues(alpha: 0.12),
                           ),
                         ],
-                        SizedBox(height: wide ? 20 : 16),
+                        const SizedBox(height: 12),
                         SizedBox(
                           width: double.infinity,
-                          height: wide ? 44 : 42,
+                          height: 40,
                           child: FilledButton(
                             style: FilledButton.styleFrom(
                               backgroundColor: force
@@ -230,7 +240,7 @@ class _AppUpdateDialogState extends State<AppUpdateDialog> {
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
                                     style: TextStyle(
-                                      fontSize: wide ? (force ? 13.5 : 14) : 13,
+                                      fontSize: force ? 13.5 : 14,
                                       fontWeight: FontWeight.w600,
                                     ),
                                   ),
@@ -240,7 +250,7 @@ class _AppUpdateDialogState extends State<AppUpdateDialog> {
                           ),
                         ),
                         SizedBox(
-                          height: wide ? 34 : 36,
+                          height: 28,
                           child: TextButton(
                             style: TextButton.styleFrom(
                               foregroundColor: AppTokens.textTertiary,
@@ -259,7 +269,7 @@ class _AppUpdateDialogState extends State<AppUpdateDialog> {
                                 force ? 'update.helpLink' : 'update.later',
                               ),
                               style: TextStyle(
-                                fontSize: wide ? (force ? 11.5 : 12.5) : 11,
+                                fontSize: force ? 12 : 12.5,
                                 fontWeight: FontWeight.w400,
                               ),
                             ),
@@ -269,8 +279,8 @@ class _AppUpdateDialogState extends State<AppUpdateDialog> {
                     ),
                     if (!force)
                       Positioned(
-                        top: wide ? -2 : 8,
-                        right: wide ? 0 : 8,
+                        top: -2,
+                        right: 0,
                         child: Tooltip(
                           message: FlutterI18n.translate(
                             context,
@@ -303,11 +313,11 @@ class _AppUpdateDialogState extends State<AppUpdateDialog> {
     );
   }
 
-  List<Widget> _buildNormalHeader(AppRelease release, bool wide) {
+  List<Widget> _buildNormalHeader(AppRelease release, bool phone) {
     return [
       Center(
         child: SizedBox.square(
-          dimension: wide ? 56 : 52,
+          dimension: 44,
           child: const DecoratedBox(
             decoration: BoxDecoration(
               color: AppTokens.cacheMintSoft,
@@ -315,31 +325,31 @@ class _AppUpdateDialogState extends State<AppUpdateDialog> {
             ),
             child: Center(
               child: SizedBox.square(
-                dimension: 30,
+                dimension: 26,
                 child: CustomPaint(painter: CircleArrowPainter()),
               ),
             ),
           ),
         ),
       ),
-      const SizedBox(height: 12),
+      const SizedBox(height: 6),
       Text(
         FlutterI18n.translate(context, 'update.newVersion'),
         textAlign: TextAlign.center,
         style: TextStyle(
-          fontSize: wide ? 19 : 17,
-          height: wide ? 23 / 19 : 21 / 17,
+          fontSize: phone ? 17 : 19,
+          height: phone ? 21 / 17 : 22 / 19,
           fontWeight: FontWeight.w700,
           color: AppTokens.textPrimary,
         ),
       ),
-      const SizedBox(height: 10),
+      const SizedBox(height: 6),
       Center(
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
             Container(
-              height: wide ? 24 : 22,
+              height: 22,
               padding: const EdgeInsets.symmetric(horizontal: 10),
               alignment: Alignment.center,
               decoration: BoxDecoration(
@@ -365,8 +375,8 @@ class _AppUpdateDialogState extends State<AppUpdateDialog> {
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(
-                  fontSize: wide ? 11.5 : 11,
-                  height: wide ? 14 / 11.5 : 13 / 11,
+                  fontSize: 11.5,
+                  height: 14 / 11.5,
                   color: AppTokens.textTertiary,
                 ),
               ),
@@ -379,13 +389,14 @@ class _AppUpdateDialogState extends State<AppUpdateDialog> {
 
   List<Widget> _buildForceHeader(
     AppRelease release,
+    bool phone,
     bool wide,
     String current,
   ) {
     return [
       Center(
         child: SizedBox.square(
-          dimension: wide ? 56 : 52,
+          dimension: 44,
           child: const DecoratedBox(
             decoration: BoxDecoration(
               color: AppTokens.updateForceSoft,
@@ -393,17 +404,17 @@ class _AppUpdateDialogState extends State<AppUpdateDialog> {
             ),
             child: Center(
               child: SizedBox.square(
-                dimension: 30,
+                dimension: 26,
                 child: CustomPaint(painter: WarningTrianglePainter()),
               ),
             ),
           ),
         ),
       ),
-      SizedBox(height: wide ? 12 : 10),
+      const SizedBox(height: 6),
       Center(
         child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4.5),
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3.5),
           decoration: BoxDecoration(
             color: AppTokens.updateForceSoft,
             borderRadius: BorderRadius.circular(11),
@@ -419,18 +430,18 @@ class _AppUpdateDialogState extends State<AppUpdateDialog> {
           ),
         ),
       ),
-      const SizedBox(height: 10),
+      const SizedBox(height: 8),
       Text(
         FlutterI18n.translate(context, 'update.forceTitle'),
         textAlign: TextAlign.center,
         style: TextStyle(
-          fontSize: wide ? 19 : 17,
-          height: wide ? 23 / 19 : 21 / 17,
+          fontSize: phone ? 17 : 19,
+          height: phone ? 21 / 17 : 22 / 19,
           fontWeight: FontWeight.w700,
           color: AppTokens.textPrimary,
         ),
       ),
-      SizedBox(height: wide ? 12 : 9),
+      const SizedBox(height: 8),
       if (wide)
         Text(
           FlutterI18n.translate(
