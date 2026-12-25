@@ -861,40 +861,52 @@ class _TabletDownloadCard extends ConsumerWidget {
     final canPlay = item.localPath.isNotEmpty && item.receivedBytes > 0;
     final manager = ref.read(downloadManagerProvider.notifier);
 
-    final (statusColor, actionIcon, onAction) = switch (status) {
+    final (statusColor, actionIcon, onAction, actionTip) = switch (status) {
       DownloadStatus.downloading || DownloadStatus.queued => (
         cs.primary,
         Icons.pause,
         () => manager.pause(item.id),
+        'common.pause',
       ),
       DownloadStatus.paused => (
         cs.onSurface.withValues(alpha: 0.65),
         Icons.play_arrow,
         () => manager.retry(item.id),
+        'common.resume',
       ),
       DownloadStatus.failed => (
         AppTokens.danger,
         Icons.refresh,
         () => manager.retry(item.id),
+        'common.retry',
       ),
       DownloadStatus.done => (
         cs.onSurface.withValues(alpha: 0.65),
         Icons.play_circle_outline,
         () => _playLocalDownload(context, item),
+        'common.play',
       ),
     };
 
     final epText = item.episodeTitle.isEmpty ? item.title : item.episodeTitle;
-    final subText = status == DownloadStatus.failed && portrait
-        ? _statusLineText(context, item)
-        : '$epText · ${formatBytes(item.receivedBytes)}';
+    final subText = '$epText · ${formatBytes(item.receivedBytes)}';
+    final indeterminate =
+        item.totalBytes <= 0 &&
+        item.totalSegments <= 0 &&
+        (status == DownloadStatus.downloading ||
+            status == DownloadStatus.queued);
+    final onCardTap = canPlay
+        ? () => _playLocalDownload(context, item)
+        : (status == DownloadStatus.paused || status == DownloadStatus.failed)
+        ? () => manager.retry(item.id)
+        : null;
 
     return Material(
       color: cs.surface,
       borderRadius: BorderRadius.circular(12),
       child: InkWell(
         borderRadius: BorderRadius.circular(12),
-        onTap: canPlay ? () => _playLocalDownload(context, item) : null,
+        onTap: onCardTap,
         child: SizedBox(
           height: rowH,
           child: Stack(
@@ -954,9 +966,7 @@ class _TabletDownloadCard extends ConsumerWidget {
                   style: TextStyle(
                     fontSize: portrait ? 11 : 10,
                     height: 13 / 11,
-                    color: status == DownloadStatus.failed
-                        ? AppTokens.danger
-                        : const Color(0xFF9C93A1),
+                    color: const Color(0xFF9C93A1),
                   ),
                 ),
               ),
@@ -967,25 +977,31 @@ class _TabletDownloadCard extends ConsumerWidget {
                 height: 4,
                 child: ClipRRect(
                   borderRadius: BorderRadius.circular(2),
-                  child: ColoredBox(
-                    color: const Color(0xFFE8E0EC),
-                    child: FractionallySizedBox(
-                      alignment: Alignment.centerLeft,
-                      widthFactor: _fraction,
-                      child: ColoredBox(
-                        color: status == DownloadStatus.paused
-                            ? cs.onSurface.withValues(alpha: 0.35)
-                            : AppTokens.mint.primary,
-                      ),
-                    ),
-                  ),
+                  child: indeterminate
+                      ? LinearProgressIndicator(
+                          minHeight: 4,
+                          color: AppTokens.mint.primary,
+                          backgroundColor: const Color(0xFFE8E0EC),
+                        )
+                      : ColoredBox(
+                          color: const Color(0xFFE8E0EC),
+                          child: FractionallySizedBox(
+                            alignment: Alignment.centerLeft,
+                            widthFactor: _fraction,
+                            child: ColoredBox(
+                              color: status == DownloadStatus.paused
+                                  ? cs.onSurface.withValues(alpha: 0.35)
+                                  : AppTokens.mint.primary,
+                            ),
+                          ),
+                        ),
                 ),
               ),
-              if (portrait)
+              if (portrait || status == DownloadStatus.failed)
                 Positioned(
                   left: textLeft,
                   right: 84,
-                  top: 69,
+                  top: portrait ? 69 : 64,
                   height: 12,
                   child: Text(
                     _statusLineText(context, item),
@@ -1008,7 +1024,7 @@ class _TabletDownloadCard extends ConsumerWidget {
                     height: 32,
                   ),
                   iconSize: 20,
-                  tooltip: FlutterI18n.translate(context, 'common.retry'),
+                  tooltip: FlutterI18n.translate(context, actionTip),
                   onPressed: onAction,
                   icon: Icon(actionIcon, color: cs.primary),
                 ),

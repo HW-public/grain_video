@@ -20,7 +20,10 @@
     "cancel": "Cancel",
     "loading": "Loading…",
     "retry": "Retry",
-    "backHome": "Back to home"
+    "backHome": "Back to home",
+    "pause": "Pause",
+    "play": "Play",
+    "resume": "Resume"
   },
   "extensions": {
     "empty": "No plugins installed yet.",

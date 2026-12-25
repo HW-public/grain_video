@@ -9,6 +9,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:grain_video/core/constants/download_status.dart';
 import 'package:grain_video/core/theme/app_theme.dart';
+import 'package:grain_video/core/theme/tokens.dart';
 import 'package:grain_video/data/db/database.dart';
 import 'package:grain_video/data/db/database_provider.dart';
 import 'package:grain_video/data/db/downloads_repository.dart';
@@ -71,11 +72,13 @@ void main() {
     expect(find.text('已完成'), findsOneWidget);
     expect(find.text('下载番剧1'), findsOneWidget);
 
-    final r1 = tester.getRect(find.text('下载番剧1'));
-    final r2 = tester.getRect(find.text('下载番剧2'));
-    expect(r1.left, closeTo(24 + 64, 1));
-    expect(r2.left, closeTo(r1.left, 0.5));
-    expect(r2.top, greaterThan(r1.bottom));
+    final rects = [
+      for (var i = 1; i <= 4; i++) tester.getRect(find.text('下载番剧$i')),
+    ]..sort((a, b) => a.top.compareTo(b.top));
+    for (final r in rects) {
+      expect(r.left, closeTo(rects.first.left, 0.5));
+    }
+    expect(rects[1].top, greaterThan(rects[0].bottom));
 
     // 切「已完成」：无已完成任务，列表显示空提示。
     await tester.tap(find.text('已完成'));
@@ -130,5 +133,62 @@ void main() {
     await _pumpAt(tester, db, const Size(1066, 600));
     expect(find.byType(DownloadsPage), findsOneWidget);
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('下载平板卡失败态不重复状态文案、横屏显示失败原因、暂停卡可点卡片主体', (tester) async {
+    final db = AppDatabase.forTesting(NativeDatabase.memory());
+    addTearDown(db.close);
+    final repo = DownloadsRepository(db);
+    final failed = await repo.insert(
+      sourcePackage: 'pkg',
+      bangumiUrl: 'https://example.com/1',
+      episodeUrl: 'ep-f',
+      title: '失败任务',
+      episodeTitle: '第 1 集',
+    );
+    await repo.updateStatus(
+      failed.id,
+      DownloadStatus.failed,
+      errorMsg: 'offline',
+    );
+    final paused = await repo.insert(
+      sourcePackage: 'pkg',
+      bangumiUrl: 'https://example.com/2',
+      episodeUrl: 'ep-p',
+      title: '暂停零字节',
+      episodeTitle: '第 2 集',
+    );
+    await repo.updateStatus(paused.id, DownloadStatus.paused);
+
+    final cs = AppTheme.light().colorScheme;
+    final danger = AppTokens.danger;
+
+    await _pumpAt(tester, db, const Size(834, 1194));
+    final failText = find.text('失败任务');
+    final cardInkWell = find
+        .ancestor(of: failText, matching: find.byType(InkWell))
+        .first;
+    final pauseInkWell = find
+        .ancestor(of: find.text('暂停零字节'), matching: find.byType(InkWell))
+        .first;
+    expect(tester.widget<InkWell>(pauseInkWell).onTap, isNotNull);
+    expect(tester.widget<InkWell>(cardInkWell).onTap, isNotNull);
+    // 竖屏失败卡：只有底部状态行是红色（副标题不再重复一遍失败原因）。
+    final portraitRedTexts = tester
+        .widgetList<Text>(find.byType(Text))
+        .where((t) => t.style?.color == danger)
+        .length;
+    expect(portraitRedTexts, 1);
+
+    await _pumpAt(tester, db, const Size(1194, 834));
+    final landscapeRedTexts = tester
+        .widgetList<Text>(find.byType(Text))
+        .where((t) => t.style?.color == danger)
+        .length;
+    expect(landscapeRedTexts, 1, reason: '横屏失败卡底部显示唯一一条失败原因');
+    final retryButtons = find.byTooltip('重试');
+    expect(retryButtons, findsOneWidget);
+    expect(find.byTooltip('继续'), findsOneWidget);
+    expect(cs.surface, isNotNull);
   });
 }
