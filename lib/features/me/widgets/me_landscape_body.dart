@@ -709,13 +709,6 @@ class _RightColumn extends ConsumerWidget {
         onTap: () => context.push(MeRoutes.settingsCache),
       ),
       _SettingRowData(
-        icon: Icons.description_outlined,
-        tileColor: const Color(0xFFF3F1FA),
-        labelKey: 'me.aboutLogs',
-        value: FlutterI18n.translate(context, 'me.logsKeep7Days'),
-        onTap: () => context.push(MeRoutes.logs),
-      ),
-      _SettingRowData(
         icon: Icons.info_outline,
         tileColor: const Color(0xFFEFF4F2),
         labelKey: 'me.about',

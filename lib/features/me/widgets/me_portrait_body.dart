@@ -24,7 +24,7 @@ import 'package:grain_video/features/me/utils/date_format.dart';
 /// 「我的」竖屏正文：手机窄屏（宽 < 600）按 Figma `21:20`「我的」还原，
 /// 平板竖屏按 `286:316` `iPad我的-竖屏` 还原：
 /// 头像资料区（含本地胶囊、扩展源提示、存储占用胶囊）→ 「数据概览」三格统计卡
-/// → 继续观看横卡 → 「通用与设置」6 行卡（含运行日志）→ 底部隐私说明。
+/// → 继续观看横卡 → 「通用与设置」5 行设置卡 → 底部隐私说明。
 class MePortraitBody extends ConsumerWidget {
   const MePortraitBody({super.key});
 
@@ -815,14 +815,6 @@ class _SettingsCard extends ConsumerWidget {
             .watch(imageCacheSizeProvider)
             .when(data: formatBytes, loading: () => '', error: (_, _) => '—'),
         onTap: () => context.push(MeRoutes.settingsCache),
-      ),
-      _SettingRowData(
-        icon: Icons.code,
-        tileColor: const Color(0xFFF3F1FA),
-        iconColor: const Color(0xFF7A6FA8),
-        labelKey: 'me.aboutLogs',
-        value: FlutterI18n.translate(context, 'me.logsKeep7Days'),
-        onTap: () => context.push(MeRoutes.logs),
       ),
       _SettingRowData(
         icon: Icons.info_outline,

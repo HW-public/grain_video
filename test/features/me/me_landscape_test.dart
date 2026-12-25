@@ -93,13 +93,19 @@ void main() {
       '已观看 50%',
       '继续播放',
       '通用与设置',
-      '运行日志',
       '本地数据保护',
       '离线下载',
       '数据概览',
     ]) {
       expect(find.text(label), findsWidgets, reason: label);
     }
+    expect(
+      find.descendant(
+        of: find.byType(MeLandscapeBody),
+        matching: find.text('运行日志'),
+      ),
+      findsNothing,
+    );
     expect(tester.takeException(), isNull);
   });
 

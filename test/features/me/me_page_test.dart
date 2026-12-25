@@ -69,7 +69,7 @@ void main() {
   setUp(() => db = AppDatabase.forTesting(NativeDatabase.memory()));
   tearDown(() => db.close());
 
-  testWidgets('me page 竖屏按 286:316 渲染头部、统计卡、继续观看与六行设置', (tester) async {
+  testWidgets('me page 竖屏按 286:316 渲染头部、统计卡、继续观看与五行设置', (tester) async {
     await tester.pumpWidget(_buildApp(initialLocation: MeRoutes.page));
     await tester.pumpAndSettle();
 
@@ -92,10 +92,17 @@ void main() {
     }
     expect(find.text('查看全部'), findsNWidgets(3));
 
-    // 设置卡六行（含运行日志）。
-    for (final label in ['扩展管理', '外观', '网络代理', '缓存清理', '运行日志', '关于']) {
+    // 平板竖屏（宽 ≥ 600）设置卡同为五行，不含运行日志。
+    for (final label in ['扩展管理', '外观', '网络代理', '缓存清理', '关于']) {
       expect(find.text(label), findsOneWidget, reason: label);
     }
+    expect(
+      find.descendant(
+        of: find.byType(MePortraitBody),
+        matching: find.text('运行日志'),
+      ),
+      findsNothing,
+    );
     expect(find.text('继续观看'), findsOneWidget);
     expect(find.text('数据概览'), findsOneWidget);
     expect(find.text('通用与设置'), findsOneWidget);
@@ -175,7 +182,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('手机竖屏 390×844 渲染 286:316 布局无溢出', (tester) async {
+  testWidgets('手机竖屏 390×844 按 21:20 渲染且不含运行日志入口', (tester) async {
     tester.view.physicalSize = const Size(390, 844);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
@@ -200,6 +207,16 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byType(MePortraitBody), findsOneWidget);
     expect(tester.takeException(), isNull);
+    for (final label in ['扩展管理', '外观', '网络代理', '缓存清理', '关于']) {
+      expect(find.text(label), findsOneWidget, reason: label);
+    }
+    expect(
+      find.descendant(
+        of: find.byType(MePortraitBody),
+        matching: find.text('运行日志'),
+      ),
+      findsNothing,
+    );
 
     // 设置行右侧值右对齐：与 chevron 之间仅留 8px，右边缘距屏幕右边 50px（16 边距 + 10 内边距 + 16 箭头 + 8 间距）。
     final valueRight = tester.getTopRight(find.text('未开启')).dx;
