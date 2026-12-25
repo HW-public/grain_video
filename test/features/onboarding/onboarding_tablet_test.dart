@@ -101,6 +101,16 @@ void main() {
     expect(ctaRect.top, closeTo(636, 0.5));
     expect(ctaRect.width, closeTo(380, 0.5));
 
+    // 进度条与页码对齐 Figma 314:3617：prog-0 (668,752)，文字 (756,746)。
+    final progRect = tester.getRect(
+      find.byKey(const ValueKey('ob-tablet-progress')),
+    );
+    expect(progRect.left, closeTo(668, 0.5));
+    expect(progRect.top, closeTo(746, 0.5));
+    final countLeft = tester.getTopLeft(find.text('1 / 3'));
+    expect(countLeft.dx, closeTo(756, 0.5));
+    expect(countLeft.dy, closeTo(746, 0.5));
+
     await tester.tap(find.byKey(const ValueKey('ob-tablet-skip')));
     await tester.pumpAndSettle();
     expect(find.text('首页占位'), findsOneWidget);

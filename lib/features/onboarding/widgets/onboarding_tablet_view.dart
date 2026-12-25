@@ -193,8 +193,9 @@ class OnboardingTabletView extends StatelessWidget {
                   ),
                   // 底部进度条（随 PageView 滑动连续过渡）。
                   Positioned(
-                    left: 0,
-                    right: 0,
+                    key: const ValueKey('ob-tablet-progress'),
+                    left: landscape ? 668 : 0,
+                    right: landscape ? null : 0,
                     top: landscape ? 746 : 1104,
                     height: 16,
                     child: IgnorePointer(
@@ -250,6 +251,7 @@ class OnboardingTabletView extends StatelessWidget {
                             );
                           }
                           return Row(
+                            mainAxisSize: MainAxisSize.min,
                             children: [
                               bars,
                               Padding(
