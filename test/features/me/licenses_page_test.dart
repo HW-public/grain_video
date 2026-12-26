@@ -190,9 +190,9 @@ void main() {
     final leftCard = find
         .ancestor(of: find.text('感谢开源社区'), matching: find.byType(Stack))
         .first;
-    expect(tester.getSize(leftCard), const Size(336, 670));
-    // 测试环境顶部 inset 为 0：52(AppBar) + 6 + 16 + 18 = 92。
-    expect(tester.getTopLeft(leftCard), const Offset(24, 92));
+    expect(tester.getSize(leftCard), const Size(336, 625));
+    // 测试环境顶部 inset 为 0：52(AppBar) + 6 + 16 + 18 = 92，加右侧小标题行 34 → 126。
+    expect(tester.getTopLeft(leftCard), const Offset(24, 126));
 
     final listCard = find
         .ancestor(
@@ -202,16 +202,25 @@ void main() {
         .first;
     expect(tester.getSize(listCard).width, 786);
     expect(tester.getTopLeft(listCard).dx, 384);
+    expect(
+      tester.getTopLeft(leftCard).dy,
+      closeTo(tester.getTopLeft(listCard).dy, 0.5),
+    );
+    expect(
+      tester.getBottomLeft(leftCard).dy,
+      closeTo(tester.getBottomLeft(listCard).dy, 0.5),
+    );
+    expect(
+      tester.getTopLeft(find.text('许可概览')).dy,
+      closeTo(tester.getTopLeft(find.text('开源组件清单')).dy, 0.5),
+    );
 
     expect(find.text('36'), findsOneWidget);
     expect(find.text('个开源组件'), findsOneWidget);
     expect(find.text('开源组件清单'), findsOneWidget);
     expect(find.text('点击查看许可证全文'), findsOneWidget);
-    expect(find.byKey(const Key('license-view-full')), findsOneWidget);
-    expect(
-      tester.getBottomLeft(find.byKey(const Key('license-view-full'))).dy,
-      lessThanOrEqualTo(834),
-    );
+    expect(find.byKey(const Key('license-view-full')), findsNothing);
+    expect(find.text('查看许可证全文'), findsNothing);
     expect(tester.takeException(), isNull);
   });
 
@@ -224,14 +233,13 @@ void main() {
     await tester.pumpWidget(_buildApp(initialLocation: MeRoutes.licenses));
     await tester.pumpAndSettle();
 
-    final btn = find.byKey(const Key('license-view-full'));
-    expect(tester.getBottomLeft(btn).dy, lessThanOrEqualTo(600));
+    expect(find.byKey(const Key('license-view-full')), findsNothing);
     expect(
       tester.getBottomLeft(find.text('第三方组件版权归原作者所有 · 许可证全文详见各项目仓库')).dy,
       lessThanOrEqualTo(600),
     );
 
-    await tester.tap(btn);
+    await tester.tap(find.text(LicenseEntries.all.first.name).first);
     await tester.pumpAndSettle();
     expect(find.byType(LicenseDetailPage), findsOneWidget);
     expect(tester.takeException(), isNull);

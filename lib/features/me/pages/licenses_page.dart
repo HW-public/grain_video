@@ -100,6 +100,9 @@ class LicensesPage extends StatelessWidget {
           final colH = compact
               ? (constraints.maxHeight - 74).clamp(380.0, 670.0)
               : 670.0;
+          final cardTop = compact ? 26.0 : 34.0;
+          final cardBottomInset = compact ? 0.0 : 11.0;
+          final panelH = colH - cardTop - cardBottomInset;
           return SingleChildScrollView(
             padding: EdgeInsets.fromLTRB(
               24,
@@ -124,11 +127,31 @@ class LicensesPage extends StatelessWidget {
                   children: [
                     SizedBox(
                       width: compact ? 300 : 336,
-                      child: _buildLandscapeStatement(
-                        context,
-                        palette.surface,
-                        colH,
-                        compact,
+                      height: colH,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            _tr(context, 'me.licenseOverviewTitle'),
+                            style: const TextStyle(
+                              fontSize: 14,
+                              height: 17 / 14,
+                              fontWeight: FontWeight.w600,
+                              color: AppTokens.textPrimary,
+                            ),
+                          ),
+                          SizedBox(height: cardTop - 17),
+                          SizedBox(
+                            height: panelH,
+                            width: double.infinity,
+                            child: _buildLandscapeStatement(
+                              context,
+                              palette.surface,
+                              panelH,
+                              compact,
+                            ),
+                          ),
+                        ],
                       ),
                     ),
                     const SizedBox(width: 24),
@@ -351,52 +374,6 @@ class LicensesPage extends StatelessWidget {
               ),
             ),
           ],
-          Positioned(
-            left: _lp(c, 20, 16),
-            right: _lp(c, 20, 16),
-            bottom: _lp(c, 20, 12),
-            height: _lp(c, 44, 38),
-            child: Material(
-              color: Colors.transparent,
-              borderRadius: BorderRadius.circular(10),
-              child: InkWell(
-                key: const Key('license-view-full'),
-                borderRadius: BorderRadius.circular(10),
-                onTap: () {
-                  if (LicenseEntries.all.isEmpty) return;
-                  context.push(
-                    MeRoutes.licenseDetailFor(LicenseEntries.all.first.id),
-                  );
-                },
-                child: Container(
-                  decoration: BoxDecoration(
-                    color: AppTokens.licenseMintTile,
-                    borderRadius: BorderRadius.circular(10),
-                    border: Border.all(color: AppTokens.helpMintBorder),
-                  ),
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      const Icon(
-                        Icons.description_outlined,
-                        size: 16,
-                        color: AppTokens.licenseMintInk,
-                      ),
-                      const SizedBox(width: 6),
-                      Text(
-                        _tr(context, 'me.licenseViewFull'),
-                        style: const TextStyle(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w600,
-                          color: AppTokens.licenseMintInk,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-          ),
         ],
       ),
     );
