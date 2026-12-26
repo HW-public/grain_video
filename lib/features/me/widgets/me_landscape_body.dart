@@ -24,47 +24,38 @@ import 'package:grain_video/features/me/utils/date_format.dart';
 /// 顶部通栏资料卡 → 左栏（「数据概览」统计卡 + 继续观看卡）/ 右栏（通用与设置 + 本地数据保护）。
 ///
 /// 左侧悬浮胶囊由外壳挂载（内容区已从 x=120 起），这里不重复绘制；
-/// 宽度按 416:618 弹性分配，紧凑行高并按可用高度分配下方卡片，使 1066×600
-/// 等横屏窗口一屏放下；更矮窗口仍保留纵向滚动兜底。
+/// 两栏小标题顶对齐、下方两张卡底边对齐：卡片保持内容自然高度（隐私卡
+/// 不被拉高，差额由卡片间的背景留白吸收）；更矮窗口保留纵向滚动兜底。
 class MeLandscapeBody extends ConsumerWidget {
   const MeLandscapeBody({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final version = AppUpdater.cachedVersion;
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final availH = constraints.maxHeight.isFinite
-            ? constraints.maxHeight
-            : 576.0;
-        final colsH = (availH - 16 - 84 - 12).clamp(412.0, 640.0);
-        return SingleChildScrollView(
-          padding: const EdgeInsets.fromLTRB(0, 4, 24, 12),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              const SizedBox(height: 84, child: _ProfileCard()),
-              const SizedBox(height: 12),
-              SizedBox(
-                height: colsH,
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    const Expanded(flex: 416, child: _LeftColumn()),
-                    const SizedBox(width: 16),
-                    Expanded(
-                      flex: 618,
-                      child: _RightColumn(
-                        appVersion: version.isEmpty ? '' : 'v$version',
-                      ),
-                    ),
-                  ],
+    return SingleChildScrollView(
+      padding: const EdgeInsets.fromLTRB(0, 4, 24, 12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const SizedBox(height: 84, child: _ProfileCard()),
+          const SizedBox(height: 12),
+          IntrinsicHeight(
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                const Expanded(flex: 416, child: _LeftColumn()),
+                const SizedBox(width: 16),
+                Expanded(
+                  flex: 618,
+                  child: _RightColumn(
+                    appVersion: version.isEmpty ? '' : 'v$version',
+                  ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
-        );
-      },
+        ],
+      ),
     );
   }
 }
@@ -221,14 +212,15 @@ class _LeftColumn extends StatelessWidget {
   Widget build(BuildContext context) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        const _SectionLabel('me.dataOverviewTitle'),
-        const SizedBox(height: 8),
-        const _StatsCard(),
-        const SizedBox(height: 12),
-        const _SectionLabel('me.continueWatchingTitle'),
-        const SizedBox(height: 8),
-        const Expanded(child: _ContinueWatchingCard()),
+      children: const [
+        _SectionLabel('me.dataOverviewTitle'),
+        SizedBox(height: 8),
+        _StatsCard(),
+        SizedBox(height: 12),
+        Spacer(),
+        _SectionLabel('me.continueWatchingTitle'),
+        SizedBox(height: 8),
+        _ContinueWatchingCard(),
       ],
     );
   }
@@ -325,12 +317,12 @@ class _StatRow extends StatelessWidget {
     return InkWell(
       onTap: data.onTap,
       child: SizedBox(
-        height: 50,
+        height: 56,
         child: Padding(
           padding: const EdgeInsets.only(left: 14, right: 16),
           child: Row(
             children: [
-              _IconTile(icon: data.icon, color: data.tileColor, size: 34),
+              _IconTile(icon: data.icon, color: data.tileColor, size: 40),
               const SizedBox(width: 12),
               Expanded(
                 child: Text(
@@ -444,174 +436,171 @@ class _ContinueWatchingBody extends StatelessWidget {
       child: Padding(
         padding: const EdgeInsets.fromLTRB(12, 12, 12, 10),
         child: Column(
+          mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Expanded(
-              child: LayoutBuilder(
-                builder: (context, bc) {
-                  final posterH = bc.maxHeight.isFinite ? bc.maxHeight : 160.0;
-                  final posterW = (posterH * 0.75).clamp(60.0, 170.0);
-                  return Row(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.center,
+              children: [
+                SizedBox(
+                  width: 132,
+                  height: 176,
+                  child: Stack(
                     children: [
-                      SizedBox(
-                        width: posterW,
-                        child: Stack(
-                          children: [
-                            Positioned.fill(
-                              child: HeroCover(
-                                tag: heroTag,
-                                child: ClipRRect(
-                                  borderRadius: BorderRadius.circular(10),
-                                  child: item.cover.isEmpty
-                                      ? ColoredBox(
-                                          color: cs.surfaceContainerHighest,
-                                          child: const Icon(
-                                            Icons.movie_outlined,
-                                            size: 32,
-                                          ),
-                                        )
-                                      : AdaptiveCover(
-                                          url: item.cover,
-                                          width: posterW,
-                                          height: posterH,
-                                        ),
-                                ),
-                              ),
-                            ),
-                            if (item.episodeTitle.isNotEmpty)
-                              Positioned(
-                                left: 6,
-                                bottom: 6,
-                                right: 6,
-                                child: Align(
-                                  alignment: Alignment.centerLeft,
-                                  child: Container(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 6,
-                                      vertical: 2,
+                      Positioned.fill(
+                        child: HeroCover(
+                          tag: heroTag,
+                          child: ClipRRect(
+                            borderRadius: BorderRadius.circular(10),
+                            child: item.cover.isEmpty
+                                ? ColoredBox(
+                                    color: cs.surfaceContainerHighest,
+                                    child: const Icon(
+                                      Icons.movie_outlined,
+                                      size: 32,
                                     ),
-                                    decoration: BoxDecoration(
-                                      color: Colors.black.withValues(
-                                        alpha: 0.72,
-                                      ),
-                                      borderRadius: BorderRadius.circular(6),
-                                    ),
-                                    child: Text(
-                                      item.episodeTitle,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: const TextStyle(
-                                        fontSize: 10.5,
-                                        fontWeight: FontWeight.w500,
-                                        color: Colors.white,
-                                      ),
-                                    ),
+                                  )
+                                : AdaptiveCover(
+                                    url: item.cover,
+                                    width: 132,
+                                    height: 176,
                                   ),
-                                ),
-                              ),
-                            const Center(
-                              child: Icon(
-                                Icons.play_circle_fill_rounded,
-                                size: 28,
-                                color: Colors.white,
-                              ),
-                            ),
-                          ],
+                          ),
                         ),
                       ),
-                      const SizedBox(width: 14),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: [
-                            Text(
-                              item.title,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                fontSize: 15,
-                                height: 1.25,
-                                fontWeight: FontWeight.w600,
-                                color: cs.onSurface,
+                      if (item.episodeTitle.isNotEmpty)
+                        Positioned(
+                          left: 6,
+                          bottom: 6,
+                          right: 6,
+                          child: Align(
+                            alignment: Alignment.centerLeft,
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 6,
+                                vertical: 2,
                               ),
-                            ),
-                            Text(
-                              '${item.episodeTitle} · ${item.sourcePackage}',
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                fontSize: 12,
-                                height: 1.25,
-                                color: cs.onSurface.withValues(alpha: 0.55),
+                              decoration: BoxDecoration(
+                                color: Colors.black.withValues(alpha: 0.72),
+                                borderRadius: BorderRadius.circular(6),
                               ),
-                            ),
-                            Text(
-                              '${formatPositionClock(item.positionMs)} / '
-                              '${formatPositionClock(item.durationMs)}',
-                              maxLines: 1,
-                              style: const TextStyle(
-                                fontSize: 11.5,
-                                height: 1.25,
-                                color: _mutedText,
-                              ),
-                            ),
-                            ClipRRect(
-                              borderRadius: BorderRadius.circular(3),
-                              child: LinearProgressIndicator(
-                                value: fraction,
-                                minHeight: 5,
-                                backgroundColor: const Color(0xFFE6EEEA),
-                                valueColor: AlwaysStoppedAnimation(cs.primary),
-                              ),
-                            ),
-                            Text(
-                              FlutterI18n.translate(
-                                context,
-                                'me.watchedPercent',
-                                translationParams: {'percent': '$percent'},
-                              ),
-                              maxLines: 1,
-                              style: const TextStyle(
-                                fontSize: 11.5,
-                                height: 1.25,
-                                color: _mutedText,
-                              ),
-                            ),
-                            Material(
-                              color: cs.primary,
-                              borderRadius: BorderRadius.circular(10),
-                              child: InkWell(
-                                onTap: onPlay,
-                                borderRadius: BorderRadius.circular(10),
-                                child: SizedBox(
-                                  height: 34,
-                                  width: double.infinity,
-                                  child: Center(
-                                    child: Text(
-                                      FlutterI18n.translate(
-                                        context,
-                                        'me.continuePlayBtn',
-                                      ),
-                                      maxLines: 1,
-                                      style: const TextStyle(
-                                        fontSize: 13,
-                                        fontWeight: FontWeight.w600,
-                                        color: Color(0xFF1B2B24),
-                                      ),
-                                    ),
-                                  ),
+                              child: Text(
+                                item.episodeTitle,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  fontSize: 10.5,
+                                  fontWeight: FontWeight.w500,
+                                  color: Colors.white,
                                 ),
                               ),
                             ),
-                          ],
+                          ),
+                        ),
+                      const Center(
+                        child: Icon(
+                          Icons.play_circle_fill_rounded,
+                          size: 28,
+                          color: Colors.white,
                         ),
                       ),
                     ],
-                  );
-                },
-              ),
+                  ),
+                ),
+                const SizedBox(width: 14),
+                Expanded(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        item.title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 15,
+                          height: 1.25,
+                          fontWeight: FontWeight.w600,
+                          color: cs.onSurface,
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      Text(
+                        '${item.episodeTitle} · ${item.sourcePackage}',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 12,
+                          height: 1.25,
+                          color: cs.onSurface.withValues(alpha: 0.55),
+                        ),
+                      ),
+                      const SizedBox(height: 20),
+                      Text(
+                        '${formatPositionClock(item.positionMs)} / '
+                        '${formatPositionClock(item.durationMs)}',
+                        maxLines: 1,
+                        style: const TextStyle(
+                          fontSize: 11.5,
+                          height: 1.25,
+                          color: _mutedText,
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(3),
+                        child: LinearProgressIndicator(
+                          value: fraction,
+                          minHeight: 5,
+                          backgroundColor: const Color(0xFFE6EEEA),
+                          valueColor: AlwaysStoppedAnimation(cs.primary),
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      Text(
+                        FlutterI18n.translate(
+                          context,
+                          'me.watchedPercent',
+                          translationParams: {'percent': '$percent'},
+                        ),
+                        maxLines: 1,
+                        style: const TextStyle(
+                          fontSize: 11.5,
+                          height: 1.25,
+                          color: _mutedText,
+                        ),
+                      ),
+                      const SizedBox(height: 18),
+                      Material(
+                        color: cs.primary,
+                        borderRadius: BorderRadius.circular(10),
+                        child: InkWell(
+                          onTap: onPlay,
+                          borderRadius: BorderRadius.circular(10),
+                          child: SizedBox(
+                            height: 40,
+                            width: double.infinity,
+                            child: Center(
+                              child: Text(
+                                FlutterI18n.translate(
+                                  context,
+                                  'me.continuePlayBtn',
+                                ),
+                                maxLines: 1,
+                                style: const TextStyle(
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w600,
+                                  color: Color(0xFF1B2B24),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
             ),
             const SizedBox(height: 8),
             Divider(
@@ -738,8 +727,11 @@ class _RightColumn extends ConsumerWidget {
             ],
           ),
         ),
-        const SizedBox(height: 12),
-        Expanded(child: _PrivacyCard(appVersion: appVersion)),
+        const Spacer(),
+        Padding(
+          padding: const EdgeInsets.only(top: 16),
+          child: _PrivacyCard(appVersion: appVersion),
+        ),
       ],
     );
   }
@@ -753,88 +745,79 @@ class _PrivacyCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+      width: double.infinity,
+      padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
         color: _mintTint,
         borderRadius: BorderRadius.circular(16),
       ),
-      child: LayoutBuilder(
-        builder: (context, c) {
-          final tight = c.maxHeight < 104;
-          return Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            mainAxisAlignment: MainAxisAlignment.center,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        mainAxisAlignment: MainAxisAlignment.center,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
             children: [
-              Row(
-                children: [
-                  Container(
-                    width: 38,
-                    height: 38,
-                    decoration: BoxDecoration(
-                      color: Colors.white,
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                    child: const Icon(
-                      Icons.shield_outlined,
-                      size: 20,
-                      color: _deepGreen,
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text(
-                          FlutterI18n.translate(context, 'me.privacyTitle'),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            fontSize: 14,
-                            fontWeight: FontWeight.w600,
-                            color: _deepGreen,
-                          ),
-                        ),
-                        const SizedBox(height: 3),
-                        Text(
-                          FlutterI18n.translate(
-                            context,
-                            'me.privacyVersionLine',
-                            translationParams: {
-                              'name': FlutterI18n.translate(
-                                context,
-                                'appTitle',
-                              ),
-                              'version': appVersion,
-                            },
-                          ),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            fontSize: 11.5,
-                            color: _mutedText,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
+              Container(
+                width: 44,
+                height: 44,
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: const Icon(
+                  Icons.shield_outlined,
+                  size: 22,
+                  color: _deepGreen,
+                ),
               ),
-              const SizedBox(height: 6),
-              Text(
-                FlutterI18n.translate(context, 'me.privacyDesc'),
-                maxLines: tight ? 1 : 2,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
-                  fontSize: 11.5,
-                  height: 1.4,
-                  color: Color(0xFF5A6470),
+              const SizedBox(width: 16),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      FlutterI18n.translate(context, 'me.privacyTitle'),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w600,
+                        color: _deepGreen,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      FlutterI18n.translate(
+                        context,
+                        'me.privacyVersionLine',
+                        translationParams: {
+                          'name': FlutterI18n.translate(context, 'appTitle'),
+                          'version': appVersion,
+                        },
+                      ),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontSize: 11.5, color: _mutedText),
+                    ),
+                  ],
                 ),
               ),
             ],
-          );
-        },
+          ),
+          const SizedBox(height: 12),
+          Text(
+            FlutterI18n.translate(context, 'me.privacyDesc'),
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(
+              fontSize: 11.5,
+              height: 1.4,
+              color: Color(0xFF5A6470),
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -867,12 +850,12 @@ class _SettingRow extends StatelessWidget {
     return InkWell(
       onTap: data.onTap,
       child: SizedBox(
-        height: 48,
+        height: 60,
         child: Padding(
           padding: const EdgeInsets.only(left: 14, right: 16),
           child: Row(
             children: [
-              _IconTile(icon: data.icon, color: data.tileColor, size: 34),
+              _IconTile(icon: data.icon, color: data.tileColor, size: 40),
               const SizedBox(width: 12),
               Expanded(
                 flex: 3,

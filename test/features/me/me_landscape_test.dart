@@ -107,6 +107,19 @@ void main() {
       findsNothing,
     );
     expect(tester.takeException(), isNull);
+
+    // 下方两张卡底边对齐，且隐私卡保持紧凑自然高度不被拉高。
+    final cwCard = find
+        .ancestor(of: find.text('继续播放'), matching: find.byType(Material))
+        .at(1);
+    final privacyCard = find
+        .ancestor(of: find.text('本地数据保护'), matching: find.byType(Container))
+        .first;
+    expect(
+      tester.getBottomLeft(privacyCard).dy,
+      closeTo(tester.getBottomLeft(cwCard).dy, 0.5),
+    );
+    expect(tester.getSize(privacyCard).height, lessThan(150));
   });
 
   testWidgets('平板横屏矮窗口（1066×600）一屏放下且标题对齐、无溢出', (tester) async {
