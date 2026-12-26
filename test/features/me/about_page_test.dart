@@ -321,6 +321,7 @@ void main() {
     expect(tester.getTopLeft(leftCard).dx, closeTo(24, 0.5));
     expect(tester.getSize(rightCard).width, closeTo(561, 0.5));
     expect(tester.getTopLeft(rightCard).dx, closeTo(609, 0.5));
+    expect(tester.getSize(leftCard).height, lessThan(240));
     expect(find.text('v1.4.0'), findsOneWidget);
     expect(find.text('HW-public/grain_video'), findsOneWidget);
     for (final label in ['问题反馈', '分享应用', '开源许可', '帮助中心', '运行日志']) {

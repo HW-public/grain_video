@@ -429,7 +429,7 @@ class _LandscapeAboutRow extends StatelessWidget {
     return InkWell(
       onTap: onTap,
       child: SizedBox(
-        height: 76,
+        height: 56,
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 20),
           child: Row(
