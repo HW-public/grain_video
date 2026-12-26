@@ -317,12 +317,12 @@ class _StatRow extends StatelessWidget {
     return InkWell(
       onTap: data.onTap,
       child: SizedBox(
-        height: 56,
+        height: 48,
         child: Padding(
           padding: const EdgeInsets.only(left: 14, right: 16),
           child: Row(
             children: [
-              _IconTile(icon: data.icon, color: data.tileColor, size: 40),
+              _IconTile(icon: data.icon, color: data.tileColor, size: 36),
               const SizedBox(width: 12),
               Expanded(
                 child: Text(
@@ -850,12 +850,12 @@ class _SettingRow extends StatelessWidget {
     return InkWell(
       onTap: data.onTap,
       child: SizedBox(
-        height: 60,
+        height: 52,
         child: Padding(
           padding: const EdgeInsets.only(left: 14, right: 16),
           child: Row(
             children: [
-              _IconTile(icon: data.icon, color: data.tileColor, size: 40),
+              _IconTile(icon: data.icon, color: data.tileColor, size: 36),
               const SizedBox(width: 12),
               Expanded(
                 flex: 3,
