@@ -557,10 +557,8 @@ class _FeedbackPageState extends State<FeedbackPage> {
       ),
       body: LayoutBuilder(
         builder: (context, constraints) {
-          final compact = constraints.maxHeight < 740;
-          final cardHeight = compact
-              ? (constraints.maxHeight - 46).clamp(440.0, 670.0)
-              : 670.0;
+          final compact = constraints.maxHeight < 700;
+          final cardHeight = compact ? 494.0 : 610.0;
           return SingleChildScrollView(
             padding: EdgeInsets.fromLTRB(
               24,
@@ -602,7 +600,8 @@ class _FeedbackPageState extends State<FeedbackPage> {
   }
 
   Widget _buildLandscapeGuideCard(ColorScheme cs, bool c, double cardH) {
-    final pitch = c ? 46.0 : 62.0;
+    final pitch = c ? 44.0 : 54.0;
+    final tipBase = _pick(c, 206.0, 170.0);
     return SizedBox(
       height: cardH,
       child: Stack(
@@ -618,25 +617,25 @@ class _FeedbackPageState extends State<FeedbackPage> {
           ),
           Positioned(
             left: 24,
-            top: _pick(c, 24, 16),
+            top: _pick(c, 20, 14),
             child: Container(
-              width: _pick(c, 48, 42),
-              height: _pick(c, 48, 42),
+              width: _pick(c, 44, 36),
+              height: _pick(c, 44, 36),
               alignment: Alignment.center,
               decoration: BoxDecoration(
                 color: AppTokens.cacheMintSoft,
-                borderRadius: BorderRadius.circular(c ? 12 : 14),
+                borderRadius: BorderRadius.circular(_pick(c, 12, 11)),
               ),
               child: SvgPicture.string(
                 FeedbackSvgs.brandLogo,
-                width: _pick(c, 26, 22),
-                height: _pick(c, 26, 22),
+                width: _pick(c, 24, 20),
+                height: _pick(c, 24, 20),
               ),
             ),
           ),
           Positioned(
             left: 24,
-            top: _pick(c, 88, 66),
+            top: _pick(c, 76, 60),
             child: Text(
               _t('feedback.guideTitle'),
               style: TextStyle(
@@ -649,7 +648,7 @@ class _FeedbackPageState extends State<FeedbackPage> {
           ),
           Positioned(
             left: 24,
-            top: _pick(c, 118, 92),
+            top: _pick(c, 106, 86),
             width: 308,
             child: Text(
               _t('feedback.guideSub'),
@@ -662,7 +661,7 @@ class _FeedbackPageState extends State<FeedbackPage> {
           ),
           Positioned(
             left: 24,
-            top: _pick(c, 184, 132),
+            top: _pick(c, 154, 126),
             child: Container(
               width: 308,
               height: 1,
@@ -671,13 +670,13 @@ class _FeedbackPageState extends State<FeedbackPage> {
           ),
           Positioned(
             left: 24,
-            top: _pick(c, 202, 142),
+            top: _pick(c, 172, 140),
             child: FeedbackSectionLabel(_t('feedback.tipsTitle')),
           ),
           for (var i = 0; i < 3; i++) ...[
             Positioned(
               left: 24,
-              top: _pick(c, 236.0, 168.0) + pitch * i,
+              top: tipBase + pitch * i,
               child: Container(
                 width: _pick(c, 22, 20),
                 height: _pick(c, 22, 20),
@@ -690,7 +689,7 @@ class _FeedbackPageState extends State<FeedbackPage> {
                   '${i + 1}',
                   style: TextStyle(
                     fontSize: _pick(c, 11, 10.5),
-                    height: 13 / 11,
+                    height: 13 / _pick(c, 11, 10.5),
                     fontWeight: FontWeight.w700,
                     color: AppTokens.brandDeep,
                   ),
@@ -699,12 +698,12 @@ class _FeedbackPageState extends State<FeedbackPage> {
             ),
             Positioned(
               left: _pick(c, 58, 50),
-              top: _pick(c, 234.0, 166.0) + pitch * i,
+              top: tipBase + pitch * i + _pick(c, 2, 0),
               child: Text(
                 _t('feedback.tip${i + 1}Title'),
                 style: TextStyle(
                   fontSize: _pick(c, 13, 12.5),
-                  height: _pick(c, 16 / 13, 16 / 12.5),
+                  height: 16 / _pick(c, 13, 12.5),
                   fontWeight: FontWeight.w600,
                   color: AppTokens.textPrimary,
                 ),
@@ -712,7 +711,7 @@ class _FeedbackPageState extends State<FeedbackPage> {
             ),
             Positioned(
               left: _pick(c, 58, 50),
-              top: _pick(c, 256.0, 184.0) + pitch * i,
+              top: tipBase + pitch * i + _pick(c, 24, 19),
               child: Text(
                 _t('feedback.tip${i + 1}Sub'),
                 style: TextStyle(
@@ -726,18 +725,18 @@ class _FeedbackPageState extends State<FeedbackPage> {
           Positioned(
             left: 20,
             right: 20,
-            top: _pick(c, 436, 300),
-            height: _pick(c, 104, 78),
+            top: _pick(c, 376, 306),
+            height: _pick(c, 92, 80),
             child: _buildLandscapeDiagBox(c),
           ),
           Positioned(
             left: 24,
-            top: _pick(c, 564, 392),
+            top: _pick(c, 488, 402),
             child: FeedbackSectionLabel(_t('feedback.moreHelpTitle')),
           ),
           Positioned(
             left: 24,
-            top: _pick(c, 592, 412),
+            top: _pick(c, 516, 426),
             child: Material(
               type: MaterialType.transparency,
               child: InkWell(
@@ -755,7 +754,7 @@ class _FeedbackPageState extends State<FeedbackPage> {
           ),
           Positioned(
             left: 24,
-            top: _pick(c, 618, 434),
+            top: _pick(c, 542, 448),
             child: Material(
               type: MaterialType.transparency,
               child: InkWell(
@@ -792,7 +791,7 @@ class _FeedbackPageState extends State<FeedbackPage> {
         ),
         Positioned(
           left: _pick(c, 16, 12),
-          top: _pick(c, 16, 10),
+          top: _pick(c, 12, 8),
           child: Text(
             _t('feedback.diagTitle'),
             style: TextStyle(
@@ -806,7 +805,7 @@ class _FeedbackPageState extends State<FeedbackPage> {
         Positioned(
           left: _pick(c, 16, 12),
           right: _pick(c, 16, 12),
-          top: _pick(c, 40, 29),
+          top: _pick(c, 42, 37),
           child: Text(
             _t('feedback.diagSubtitleWide'),
             style: TextStyle(
@@ -817,8 +816,8 @@ class _FeedbackPageState extends State<FeedbackPage> {
           ),
         ),
         Positioned(
-          left: 256,
-          top: _pick(c, 6, 5),
+          right: _pick(c, 16, 12),
+          top: _pick(c, 4, 1),
           child: FeedbackDiagToggle(
             enabled: _diag,
             onChanged: (v) => setState(() => _diag = v),
@@ -830,6 +829,7 @@ class _FeedbackPageState extends State<FeedbackPage> {
 
   Widget _buildLandscapeFormCard(ColorScheme cs, bool c, double cardH) {
     final descLength = _desc.text.characters.length;
+    final footerDivY = _pick(c, 542, 442);
     return SizedBox(
       height: cardH,
       child: Stack(
@@ -845,14 +845,14 @@ class _FeedbackPageState extends State<FeedbackPage> {
           ),
           Positioned(
             left: 28,
-            top: _pick(c, 26, 14),
+            top: _pick(c, 24, 16),
             child: FeedbackSectionLabel(_t('feedback.typeLabel')),
           ),
           Positioned(
             left: 28,
-            top: _pick(c, 56, 36),
+            top: _pick(c, 52, 38),
             right: 28,
-            height: _pick(c, 70, 58),
+            height: _pick(c, 68, 56),
             child: Row(
               children: [
                 for (var i = 0; i < _types.length; i++) ...[
@@ -864,12 +864,12 @@ class _FeedbackPageState extends State<FeedbackPage> {
           ),
           Positioned(
             left: 28,
-            top: _pick(c, 152, 106),
+            top: _pick(c, 140, 110),
             child: FeedbackSectionLabel(_t('feedback.descLabel')),
           ),
           Positioned(
             left: 90,
-            top: _pick(c, 154, 108),
+            top: _pick(c, 142, 112),
             child: Text(
               _t('feedback.descRequired'),
               style: const TextStyle(
@@ -882,8 +882,8 @@ class _FeedbackPageState extends State<FeedbackPage> {
           Positioned(
             left: 28,
             right: 28,
-            top: _pick(c, 180, 128),
-            height: _pick(c, 190, 118),
+            top: _pick(c, 166, 134),
+            height: _pick(c, 148, 106),
             child: Stack(
               children: [
                 Positioned.fill(
@@ -949,12 +949,12 @@ class _FeedbackPageState extends State<FeedbackPage> {
           ),
           Positioned(
             left: 28,
-            top: _pick(c, 394, 254),
+            top: _pick(c, 334, 256),
             child: FeedbackSectionLabel(_t('feedback.shotLabel')),
           ),
           Positioned(
-            left: 148,
-            top: _pick(c, 396, 256),
+            left: 132,
+            top: _pick(c, 336, 258),
             child: Text(
               _t('feedback.shotCountHint'),
               style: const TextStyle(
@@ -966,9 +966,9 @@ class _FeedbackPageState extends State<FeedbackPage> {
           ),
           Positioned(
             left: 28,
-            top: _pick(c, 422, 272),
+            top: _pick(c, 360, 280),
             right: 28,
-            height: _pick(c, 76, 66),
+            height: _pick(c, 72, 66),
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -981,14 +981,14 @@ class _FeedbackPageState extends State<FeedbackPage> {
                         onTap: () => unawaited(_pickShots()),
                         borderRadius: BorderRadius.circular(10),
                         child: SizedBox(
-                          height: _pick(c, 76, 66),
+                          height: _pick(c, 72, 66),
                           child: Row(
                             mainAxisSize: MainAxisSize.min,
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               SizedBox(
-                                width: _pick(c, 76, 60),
-                                height: _pick(c, 76, 60),
+                                width: _pick(c, 72, 66),
+                                height: _pick(c, 72, 66),
                                 child: Stack(
                                   alignment: Alignment.center,
                                   children: [
@@ -1052,7 +1052,7 @@ class _FeedbackPageState extends State<FeedbackPage> {
                   if (_shots.length < _maxShots) const SizedBox(width: 24),
                   Flexible(
                     child: SizedBox(
-                      height: _pick(c, 76, 66),
+                      height: _pick(c, 72, 66),
                       child: SingleChildScrollView(
                         scrollDirection: Axis.horizontal,
                         child: Row(
@@ -1081,14 +1081,14 @@ class _FeedbackPageState extends State<FeedbackPage> {
           ),
           Positioned(
             left: 28,
-            top: _pick(c, 522, 346),
+            top: _pick(c, 452, 364),
             child: FeedbackSectionLabel(_t('feedback.contactLabel')),
           ),
           Positioned(
             left: 28,
             right: 28,
-            top: _pick(c, 550, 366),
-            height: _pick(c, 42, 36),
+            top: _pick(c, 478, 388),
+            height: _pick(c, 40, 36),
             child: Stack(
               children: [
                 Positioned.fill(
@@ -1142,17 +1142,17 @@ class _FeedbackPageState extends State<FeedbackPage> {
           Positioned(
             left: 0,
             right: 0,
-            top: c ? cardH - 60 : cardH - 80,
+            top: footerDivY,
             child: Container(height: 1, color: AppTokens.feedbackCardBorder),
           ),
           Positioned(
             left: 28,
-            top: c ? cardH - 37 : cardH - 63,
+            top: footerDivY + _pick(c, 27, 19),
             child: SvgPicture.string(FeedbackSvgs.lock, width: 14, height: 14),
           ),
           Positioned(
             left: 50,
-            top: c ? cardH - 38 : cardH - 64,
+            top: footerDivY + _pick(c, 27, 19),
             child: Text(
               _t('feedback.privacy'),
               style: const TextStyle(
@@ -1164,9 +1164,9 @@ class _FeedbackPageState extends State<FeedbackPage> {
           ),
           Positioned(
             right: 28,
-            top: c ? cardH - 48 : cardH - 68,
+            top: footerDivY + _pick(c, 13, 8),
             width: 200,
-            height: _pick(c, 42, 38),
+            height: _pick(c, 42, 36),
             child: FilledButton(
               style: FilledButton.styleFrom(
                 backgroundColor: cs.primary,

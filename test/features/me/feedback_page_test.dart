@@ -353,10 +353,16 @@ void main() {
         .ancestor(of: find.text('反馈类型'), matching: find.byType(Stack))
         .first;
     // 测试环境无顶部状态栏 inset，AppBar 高 52 → 副标题 58..74，卡片顶 = 74 + 18 = 92。
-    expect(tester.getSize(guideCard), const Size(356, 670));
+    expect(tester.getSize(guideCard), const Size(356, 610));
     expect(tester.getTopLeft(guideCard), const Offset(24, 92));
-    expect(tester.getSize(formCard), const Size(766, 670));
+    expect(tester.getSize(formCard), const Size(766, 610));
     expect(tester.getTopLeft(formCard), const Offset(404, 92));
+    // 表单底与底部提交栏紧凑衔接，不留大片空白也不重叠。
+    final fullGap =
+        tester.getTopLeft(find.text('提交反馈')).dy -
+        tester.getBottomLeft(find.byType(TextField).last).dy;
+    expect(fullGap, greaterThan(20));
+    expect(fullGap, lessThan(80));
 
     expect(find.text('提交前的小建议'), findsOneWidget);
     expect(find.text('其他帮助渠道'), findsOneWidget);
@@ -393,6 +399,11 @@ void main() {
       lessThanOrEqualTo(600),
     );
     expect(tester.getTopLeft(find.text('联系方式（选填）')).dy, lessThan(600));
+    final compactGap =
+        tester.getTopLeft(find.text('提交反馈')).dy -
+        tester.getBottomLeft(find.byType(TextField).last).dy;
+    expect(compactGap, greaterThan(15));
+    expect(compactGap, lessThan(70));
     await tester.tap(find.text('提交反馈'));
     await tester.pump(const Duration(milliseconds: 100));
     expect(launchedUrls, isEmpty);
