@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="assets/brand/icon_legacy.png" width="120" alt="禾禾影视 Logo" />
+  <img src="https://github.com/HW-public/grain_video/raw/main/assets/brand/icon_legacy.png" width="120" alt="禾禾影视 Logo" />
 </p>
 
 <h1 align="center">禾禾影视（grain_video）</h1>
@@ -26,14 +26,14 @@
 ## 界面预览
 
 <p align="center">
-  <img src="docs/screenshots/home.png" width="240" alt="首页聚合" />
-  <img src="docs/screenshots/search.png" width="240" alt="跨扩展搜索" />
-  <img src="docs/screenshots/player.png" width="240" alt="播放页" />
+  <img src="https://github.com/HW-public/grain_video/raw/main/docs/screenshots/home.png" width="240" alt="首页聚合" />
+  <img src="https://github.com/HW-public/grain_video/raw/main/docs/screenshots/search.png" width="240" alt="跨扩展搜索" />
+  <img src="https://github.com/HW-public/grain_video/raw/main/docs/screenshots/player.png" width="240" alt="播放页" />
 </p>
 <p align="center">
-  <img src="docs/screenshots/extensions.png" width="240" alt="扩展管理" />
-  <img src="docs/screenshots/repository.png" width="240" alt="扩展仓库" />
-  <img src="docs/screenshots/me.png" width="240" alt="我的" />
+  <img src="https://github.com/HW-public/grain_video/raw/main/docs/screenshots/extensions.png" width="240" alt="扩展管理" />
+  <img src="https://github.com/HW-public/grain_video/raw/main/docs/screenshots/repository.png" width="240" alt="扩展仓库" />
+  <img src="https://github.com/HW-public/grain_video/raw/main/docs/screenshots/me.png" width="240" alt="我的" />
 </p>
 
 > 截图取自 Android 真机（v1.0.3），均为 App 实际运行画面。

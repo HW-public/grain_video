@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="assets/brand/icon_legacy.png" width="120" alt="Grain Video Logo" />
+  <img src="https://github.com/HW-public/grain_video/raw/main/assets/brand/icon_legacy.png" width="120" alt="Grain Video Logo" />
 </p>
 
 <h1 align="center">Grain Video (grain_video)</h1>
@@ -26,14 +26,14 @@ Supports **Android** and **Windows** desktop, adapted for phones, tablets and wi
 ## Screenshots
 
 <p align="center">
-  <img src="docs/screenshots/home.png" width="240" alt="Home feed" />
-  <img src="docs/screenshots/search.png" width="240" alt="Cross-extension search" />
-  <img src="docs/screenshots/player.png" width="240" alt="Player page" />
+  <img src="https://github.com/HW-public/grain_video/raw/main/docs/screenshots/home.png" width="240" alt="Home feed" />
+  <img src="https://github.com/HW-public/grain_video/raw/main/docs/screenshots/search.png" width="240" alt="Cross-extension search" />
+  <img src="https://github.com/HW-public/grain_video/raw/main/docs/screenshots/player.png" width="240" alt="Player page" />
 </p>
 <p align="center">
-  <img src="docs/screenshots/extensions.png" width="240" alt="Extension management" />
-  <img src="docs/screenshots/repository.png" width="240" alt="Extension repository" />
-  <img src="docs/screenshots/me.png" width="240" alt="Me" />
+  <img src="https://github.com/HW-public/grain_video/raw/main/docs/screenshots/extensions.png" width="240" alt="Extension management" />
+  <img src="https://github.com/HW-public/grain_video/raw/main/docs/screenshots/repository.png" width="240" alt="Extension repository" />
+  <img src="https://github.com/HW-public/grain_video/raw/main/docs/screenshots/me.png" width="240" alt="Me" />
 </p>
 
 > Captured on a real Android device running v1.0.3; all images are actual app screens.
