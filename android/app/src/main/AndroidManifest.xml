@@ -32,6 +32,12 @@
               android:name="io.flutter.embedding.android.NormalTheme"
               android:resource="@style/NormalTheme"
               />
+            <!-- Android 16（API 36）targetSdk 36 在 sw≥600dp 大屏默认忽略方向锁定；
+                 播放全屏需保持横屏（仅允许横屏正反翻转），声明官方兼容开关恢复方向请求。 -->
+            <meta-data
+              android:name="android.window.PROPERTY_COMPAT_ALLOW_RESTRICTED_RESIZABILITY"
+              android:value="true"
+              />
             <intent-filter>
                 <action android:name="android.intent.action.MAIN"/>
                 <category android:name="android.intent.category.LAUNCHER"/>

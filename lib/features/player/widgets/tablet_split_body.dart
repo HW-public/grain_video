@@ -85,8 +85,9 @@ class TabletSplitBody extends ConsumerWidget {
                       color: AppTokens.surface,
                       child: Padding(
                         padding: EdgeInsets.only(bottom: bottomInset),
-                        child: const PlayerPortraitBody(
+                        child: PlayerPortraitBody(
                           backgroundColor: AppTokens.surface,
+                          onCollapsePanel: immersive ? null : onFullscreen,
                         ),
                       ),
                     ),

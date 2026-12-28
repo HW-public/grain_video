@@ -604,7 +604,7 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
                 controlsVisible: _controlsVisible,
                 onToggleControls: _toggleControls,
                 onExitFullscreen: () => unawaited(_exitImmersive()),
-                onFullscreen: () => unawaited(_enterImmersive()),
+                onFullscreen: () => unawaited(_enterImmersive(landscape: true)),
                 onBack: () => unawaited(Navigator.of(context).maybePop()),
               ),
             ),

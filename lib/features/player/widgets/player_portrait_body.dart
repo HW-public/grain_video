@@ -19,10 +19,18 @@ import 'package:grain_video/features/player/widgets/player_sticky_episode_header
 /// 独立于播放页壳：控制层显隐的 setState 不会重建它（避免 252 行
 /// 选集列表跟着控制条闪烁/掉帧）。
 class PlayerPortraitBody extends ConsumerStatefulWidget {
-  const PlayerPortraitBody({super.key, this.backgroundColor});
+  const PlayerPortraitBody({
+    super.key,
+    this.backgroundColor,
+    this.onCollapsePanel,
+  });
 
   /// 默认竖屏浅底 playerPageBg；平板分栏右栏传纯白 surface。
   final Color? backgroundColor;
+
+  /// 非空时标题左侧显示收起面板按钮（平板横屏分栏右栏传入，点击进全屏）；
+  /// 竖屏与手机保持 null，标题布局不变。
+  final VoidCallback? onCollapsePanel;
 
   @override
   ConsumerState<PlayerPortraitBody> createState() => _PlayerPortraitBodyState();
@@ -285,6 +293,31 @@ class _PlayerPortraitBodyState extends ConsumerState<PlayerPortraitBody> {
               : '$episodeTitle · ${args.src}'
         : args.src;
 
+    final titleBlock = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          args.title,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: const TextStyle(
+            fontSize: 17,
+            fontWeight: FontWeight.w700,
+            color: AppTokens.textPrimary,
+          ),
+        ),
+        if (subtitle.isNotEmpty) ...[
+          const SizedBox(height: 4),
+          Text(
+            subtitle,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(fontSize: 13, color: AppTokens.textTertiary),
+          ),
+        ],
+      ],
+    );
+
     return ColoredBox(
       color: widget.backgroundColor ?? AppTokens.playerPageBg,
       child: CustomScrollView(
@@ -297,28 +330,36 @@ class _PlayerPortraitBodyState extends ConsumerState<PlayerPortraitBody> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(
-                    args.title,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      fontSize: 17,
-                      fontWeight: FontWeight.w700,
-                      color: AppTokens.textPrimary,
-                    ),
-                  ),
-                  if (subtitle.isNotEmpty) ...[
-                    const SizedBox(height: 4),
-                    Text(
-                      subtitle,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        fontSize: 13,
-                        color: AppTokens.textTertiary,
-                      ),
-                    ),
-                  ],
+                  if (widget.onCollapsePanel != null)
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        // 图标 24 + 间距 8，标题/副标整体右移对齐（对应稿 x20→52 的 32 偏移）
+                        IconButton(
+                          key: const Key('tablet-collapse-panel'),
+                          tooltip: FlutterI18n.translate(
+                            context,
+                            'player.landscapeFullscreen',
+                          ),
+                          onPressed: widget.onCollapsePanel,
+                          iconSize: 24,
+                          color: AppTokens.textPrimary,
+                          padding: EdgeInsets.zero,
+                          constraints: const BoxConstraints.tightFor(
+                            width: 24,
+                            height: 24,
+                          ),
+                          style: IconButton.styleFrom(
+                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                          ),
+                          icon: const Icon(Icons.last_page),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(child: titleBlock),
+                      ],
+                    )
+                  else
+                    titleBlock,
                   const SizedBox(height: 8),
                   BangumiActionBar(
                     bangumi: bangumi,

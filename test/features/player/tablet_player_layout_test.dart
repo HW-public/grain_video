@@ -1,8 +1,10 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:drift/native.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:cupertino_ui/cupertino_ui.dart';
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/services.dart';
 import 'package:flutter_i18n/flutter_i18n.dart';
 import 'package:flutter_localizations/flutter_localizations.dart'
@@ -294,6 +296,115 @@ void main() {
       tester.widget<PlayerVideoArea>(find.byType(PlayerVideoArea)).immersive,
       isFalse,
     );
+  });
+
+  testWidgets('平板横屏全屏锁定横屏正反方向，转向不回落解锁，退出交还系统', (tester) async {
+    await _pumpAt(tester, const Size(1194, 834));
+    final orientationCalls = <List<String>>[];
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      SystemChannels.platform,
+      (call) async {
+        if (call.method == 'SystemChrome.setPreferredOrientations') {
+          orientationCalls.add(List<String>.from(call.arguments as List));
+        }
+        return null;
+      },
+    );
+
+    await tester.tap(find.byIcon(Icons.stay_current_landscape));
+    await tester.pump(const Duration(milliseconds: 50));
+    await tester.pump(const Duration(milliseconds: 50));
+    await tester.pump(const Duration(milliseconds: 800));
+    const landscapeLock = [
+      'DeviceOrientation.landscapeLeft',
+      'DeviceOrientation.landscapeRight',
+    ];
+    expect(orientationCalls, isNotEmpty);
+    expect(orientationCalls.last, landscapeLock);
+    expect(
+      tester.widget<PlayerVideoArea>(find.byType(PlayerVideoArea)).immersive,
+      isTrue,
+    );
+
+    // 模拟物理横竖转向带来的窗口尺寸变化：全屏期间不得回退到方向解锁或竖屏锁。
+    tester.view.physicalSize = const Size(834, 1194);
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(
+      orientationCalls.where(
+        (c) => c.isEmpty || c.contains('DeviceOrientation.portraitUp'),
+      ),
+      isEmpty,
+    );
+    expect(orientationCalls.every((c) => listEquals(c, landscapeLock)), isTrue);
+    expect(tester.takeException(), isNull);
+
+    await tester.binding.handlePopRoute();
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(orientationCalls.last, isEmpty);
+  });
+
+  test('Android 16 大屏声明方向锁兼容属性，避免全屏方向请求被系统忽略', () {
+    final manifest = File(
+      'android/app/src/main/AndroidManifest.xml',
+    ).readAsStringSync();
+    expect(
+      manifest,
+      contains('android.window.PROPERTY_COMPAT_ALLOW_RESTRICTED_RESIZABILITY'),
+    );
+  });
+
+  testWidgets('平板分栏右栏左上角收起按钮功能与全屏一致', (tester) async {
+    await _pumpAt(tester, const Size(1194, 834));
+    final collapseBtn = find.byKey(const Key('tablet-collapse-panel'));
+    expect(collapseBtn, findsOneWidget);
+    expect(
+      find.descendant(of: collapseBtn, matching: find.byIcon(Icons.last_page)),
+      findsOneWidget,
+    );
+    final bodyLeft = tester.getTopLeft(find.byType(PlayerPortraitBody)).dx;
+    expect(tester.getTopLeft(collapseBtn).dx - bodyLeft, closeTo(16, 0.5));
+
+    final orientationCalls = <List<String>>[];
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      SystemChannels.platform,
+      (call) async {
+        if (call.method == 'SystemChrome.setPreferredOrientations') {
+          orientationCalls.add(List<String>.from(call.arguments as List));
+        }
+        return null;
+      },
+    );
+
+    await tester.tap(collapseBtn);
+    await tester.pump(const Duration(milliseconds: 50));
+    await tester.pump(const Duration(milliseconds: 50));
+    await tester.pump(const Duration(milliseconds: 800));
+
+    expect(
+      tester.widget<PlayerVideoArea>(find.byType(PlayerVideoArea)).immersive,
+      isTrue,
+      reason: '点收起应进入与全屏相同的整窗沉浸播放',
+    );
+    expect(orientationCalls.last, [
+      'DeviceOrientation.landscapeLeft',
+      'DeviceOrientation.landscapeRight',
+    ]);
+    expect(find.byType(PlayerPortraitBody), findsNothing, reason: '右栏已收起隐藏');
+
+    await tester.binding.handlePopRoute();
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(
+      tester.widget<PlayerVideoArea>(find.byType(PlayerVideoArea)).immersive,
+      isFalse,
+    );
+    expect(orientationCalls.last, isEmpty);
+  });
+
+  testWidgets('竖屏播放页不显示右栏收起按钮，标题不右移', (tester) async {
+    await _pumpAt(tester, const Size(834, 1194));
+    expect(find.byKey(const Key('tablet-collapse-panel')), findsNothing);
+    expect(find.byIcon(Icons.last_page), findsNothing);
   });
 
   testWidgets('平板横屏首次加载显示分栏骨架，不出现整块深底空屏', (tester) async {
