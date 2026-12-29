@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_i18n/flutter_i18n.dart';
@@ -5,12 +7,70 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_localizations/flutter_localizations.dart'
     show GlobalWidgetsLocalizations;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:media_kit/media_kit.dart';
+import 'package:media_kit_video/media_kit_video.dart';
 
 import 'package:grain_video/core/exceptions/app_exception.dart';
 import 'package:grain_video/features/player/pages/player_page.dart';
 import 'package:grain_video/features/player/providers/player_args.dart';
 import 'package:grain_video/features/player/providers/player_providers.dart';
 import 'package:grain_video/features/player/providers/player_view_state.dart';
+
+class _FakePlatformPlayer extends PlatformPlayer {
+  _FakePlatformPlayer() : super(configuration: const PlayerConfiguration());
+
+  @override
+  Future<void> open(Playable playable, {bool play = true}) async {}
+
+  @override
+  Future<void> play() async {}
+
+  @override
+  Future<void> pause() async {}
+
+  @override
+  Future<void> stop() async {}
+
+  @override
+  Future<void> seek(Duration duration) async {}
+
+  @override
+  Future<void> setRate(double rate) async {}
+
+  @override
+  Future<void> setVolume(double volume) async {}
+
+  @override
+  Future<void> setPlaylistMode(PlaylistMode playlistMode) async {}
+
+  @override
+  Future<Uint8List?> screenshot({
+    String? format = 'image/jpeg',
+    bool includeLibassSubtitles = false,
+  }) async => null;
+
+  Future<void> setProperty(String key, String value) async {}
+
+  Future<String> getProperty(String key) async => '';
+}
+
+class _FakeVideoController implements VideoController {
+  _FakeVideoController(this.player);
+
+  @override
+  final Player player;
+  @override
+  final platform = Completer<PlatformVideoController>();
+  @override
+  final notifier = ValueNotifier<PlatformVideoController?>(null);
+  @override
+  final id = ValueNotifier<int?>(null);
+  @override
+  final rect = ValueNotifier<Rect?>(null);
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => Future<void>.value();
+}
 
 class _ErrorController extends PlayerController {
   @override
@@ -23,7 +83,7 @@ class _ErrorController extends PlayerController {
   Future<void> load(PlayerArgs args) async {}
 }
 
-Widget _wrap() {
+Widget _wrap(Player player) {
   final delegate = FlutterI18nDelegate(
     translationLoader: FileTranslationLoader(
       basePath: 'assets/l10n',
@@ -32,7 +92,12 @@ Widget _wrap() {
     ),
   );
   return ProviderScope(
-    overrides: [playerControllerProvider.overrideWith(_ErrorController.new)],
+    overrides: [
+      playerProvider.overrideWithValue(player),
+      videoControllerProvider.overrideWithValue(_FakeVideoController(player)),
+      playerTuningProvider.overrideWithValue(Future<void>.value()),
+      playerControllerProvider.overrideWith(_ErrorController.new),
+    ],
     child: MaterialApp(
       home: const PlayerPage(
         args: PlayerArgs(src: 'pkg.test', bangumi: 'bg-1', title: '测试'),
@@ -48,9 +113,12 @@ Widget _wrap() {
 }
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
   const portrait = ['DeviceOrientation.portraitUp'];
 
   Future<List<List<String>>> record(WidgetTester tester, Size size) async {
+    final player = Player(platformPlayer: _FakePlatformPlayer());
+    addTearDown(player.dispose);
     tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
@@ -73,7 +141,7 @@ void main() {
       );
     });
 
-    await tester.pumpWidget(_wrap());
+    await tester.pumpWidget(_wrap(player));
     await tester.pumpAndSettle();
     expect(find.byType(PlayerPage), findsOneWidget);
 
@@ -103,6 +171,8 @@ void main() {
   });
 
   testWidgets('平板分屏窄窗拉宽再缩窄后退出，不向全 App 泄漏 portraitUp', (tester) async {
+    final player = Player(platformPlayer: _FakePlatformPlayer());
+    addTearDown(player.dispose);
     tester.view.physicalSize = const Size(540, 780);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
@@ -125,7 +195,7 @@ void main() {
       ),
     );
 
-    await tester.pumpWidget(_wrap());
+    await tester.pumpWidget(_wrap(player));
     await tester.pumpAndSettle();
 
     tester.view.physicalSize = const Size(1024, 768);

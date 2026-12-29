@@ -131,7 +131,7 @@ class _FakePlayerController extends PlayerController {
   Future<void> load(PlayerArgs args) async {}
 
   @override
-  Future<void> switchEpisode(String episodeUrl) async {
+  Future<void> switchEpisode(String episodeUrl, {int? lineIndex}) async {
     switchedUrls.add(episodeUrl);
     final index = state.episodes.indexWhere((e) => e.url == episodeUrl);
     if (index >= 0) state = state.copyWith(currentEpIndex: index);

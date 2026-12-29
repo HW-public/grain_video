@@ -13,6 +13,7 @@ import 'package:grain_video/features/player/widgets/bangumi_action_bar.dart';
 import 'package:grain_video/features/player/widgets/description_block.dart';
 import 'package:grain_video/features/player/widgets/episode_list.dart';
 import 'package:grain_video/features/player/widgets/player_batch_download_sheet.dart';
+import 'package:grain_video/features/player/widgets/player_ep_sheet.dart';
 import 'package:grain_video/features/player/widgets/player_sticky_episode_header_delegate.dart';
 
 /// 竖屏正文层：标题/集数 + 收藏追番 + 选集列表（行内下载）+ 简介。
@@ -255,9 +256,9 @@ class _PlayerPortraitBodyState extends ConsumerState<PlayerPortraitBody> {
     final state = ref.watch(playerControllerProvider);
     final args = state.args;
     final bangumi = BangumiRef(src: args.src, url: args.bangumi);
-    final progressMap =
-        ref.watch(episodeProgressProvider(bangumi)).value ??
-        const <String, double>{};
+    final history =
+        ref.watch(bangumiHistoryProvider(bangumi)).value ?? const [];
+    final progressMap = episodeProgressFor(history, state.episodes);
     final episodeTitle = ref
         .read(playerControllerProvider.notifier)
         .currentEpisodeTitle;
@@ -286,12 +287,27 @@ class _PlayerPortraitBodyState extends ConsumerState<PlayerPortraitBody> {
         : groupEpisodes;
     _scheduleCurrentAlignment(state);
 
+    final source = state.displaySource;
     final subtitle = currentIndex >= 0
         ? episodeTitle.isEmpty ||
                   RegExp(r'^(第\s*\d+\s*[集话]?|\d+)$').hasMatch(episodeTitle)
-              ? '第 ${currentIndex + 1} 集 · ${args.src}'
-              : '$episodeTitle · ${args.src}'
-        : args.src;
+              ? '第 ${currentIndex + 1} 集 · $source'
+              : '$episodeTitle · $source'
+        : source;
+
+    final line =
+        state.currentLineIndex >= 0 &&
+            state.currentLineIndex < state.playLines.length
+        ? state.playLines[state.currentLineIndex]
+        : null;
+    final showLineEntry = state.playLines.length > 1 && line != null;
+    final lineEntry = showLineEntry
+        ? _LineEntry(
+            name: line.name.isEmpty
+                ? '${state.currentLineIndex + 1}'
+                : line.name,
+          )
+        : null;
 
     final titleBlock = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -306,13 +322,25 @@ class _PlayerPortraitBodyState extends ConsumerState<PlayerPortraitBody> {
             color: AppTokens.textPrimary,
           ),
         ),
-        if (subtitle.isNotEmpty) ...[
+        if (subtitle.isNotEmpty || lineEntry != null) ...[
           const SizedBox(height: 4),
-          Text(
-            subtitle,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: const TextStyle(fontSize: 13, color: AppTokens.textTertiary),
+          Row(
+            children: [
+              Expanded(
+                child: subtitle.isEmpty
+                    ? const SizedBox.shrink()
+                    : Text(
+                        subtitle,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 13,
+                          color: AppTokens.textTertiary,
+                        ),
+                      ),
+              ),
+              if (lineEntry != null) ...[const SizedBox(width: 8), lineEntry],
+            ],
           ),
         ],
       ],
@@ -499,6 +527,59 @@ class _PlayerPortraitBodyState extends ConsumerState<PlayerPortraitBody> {
             ),
           ],
         ],
+      ),
+    );
+  }
+}
+
+/// 播放线路入口（Figma 320:13366）：副标题行右侧浅绿胶囊「线路：秒播 ›」。
+class _LineEntry extends StatelessWidget {
+  const _LineEntry({required this.name});
+
+  final String name;
+
+  @override
+  Widget build(BuildContext context) {
+    final label = FlutterI18n.translate(
+      context,
+      'player.lineEntry',
+      translationParams: {'name': name},
+    );
+    final text = Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Flexible(
+          child: Text(
+            label,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w500,
+              color: AppTokens.brandDeep,
+            ),
+          ),
+        ),
+        const SizedBox(width: 2),
+        const Icon(Icons.chevron_right, size: 14, color: AppTokens.brandDeep),
+      ],
+    );
+    return Semantics(
+      button: true,
+      label: label,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(13),
+        onTap: () => showPlayerLineSheet(context),
+        child: Container(
+          height: 26,
+          constraints: const BoxConstraints(maxWidth: 220),
+          padding: const EdgeInsets.symmetric(horizontal: 12),
+          decoration: BoxDecoration(
+            color: AppTokens.licenseMintTile,
+            borderRadius: BorderRadius.circular(13),
+          ),
+          child: Center(widthFactor: 1, child: text),
+        ),
       ),
     );
   }

@@ -14,6 +14,16 @@ class PlayerViewState {
     this.description = '',
     this.cover = '',
 
+    /// 插件返回的全部播放线路；插件未提供 playlines 时恒为空，
+    /// 播放器只用 episodes（单线路）。
+    this.playLines = const [],
+
+    /// 当前线路在 playLines 中的下标（-1 = 未选/无线路）。
+    this.currentLineIndex = -1,
+
+    /// 插件显示名（如「樱花源」）；空时 UI 回退到 args.src。
+    this.sourceName = '',
+
     /// 视频真实尺寸（media_kit 元数据；未知为 0）。用于画面比例
     /// （竖屏源不塞进 16:9 框）与全屏方向判定。
     this.videoWidth = 0,
@@ -58,6 +68,18 @@ class PlayerViewState {
   /// 条目封面（callDetail 返回；进度落库时写入历史/追番，首页轮播用）。
   final String cover;
 
+  /// 全部播放线路（插件 playlines 解析结果）。
+  final List<PlayLine> playLines;
+
+  /// 当前线路下标（-1 表示无线路数据）。
+  final int currentLineIndex;
+
+  /// 插件显示名（源名）。
+  final String sourceName;
+
+  /// 当前源显示名：优先插件名，缺省用包名。
+  String get displaySource => sourceName.isEmpty ? args.src : sourceName;
+
   /// 视频真实宽高（未知为 0）。
   final int videoWidth;
   final int videoHeight;
@@ -90,6 +112,9 @@ class PlayerViewState {
     int? currentEpIndex,
     String? description,
     String? cover,
+    List<PlayLine>? playLines,
+    int? currentLineIndex,
+    String? sourceName,
     int? videoWidth,
     int? videoHeight,
     bool? started,
@@ -110,6 +135,9 @@ class PlayerViewState {
       currentEpIndex: currentEpIndex ?? this.currentEpIndex,
       description: description ?? this.description,
       cover: cover ?? this.cover,
+      playLines: playLines ?? this.playLines,
+      currentLineIndex: currentLineIndex ?? this.currentLineIndex,
+      sourceName: sourceName ?? this.sourceName,
       videoWidth: videoWidth ?? this.videoWidth,
       videoHeight: videoHeight ?? this.videoHeight,
       started: started ?? this.started,

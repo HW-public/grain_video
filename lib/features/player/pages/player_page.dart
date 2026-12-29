@@ -17,7 +17,6 @@ import 'package:grain_video/features/player/providers/player_args.dart';
 import 'package:grain_video/features/player/providers/player_view_state.dart';
 import 'package:grain_video/features/player/widgets/gesture_hint_overlay.dart';
 import 'package:grain_video/features/player/widgets/player_body_skeleton.dart';
-import 'package:grain_video/features/player/widgets/player_error_view.dart';
 import 'package:grain_video/features/player/widgets/player_portrait_body.dart';
 import 'package:grain_video/features/player/widgets/player_video_area.dart';
 import 'package:grain_video/features/player/widgets/tablet_split_body.dart';
@@ -533,25 +532,19 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
       // 错误恢复后复位：否则第二次在（重新进入的）全屏里出错时不再
       // 自动退出横屏，用户会停在系统栏隐藏的横置错误页。
       _errorExitScheduled = false;
-    }
-    if (state.hasError) {
-      // 全屏（尤其真实横屏）中出错：先退出沉浸/横屏，否则用户会停在
-      // 一张横置、系统栏隐藏的错误页上。
-      if (_immersive && !_errorExitScheduled) {
-        _errorExitScheduled = true;
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (mounted) unawaited(_exitImmersive());
-        });
-      }
-      return PlayerErrorView(
-        error: state.error!,
-        sourceTitle: state.args.title,
-        onBack: () => Navigator.of(context).maybePop(),
-      );
+    } else if (_immersive && !_errorExitScheduled) {
+      // 全屏（尤其真实横屏）中出错：退出沉浸/横屏回到常规播放页布局，
+      // 错误在视频区内联提示（系统栏可见、可点返回）。
+      _errorExitScheduled = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) unawaited(_exitImmersive());
+      });
     }
 
     final page = _buildShell(state);
-    if (!_showGestureHint) return page;
+    // 错误态不显示首次手势提示：错误面板上无手势可教，且遮罩会吞掉
+    // 点「重试」的第一下。提示保留到下一次正常进入再展示。
+    if (!_showGestureHint || state.hasError) return page;
     return Stack(
       children: [
         page,

@@ -17,6 +17,7 @@ import 'package:grain_video/core/services/app_logger.dart';
 import 'package:grain_video/features/player/providers/network_routing.dart';
 import 'package:grain_video/core/settings/preload_next.dart';
 import 'package:grain_video/core/settings/proxy_setting.dart';
+import 'package:grain_video/data/db/database.dart';
 import 'package:grain_video/data/db/watch_history_repository.dart';
 import 'package:grain_video/data/db/follows_repository.dart';
 import 'package:grain_video/extension/models.dart';
@@ -78,7 +79,27 @@ final videoControllerProvider = Provider<VideoController>((ref) {
 String selectInitialEpisodeUrl({
   required List<Episode> episodes,
   required Iterable<String> recentEpisodeUrls,
+  Iterable<WatchHistory> recentHistory = const [],
 }) {
+  if (recentHistory.isNotEmpty) {
+    for (final h in recentHistory) {
+      for (var i = 0; i < episodes.length; i++) {
+        final title = episodes[i].title;
+        final unique =
+            title.isNotEmpty &&
+            episodes.where((e) => e.title == title).length == 1;
+        if (episodeHistoryMatches(
+          h,
+          episodeUrl: episodes[i].url,
+          episodeIndex: i,
+          episodeTitle: title,
+          episodeTitleUnique: unique,
+        )) {
+          return episodes[i].url;
+        }
+      }
+    }
+  }
   for (final url in recentEpisodeUrls) {
     for (final episode in episodes) {
       if (episode.url == url) return url;
@@ -232,6 +253,7 @@ class PlayerController extends Notifier<PlayerViewState> {
 
       // 条目详情（选集/简介/封面）；懒加载一次，避免重复 callDetail。
       var episodes = const <Episode>[];
+      var playLines = const <PlayLine>[];
       var description = '';
       var cover = '';
       var title = args.title;
@@ -242,6 +264,7 @@ class PlayerController extends Notifier<PlayerViewState> {
         final detail = await manager.callDetail(entry, args.bangumi);
         if (detail != null) {
           episodes = detail.episodes;
+          playLines = detail.playLines;
           description = detail.description;
           cover = detail.cover;
           if (title.isEmpty) title = detail.title;
@@ -264,6 +287,7 @@ class PlayerController extends Notifier<PlayerViewState> {
         var ep = selectInitialEpisodeUrl(
           episodes: episodes,
           recentEpisodeUrls: history.map((h) => h.episodeUrl),
+          recentHistory: history,
         );
         if (ep.isEmpty) {
           state = state.copyWith(
@@ -275,14 +299,21 @@ class PlayerController extends Notifier<PlayerViewState> {
         // 续播集已看完且有下一集：直接选下一集（配合 reseek 归零）。
         final selectedIndex = episodes.indexWhere((e) => e.url == ep);
         if (selectedIndex >= 0 && selectedIndex + 1 < episodes.length) {
-          final selectedHistory = history.where((h) => h.episodeUrl == ep);
-          final watched = selectedHistory.isNotEmpty
-              ? selectedHistory.first
-              : null;
+          final selectedHistory = latestHistoryForEpisode(
+            history,
+            episodeUrl: ep,
+            episodeIndex: selectedIndex,
+            episodeTitle: episodes[selectedIndex].title,
+            episodeTitleUnique:
+                episodes
+                    .where((e) => e.title == episodes[selectedIndex].title)
+                    .length ==
+                1,
+          );
           final finished =
-              watched != null &&
-              watched.durationMs > 0 &&
-              watched.positionMs >= watched.durationMs - 5000;
+              selectedHistory != null &&
+              selectedHistory.durationMs > 0 &&
+              selectedHistory.positionMs >= selectedHistory.durationMs - 5000;
           if (finished) ep = episodes[selectedIndex + 1].url;
         }
         args = args.copyWith(ep: ep, title: title);
@@ -309,13 +340,21 @@ class PlayerController extends Notifier<PlayerViewState> {
           .read(watchHistoryRepositoryProvider)
           .forBangumi(args.src, args.bangumi);
       var resumeMs = 0;
-      for (final h in history) {
-        if (h.episodeUrl != args.ep) continue;
+      final watched = latestHistoryForEpisode(
+        history,
+        episodeUrl: args.ep,
+        episodeIndex: index,
+        episodeTitle: index >= 0 ? episodes[index].title : '',
+        episodeTitleUnique:
+            index >= 0 &&
+            episodes.where((e) => e.title == episodes[index].title).length == 1,
+      );
+      if (watched != null) {
         // 上次看到接近片尾：视为看完，从头开始，避免一进来就 seek 到结尾。
         final finished =
-            h.durationMs > 0 && h.positionMs >= h.durationMs - 5000;
-        final resume = finished ? 0 : h.positionMs;
-        if (resume > resumeMs) resumeMs = resume;
+            watched.durationMs > 0 &&
+            watched.positionMs >= watched.durationMs - 5000;
+        resumeMs = finished ? 0 : watched.positionMs;
       }
 
       // 已被更新的请求取代：放弃本次结果，避免旧请求覆盖用户最后选择。
@@ -324,6 +363,9 @@ class PlayerController extends Notifier<PlayerViewState> {
         args: args,
         loading: false,
         episodes: episodes,
+        playLines: playLines,
+        currentLineIndex: _lineIndexFor(playLines, episodes, args.ep),
+        sourceName: entry.info.name,
         currentEpIndex: index,
         description: description,
         cover: cover,
@@ -366,6 +408,11 @@ class PlayerController extends Notifier<PlayerViewState> {
       final index = detail.episodes.indexWhere((e) => e.url == state.args.ep);
       state = state.copyWith(
         episodes: detail.episodes,
+        playLines: detail.playLines.isNotEmpty ? detail.playLines : null,
+        currentLineIndex: detail.playLines.isNotEmpty
+            ? _lineIndexFor(detail.playLines, detail.episodes, state.args.ep)
+            : null,
+        sourceName: entry.info.name,
         description: detail.description,
         cover: detail.cover,
         currentEpIndex: index >= 0 ? index : state.currentEpIndex,
@@ -378,7 +425,8 @@ class PlayerController extends Notifier<PlayerViewState> {
   }
 
   /// 换集：复用单例 Player，只重新取流 + open()。
-  Future<void> switchEpisode(String episodeUrl) async {
+  /// [lineIndex] 非空时同时切换当前线路（播放线路列表点选）。
+  Future<void> switchEpisode(String episodeUrl, {int? lineIndex}) async {
     // 点当前正在播的集：no-op，避免从头重播丢掉观看进度。
     // 用「是否真的有媒体在播」判断，而不是 started——seek 重开期间
     // started 会短暂为 false，不能因此把当前集从头重播。
@@ -386,6 +434,15 @@ class PlayerController extends Notifier<PlayerViewState> {
         (_session.activeMediaUrl != null || state.started)) {
       return;
     }
+    final line = lineIndex == null
+        ? null
+        : (lineIndex >= 0 &&
+              lineIndex < state.playLines.length &&
+              (lineIndex != state.currentLineIndex ||
+                  episodeUrl != state.args.ep))
+        ? state.playLines[lineIndex]
+        : null;
+    if (lineIndex != null && line == null) return;
     // 换集前先把上一集最新进度落库并刷新选集格的观看进度条。
     unawaited(saveProgress());
     final epoch = ++_requestEpoch;
@@ -396,7 +453,18 @@ class PlayerController extends Notifier<PlayerViewState> {
     seekFrame.value = null;
     _session.clearMedia();
     final args = state.args.copyWith(ep: episodeUrl);
-    final index = state.episodes.indexWhere((e) => e.url == episodeUrl);
+    final nextEpisodes = line?.episodes ?? state.episodes;
+    var index = nextEpisodes.indexWhere((e) => e.url == episodeUrl);
+    // 目标线路是另一套 URL：按位置对齐（先按旧集下标，再按 URL 反查，
+    // 越界落末集），保证 currentEpIndex 与线路剧集序号一致。
+    if (index < 0 && line != null) {
+      var pos = state.currentEpIndex;
+      if (pos < 0 || pos >= state.episodes.length) {
+        pos = state.episodes.indexWhere((e) => e.url == state.args.ep);
+      }
+      if (pos < 0 || pos >= nextEpisodes.length) pos = nextEpisodes.length - 1;
+      index = pos;
+    }
     _pendingErrorTimer?.cancel();
     // 先停旧集：下面解析新流要等待，取流失败时不能出现
     // 「整页错误 + 旧集声音还在放」；同时清掉旧集进度，避免新集
@@ -409,6 +477,8 @@ class PlayerController extends Notifier<PlayerViewState> {
       args: args,
       loading: true,
       error: null,
+      episodes: line?.episodes,
+      currentLineIndex: line == null ? null : lineIndex,
       currentEpIndex: index,
       started: false,
       buffering: false,
@@ -440,6 +510,71 @@ class PlayerController extends Notifier<PlayerViewState> {
       AppLogger.e(LogTag.player, 'switch episode failed', e);
       state = state.copyWith(loading: false, error: e);
     }
+  }
+
+  /// 切线路：保持当前集数，换到目标线路同集；无对应集时落到该线路首集。
+  Future<void> selectLine(int lineIndex) async {
+    final lines = state.playLines;
+    if (lineIndex < 0 ||
+        lineIndex >= lines.length ||
+        lineIndex == state.currentLineIndex) {
+      return;
+    }
+    final target = _episodeAtSamePosition(
+      lines[lineIndex],
+      currentEpIndex: state.currentEpIndex,
+      currentEpisodes: state.episodes,
+      currentEpUrl: state.args.ep,
+    );
+    if (target == null) return;
+    await switchEpisode(target.url, lineIndex: lineIndex);
+    // 目标线路集数更少、落到末集时，让集数/选集进度把 args.ep 对齐到实际播放项。
+    final s = state;
+    if (!s.hasError && s.currentLineIndex == lineIndex) {
+      final idx = s.episodes.indexWhere((e) => e.url == target.url);
+      state = s.copyWith(
+        args: s.args.copyWith(ep: target.url),
+        currentEpIndex: idx,
+      );
+    }
+  }
+
+  static int _lineIndexFor(
+    List<PlayLine> lines,
+    List<Episode> episodes,
+    String currentEp,
+  ) {
+    if (lines.isEmpty) return -1;
+    final line = lines.indexWhere(
+      (l) => l.episodes.any((e) => e.url == currentEp),
+    );
+    if (line >= 0) return line;
+    // 宿主 args.ep 不在 playlines 中（如旧数据/直链）：与 episodes 同源则视为首线路。
+    final ep = episodes.indexWhere((e) => e.url == currentEp);
+    final first = lines.first.episodes;
+    if (ep >= 0 &&
+        ep < episodes.length &&
+        ep < first.length &&
+        episodes[ep].url == first[ep].url) {
+      return 0;
+    }
+    return -1;
+  }
+
+  static Episode? _episodeAtSamePosition(
+    PlayLine line, {
+    required int currentEpIndex,
+    required List<Episode> currentEpisodes,
+    required String currentEpUrl,
+  }) {
+    final eps = line.episodes;
+    if (eps.isEmpty) return null;
+    var pos = currentEpIndex;
+    if (pos < 0 || pos >= currentEpisodes.length) {
+      pos = currentEpisodes.indexWhere((e) => e.url == currentEpUrl);
+    }
+    if (pos < 0 || pos >= eps.length) return eps.last;
+    return eps[pos];
   }
 
   /// L1+L2 预载下一集：开关开启、有下一集、未预载过时，
@@ -1434,6 +1569,10 @@ class PlayerController extends Notifier<PlayerViewState> {
     final positionMs = _session.position.inMilliseconds;
     final durationMs = _session.duration.inMilliseconds;
     if (positionMs <= 0) return;
+    final episodeTitle = currentEpisodeTitle;
+    final episodeTitleUnique =
+        episodeTitle.isNotEmpty &&
+        state.episodes.where((e) => e.title == episodeTitle).length == 1;
     try {
       await ref
           .read(watchHistoryRepositoryProvider)
@@ -1444,6 +1583,8 @@ class PlayerController extends Notifier<PlayerViewState> {
             cover: state.cover,
             episodeUrl: args.ep,
             episodeTitle: currentEpisodeTitle,
+            episodeIndex: state.currentEpIndex,
+            episodeTitleUnique: episodeTitleUnique,
             positionMs: positionMs,
             durationMs: durationMs,
           );
@@ -1459,7 +1600,7 @@ class PlayerController extends Notifier<PlayerViewState> {
         );
       }
       ref.invalidate(
-        episodeProgressProvider(BangumiRef(src: args.src, url: args.bangumi)),
+        bangumiHistoryProvider(BangumiRef(src: args.src, url: args.bangumi)),
       );
     } on Object {
       // 落库失败不阻塞播放/退出。

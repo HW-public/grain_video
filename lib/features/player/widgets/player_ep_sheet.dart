@@ -11,6 +11,7 @@ import 'package:grain_video/core/theme/tokens.dart';
 import 'package:grain_video/core/widgets/app_dialog.dart';
 import 'package:grain_video/extension/models.dart';
 import 'package:grain_video/features/player/providers/player_providers.dart';
+import 'package:grain_video/features/player/providers/player_view_state.dart';
 import 'package:grain_video/core/constants/route_queries.dart';
 
 /// 亮底弹层骨架（选集/播放设置/批量下载共用，Figma 320:11203）：
@@ -226,7 +227,7 @@ class _EpisodeListState extends ConsumerState<_EpisodeList> {
 }
 
 /// 播放设置弹层（Figma 320:11203）：剧集副标题 + 五档倍速轨道 +
-/// 预加载下一集开关。插件只返回单一直链，不提供多档画质切换。
+/// 播放线路列表 + 预加载下一集开关。
 Future<void> showPlayerSpeedSheet(BuildContext context) {
   final state = ProviderScope.containerOf(
     context,
@@ -253,51 +254,284 @@ class _PlayerSettingsBody extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final current = ref.watch(playerControllerProvider).rate;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Text(
-          FlutterI18n.translate(context, 'player.speed'),
-          style: const TextStyle(
-            fontSize: 13,
-            fontWeight: FontWeight.w600,
-            color: AppTokens.textPrimary,
+    // 横屏窗口矮，线路段 + 预加载开关加起来会超弹层上限，包滚动避免底部溢出。
+    return SingleChildScrollView(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            FlutterI18n.translate(context, 'player.speed'),
+            style: const TextStyle(
+              fontSize: 13,
+              fontWeight: FontWeight.w600,
+              color: AppTokens.textPrimary,
+            ),
           ),
-        ),
-        const SizedBox(height: 8),
-        Container(
-          height: 36,
-          padding: const EdgeInsets.all(3),
-          decoration: BoxDecoration(
-            color: AppTokens.playerTrackBg,
-            borderRadius: BorderRadius.circular(10),
-          ),
-          child: Row(
-            children: [
-              for (var i = 0; i < _speeds.length; i++)
-                Expanded(
-                  child: Padding(
-                    padding: EdgeInsets.only(left: i > 0 ? 2 : 0),
-                    child: _SpeedChip(
-                      label: '${_speeds[i]}x',
-                      selected: _speeds[i] == current,
-                      onTap: () => unawaited(
-                        ref
-                            .read(playerControllerProvider.notifier)
-                            .setRate(_speeds[i]),
+          const SizedBox(height: 8),
+          Container(
+            height: 36,
+            padding: const EdgeInsets.all(3),
+            decoration: BoxDecoration(
+              color: AppTokens.playerTrackBg,
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: Row(
+              children: [
+                for (var i = 0; i < _speeds.length; i++)
+                  Expanded(
+                    child: Padding(
+                      padding: EdgeInsets.only(left: i > 0 ? 2 : 0),
+                      child: _SpeedChip(
+                        label: '${_speeds[i]}x',
+                        selected: _speeds[i] == current,
+                        onTap: () => unawaited(
+                          ref
+                              .read(playerControllerProvider.notifier)
+                              .setRate(_speeds[i]),
+                        ),
                       ),
                     ),
                   ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 12),
+          const Divider(height: 1, color: AppTokens.playerLine),
+          const _PlayLineSection(),
+          const SizedBox(height: 12),
+          const Divider(height: 1, color: AppTokens.playerLine),
+          const SizedBox(height: 4),
+          const _PreloadTile(),
+        ],
+      ),
+    );
+  }
+}
+
+/// 切换线路弹层（Figma 567:631）：只含线路列表，点选即切当前集。
+Future<void> showPlayerLineSheet(BuildContext context) {
+  final state = ProviderScope.containerOf(
+    context,
+  ).read(playerControllerProvider);
+  final lines = state.playLines;
+  final subtitle = lines.isEmpty
+      ? null
+      : FlutterI18n.translate(
+          context,
+          'player.lineCountLong',
+          translationParams: {
+            'source': state.displaySource,
+            'count': '${lines.length}',
+          },
+        );
+  return showPlayerSheet(
+    context,
+    title: FlutterI18n.translate(context, 'player.switchLine'),
+    subtitle: subtitle,
+    child: const _PlayLineList(closeOnSelect: true),
+  );
+}
+
+/// 多线路时才有切换意义；单线路（或插件未返回 playlines）不展示线路区块。
+bool hasLineChoices(PlayerViewState state) => state.playLines.length > 1;
+
+const _lineSelBg = Color(0xFFEDF9F3);
+const _lineRadioIdle = Color(0xFFC6D2CC);
+const _lineRowHeight = 46.0;
+const _lineMaxVisible = 5;
+
+class _PlayLineSection extends ConsumerWidget {
+  const _PlayLineSection();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final state = ref.watch(playerControllerProvider);
+    if (!hasLineChoices(state)) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.only(top: 12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Row(
+            children: [
+              Text(
+                FlutterI18n.translate(context, 'player.lines'),
+                style: const TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                  color: AppTokens.textPrimary,
                 ),
+              ),
+              const Spacer(),
+              Text(
+                FlutterI18n.translate(
+                  context,
+                  'player.lineCount',
+                  translationParams: {'count': '${state.playLines.length}'},
+                ),
+                style: const TextStyle(
+                  fontSize: 11.5,
+                  color: AppTokens.textTertiary,
+                ),
+              ),
             ],
           ),
+          const SizedBox(height: 8),
+          // 设计稿 320:11203 设置弹层内嵌 4 行，独立切换线路弹层 567:631 为 5 行。
+          const _PlayLineList(closeOnSelect: false, maxVisible: 4),
+        ],
+      ),
+    );
+  }
+}
+
+/// 线路单选列表：当前线路绿字 + 浅绿底 + 绿勾，其余空心圆。
+class _PlayLineList extends ConsumerWidget {
+  const _PlayLineList({
+    required this.closeOnSelect,
+    this.maxVisible = _lineMaxVisible,
+  });
+
+  /// 独立「切换线路」弹层里点选即关弹层；设置弹层内嵌时只切线路、不关弹层。
+  final bool closeOnSelect;
+  final int maxVisible;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final state = ref.watch(playerControllerProvider);
+    final lines = state.playLines;
+    if (lines.isEmpty) {
+      return Padding(
+        padding: const EdgeInsets.all(24),
+        child: Center(
+          child: Text(
+            FlutterI18n.translate(context, 'player.emptyEpisodes'),
+            style: const TextStyle(color: AppTokens.textSecondary),
+          ),
         ),
-        const SizedBox(height: 12),
-        const Divider(height: 1, color: AppTokens.playerLine),
-        const SizedBox(height: 4),
-        const _PreloadTile(),
+      );
+    }
+    final current = state.currentLineIndex;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        ConstrainedBox(
+          constraints: BoxConstraints(maxHeight: _lineRowHeight * maxVisible),
+          child: ListView.builder(
+            shrinkWrap: true,
+            padding: EdgeInsets.zero,
+            itemCount: lines.length,
+            itemExtent: _lineRowHeight,
+            itemBuilder: (context, i) {
+              final line = lines[i];
+              final name = line.name.isEmpty ? '${i + 1}' : line.name;
+              return _PlayLineRow(
+                name: name,
+                episodeCount: line.episodes.length,
+                selected: i == current,
+                onTap: () {
+                  if (closeOnSelect) Navigator.of(context).pop();
+                  unawaited(
+                    ProviderScope.containerOf(
+                      context,
+                      listen: false,
+                    ).read(playerControllerProvider.notifier).selectLine(i),
+                  );
+                },
+              );
+            },
+          ),
+        ),
+        if (lines.length > maxVisible)
+          Padding(
+            padding: const EdgeInsets.only(top: 10),
+            child: Text(
+              FlutterI18n.translate(context, 'player.lineMoreHint'),
+              textAlign: TextAlign.center,
+              style: const TextStyle(
+                fontSize: 11.5,
+                color: AppTokens.textTertiary,
+              ),
+            ),
+          ),
       ],
+    );
+  }
+}
+
+class _PlayLineRow extends StatelessWidget {
+  const _PlayLineRow({
+    required this.name,
+    required this.episodeCount,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final String name;
+  final int episodeCount;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      borderRadius: BorderRadius.circular(10),
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 12),
+        decoration: selected
+            ? BoxDecoration(
+                color: _lineSelBg,
+                borderRadius: BorderRadius.circular(10),
+              )
+            : null,
+        child: Row(
+          children: [
+            Expanded(
+              child: Row(
+                children: [
+                  Flexible(
+                    child: Text(
+                      name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: selected
+                            ? FontWeight.w500
+                            : FontWeight.w400,
+                        color: selected
+                            ? AppTokens.brandDeep
+                            : AppTokens.textPrimary,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Text(
+                    FlutterI18n.translate(
+                      context,
+                      'player.lineEpisodes',
+                      translationParams: {'count': '$episodeCount'},
+                    ),
+                    style: const TextStyle(
+                      fontSize: 11.5,
+                      color: AppTokens.textTertiary,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(width: 8),
+            Icon(
+              selected ? Icons.check_circle : Icons.radio_button_unchecked,
+              size: 20,
+              color: selected ? AppTokens.brandDeep : _lineRadioIdle,
+            ),
+          ],
+        ),
+      ),
     );
   }
 }

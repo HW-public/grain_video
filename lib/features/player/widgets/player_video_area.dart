@@ -6,6 +6,7 @@ import 'package:flutter_i18n/flutter_i18n.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:media_kit_video/media_kit_video.dart';
 
+import 'package:grain_video/core/exceptions/error_text.dart';
 import 'package:grain_video/core/theme/tokens.dart';
 import 'package:grain_video/features/player/providers/player_providers.dart';
 import 'package:grain_video/features/player/providers/player_view_state.dart';
@@ -79,6 +80,11 @@ class PlayerVideoArea extends ConsumerWidget {
     PlayerViewState state,
     dynamic player,
   ) {
+    final currentLineName =
+        state.currentLineIndex >= 0 &&
+            state.currentLineIndex < state.playLines.length
+        ? state.playLines[state.currentLineIndex].name
+        : '';
     return Stack(
       fit: StackFit.expand,
       children: [
@@ -112,7 +118,13 @@ class PlayerVideoArea extends ConsumerWidget {
         ),
         // 起播前：加载环（design spec 07 VideoArea 首帧前）。
         // 自动重试中优先给文字提示（用户能知道系统在重试，不是死转圈）。
-        if (!state.started && !state.retrying)
+        // 出错：内联错误面板（保留播放页布局，不整页切错误页）。
+        if (state.hasError)
+          _InlineErrorPanel(
+            error: state.error!,
+            hasLines: hasLineChoices(state),
+          )
+        else if (!state.started && !state.retrying)
           Center(
             child: SizedBox(
               width: 48,
@@ -206,9 +218,14 @@ class PlayerVideoArea extends ConsumerWidget {
                               color: Colors.white,
                             ),
                           ),
-                          if (immersive && state.args.src.isNotEmpty)
+                          if (immersive &&
+                              (state.displaySource.isNotEmpty ||
+                                  currentLineName.isNotEmpty))
                             Text(
-                              state.args.src,
+                              [
+                                state.displaySource,
+                                if (currentLineName.isNotEmpty) currentLineName,
+                              ].where((s) => s.isNotEmpty).join(' · '),
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(
@@ -233,7 +250,10 @@ class PlayerVideoArea extends ConsumerWidget {
             ),
           ),
         ],
-        if (immersive && controlsVisible && !state.locked) ...[
+        if (immersive &&
+            controlsVisible &&
+            !state.locked &&
+            !state.hasError) ...[
           // 左右跳段圆钮（用户拍板 2026-12-01：前进/后退统一 10s；
           // 双击已统一为暂停/播放，不再用于跳段）。
           const Align(
@@ -285,13 +305,17 @@ class PlayerVideoArea extends ConsumerWidget {
             // 中央键只在暂停时出现（大播放键）；播放中不再盖一个暂停键，
             // 避免和控制条左下角的暂停/播放重复（主流做法）。
             final show =
-                controlsVisible && !state.locked && !playing && !state.ended;
+                controlsVisible &&
+                !state.locked &&
+                !playing &&
+                !state.ended &&
+                !state.hasError;
             if (!show) return const SizedBox.shrink();
             return const Center(child: _CenterPlayButton());
           },
         ),
         // 播完：结束面板（重播 / 下一集）。
-        if (state.ended && !state.locked)
+        if (state.ended && !state.locked && !state.hasError)
           Center(
             child: _EndedPanel(
               onReplay: () => unawaited(
@@ -306,7 +330,7 @@ class PlayerVideoArea extends ConsumerWidget {
                   : null,
             ),
           ),
-        if (immersive && controlsVisible && !state.locked)
+        if (immersive && controlsVisible && !state.locked && !state.hasError)
           // 底部遮罩：进度条 + 控制条。
           Align(
             alignment: Alignment.bottomCenter,
@@ -348,7 +372,7 @@ class PlayerVideoArea extends ConsumerWidget {
               ),
             ),
           )
-        else if (!immersive && controlsVisible)
+        else if (!immersive && controlsVisible && !state.hasError)
           // 竖屏：底部遮罩叠进度条 + 控制行（用户拍板 2026-11-26：
           // 与横屏同款叠视频上，不再放外部 body）。
           Align(
@@ -561,6 +585,111 @@ class _EndedPanel extends StatelessWidget {
             ],
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// 视频区内联错误面板：取流失败/起播超时等不切走整页，直接在播放画面
+///（竖屏视频区/平板分栏左栏/全屏）上提示并提供重试与换线路。
+class _InlineErrorPanel extends ConsumerWidget {
+  const _InlineErrorPanel({required this.error, this.hasLines = false});
+
+  final Object error;
+
+  /// 插件返回多条线路时提供「换个线路」（弹线路列表）；单线路不展示。
+  final bool hasLines;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 16),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 360),
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+            decoration: BoxDecoration(
+              color: const Color(0xCC000000),
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Icon(
+                  Icons.error_outline,
+                  size: 28,
+                  color: Colors.white70,
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  friendlyError(context, error),
+                  textAlign: TextAlign.center,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                    color: Colors.white,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  error.toString(),
+                  textAlign: TextAlign.center,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontSize: 10, color: Colors.white54),
+                ),
+                const SizedBox(height: 8),
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    FilledButton.tonal(
+                      style: FilledButton.styleFrom(
+                        minimumSize: const Size(0, 32),
+                        padding: const EdgeInsets.symmetric(horizontal: 14),
+                        visualDensity: VisualDensity.compact,
+                        backgroundColor: Colors.white.withValues(alpha: 0.16),
+                        foregroundColor: Colors.white,
+                      ),
+                      // 就地重开当前流；只有取流阶段失败才回退完整 load。
+                      onPressed: () => unawaited(
+                        ref
+                            .read(playerControllerProvider.notifier)
+                            .retryPlayback(),
+                      ),
+                      child: Text(
+                        FlutterI18n.translate(context, 'common.retry'),
+                        style: const TextStyle(fontSize: 12),
+                      ),
+                    ),
+                    if (hasLines) ...[
+                      const SizedBox(width: 8),
+                      TextButton(
+                        style: TextButton.styleFrom(
+                          minimumSize: const Size(0, 32),
+                          padding: const EdgeInsets.symmetric(horizontal: 10),
+                          visualDensity: VisualDensity.compact,
+                          foregroundColor: Colors.white70,
+                        ),
+                        // 当前线路不可用：弹出线路列表换一条线路。
+                        onPressed: () => showPlayerLineSheet(context),
+                        child: Text(
+                          FlutterI18n.translate(
+                            context,
+                            'player.switchLineAlt',
+                          ),
+                          style: const TextStyle(fontSize: 12),
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ),
       ),
     );
   }

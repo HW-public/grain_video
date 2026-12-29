@@ -1,3 +1,6 @@
+import 'dart:async';
+import 'dart:typed_data';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_i18n/flutter_i18n.dart';
 import 'package:cupertino_ui/cupertino_ui.dart';
@@ -5,6 +8,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
+import 'package:media_kit/media_kit.dart';
+import 'package:media_kit_video/media_kit_video.dart';
 import 'package:grain_video/core/exceptions/app_exception.dart';
 import 'package:grain_video/core/routes.dart';
 import 'package:grain_video/features/player/pages/player_page.dart';
@@ -14,6 +19,73 @@ import 'package:grain_video/features/player/providers/player_view_state.dart';
 import 'package:grain_video/features/player/routes.dart';
 import 'package:flutter_localizations/flutter_localizations.dart'
     show GlobalWidgetsLocalizations;
+
+class _FakePlatformPlayer extends PlatformPlayer {
+  _FakePlatformPlayer() : super(configuration: const PlayerConfiguration());
+
+  @override
+  Future<void> open(Playable playable, {bool play = true}) async {}
+
+  @override
+  Future<void> play() async {}
+
+  @override
+  Future<void> pause() async {}
+
+  @override
+  Future<void> stop() async {}
+
+  @override
+  Future<void> seek(Duration duration) async {}
+
+  @override
+  Future<void> setRate(double rate) async {}
+
+  @override
+  Future<void> setVolume(double volume) async {}
+
+  @override
+  Future<void> setPlaylistMode(PlaylistMode playlistMode) async {}
+
+  @override
+  Future<Uint8List?> screenshot({
+    String? format = 'image/jpeg',
+    bool includeLibassSubtitles = false,
+  }) async => null;
+
+  Future<void> setProperty(String key, String value) async {}
+
+  Future<String> getProperty(String key) async => '';
+}
+
+class _FakeVideoController implements VideoController {
+  _FakeVideoController(this.player);
+
+  @override
+  final Player player;
+  @override
+  final platform = Completer<PlatformVideoController>();
+  @override
+  final notifier = ValueNotifier<PlatformVideoController?>(null);
+  @override
+  final id = ValueNotifier<int?>(null);
+  @override
+  final rect = ValueNotifier<Rect?>(null);
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => Future<void>.value();
+}
+
+/// 播放页外壳在错误态仍正常渲染视频区/正文，需注入假播放器避免测试
+/// 环境触碰原生 media_kit（与 tablet_player_layout_test 同一套假件）。
+List<Override> _fakePlayerOverrides() {
+  final player = Player(platformPlayer: _FakePlatformPlayer());
+  return [
+    playerProvider.overrideWithValue(player),
+    videoControllerProvider.overrideWithValue(_FakeVideoController(player)),
+    playerTuningProvider.overrideWithValue(Future<void>.value()),
+  ];
+}
 
 Widget _app([
   String initialLocation = AppRoutes.player,
@@ -27,7 +99,7 @@ Widget _app([
     ),
   );
   return ProviderScope(
-    overrides: overrides,
+    overrides: [..._fakePlayerOverrides(), ...overrides],
     child: MaterialApp.router(
       localizationsDelegates: [
         delegate,
@@ -101,6 +173,7 @@ void main() {
     );
     await tester.pumpWidget(
       ProviderScope(
+        overrides: _fakePlayerOverrides(),
         child: MaterialApp(
           home: const PlayerPage(args: PlayerArgs()),
           localizationsDelegates: [
