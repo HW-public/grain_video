@@ -23,7 +23,7 @@ class AppDatabase extends _$AppDatabase {
   AppDatabase.forTesting(super.executor);
 
   @override
-  int get schemaVersion => 4;
+  int get schemaVersion => 5;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -53,6 +53,44 @@ class AppDatabase extends _$AppDatabase {
         );
         if (!hasErrorMsg) {
           await m.addColumn(downloads, downloads.errorMsg);
+        }
+      }
+      // v4 → v5：历史记录补集序号，并合并旧版本因切线路产生的同番同集重复行。
+      if (from < 5) {
+        final cols = await m.database
+            .customSelect('PRAGMA table_info(watch_histories)')
+            .get();
+        final hasEpisodeIndex = cols.any(
+          (row) => row.read<String>('name') == 'episode_index',
+        );
+        if (!hasEpisodeIndex) {
+          await m.addColumn(watchHistories, watchHistories.episodeIndex);
+        }
+        final rows = await m.database
+            .customSelect(
+              'SELECT id, source_package, bangumi_url, episode_title, updated_at '
+              'FROM watch_histories ORDER BY updated_at, id',
+            )
+            .get();
+        final groups = <String, List<QueryRow>>{};
+        for (final row in rows) {
+          final title = row.read<String>('episode_title');
+          final number = legacyHistoryEpisodeNumber(title);
+          if (number == null) continue;
+          final key =
+              '${row.read<String>('source_package')}\u0000'
+              '${row.read<String>('bangumi_url')}\u0000$number';
+          groups.putIfAbsent(key, () => []).add(row);
+        }
+        for (final group in groups.values) {
+          if (group.length < 2) continue;
+          // 组内按时间升序，保留最后一条（最新），其余按主键逐条删除。
+          for (final row in group.sublist(0, group.length - 1)) {
+            await m.database.customStatement(
+              'DELETE FROM watch_histories WHERE id = ?',
+              [row.read<int>('id')],
+            );
+          }
         }
       }
     },

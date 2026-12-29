@@ -86,6 +86,18 @@ class $WatchHistoriesTable extends WatchHistories
     requiredDuringInsert: false,
     defaultValue: const Constant(''),
   );
+  static const VerificationMeta _episodeIndexMeta = const VerificationMeta(
+    'episodeIndex',
+  );
+  @override
+  late final GeneratedColumn<int> episodeIndex = GeneratedColumn<int>(
+    'episode_index',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(-1),
+  );
   static const VerificationMeta _positionMsMeta = const VerificationMeta(
     'positionMs',
   );
@@ -130,6 +142,7 @@ class $WatchHistoriesTable extends WatchHistories
     cover,
     episodeUrl,
     episodeTitle,
+    episodeIndex,
     positionMs,
     durationMs,
     updatedAt,
@@ -199,6 +212,15 @@ class $WatchHistoriesTable extends WatchHistories
         ),
       );
     }
+    if (data.containsKey('episode_index')) {
+      context.handle(
+        _episodeIndexMeta,
+        episodeIndex.isAcceptableOrUnknown(
+          data['episode_index']!,
+          _episodeIndexMeta,
+        ),
+      );
+    }
     if (data.containsKey('position_ms')) {
       context.handle(
         _positionMsMeta,
@@ -260,6 +282,10 @@ class $WatchHistoriesTable extends WatchHistories
         DriftSqlType.string,
         data['${effectivePrefix}episode_title'],
       )!,
+      episodeIndex: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}episode_index'],
+      )!,
       positionMs: attachedDatabase.typeMapping.read(
         DriftSqlType.int,
         data['${effectivePrefix}position_ms'],
@@ -292,6 +318,9 @@ class WatchHistory extends DataClass implements Insertable<WatchHistory> {
   final String episodeUrl;
   final String episodeTitle;
 
+  /// 在当前线路中的 0 基集序号；-1 = 旧数据尚未补齐。
+  final int episodeIndex;
+
   /// 播放进度（毫秒）。
   final int positionMs;
   final int durationMs;
@@ -304,6 +333,7 @@ class WatchHistory extends DataClass implements Insertable<WatchHistory> {
     required this.cover,
     required this.episodeUrl,
     required this.episodeTitle,
+    required this.episodeIndex,
     required this.positionMs,
     required this.durationMs,
     required this.updatedAt,
@@ -318,6 +348,7 @@ class WatchHistory extends DataClass implements Insertable<WatchHistory> {
     map['cover'] = Variable<String>(cover);
     map['episode_url'] = Variable<String>(episodeUrl);
     map['episode_title'] = Variable<String>(episodeTitle);
+    map['episode_index'] = Variable<int>(episodeIndex);
     map['position_ms'] = Variable<int>(positionMs);
     map['duration_ms'] = Variable<int>(durationMs);
     map['updated_at'] = Variable<DateTime>(updatedAt);
@@ -333,6 +364,7 @@ class WatchHistory extends DataClass implements Insertable<WatchHistory> {
       cover: Value(cover),
       episodeUrl: Value(episodeUrl),
       episodeTitle: Value(episodeTitle),
+      episodeIndex: Value(episodeIndex),
       positionMs: Value(positionMs),
       durationMs: Value(durationMs),
       updatedAt: Value(updatedAt),
@@ -352,6 +384,7 @@ class WatchHistory extends DataClass implements Insertable<WatchHistory> {
       cover: serializer.fromJson<String>(json['cover']),
       episodeUrl: serializer.fromJson<String>(json['episodeUrl']),
       episodeTitle: serializer.fromJson<String>(json['episodeTitle']),
+      episodeIndex: serializer.fromJson<int>(json['episodeIndex']),
       positionMs: serializer.fromJson<int>(json['positionMs']),
       durationMs: serializer.fromJson<int>(json['durationMs']),
       updatedAt: serializer.fromJson<DateTime>(json['updatedAt']),
@@ -368,6 +401,7 @@ class WatchHistory extends DataClass implements Insertable<WatchHistory> {
       'cover': serializer.toJson<String>(cover),
       'episodeUrl': serializer.toJson<String>(episodeUrl),
       'episodeTitle': serializer.toJson<String>(episodeTitle),
+      'episodeIndex': serializer.toJson<int>(episodeIndex),
       'positionMs': serializer.toJson<int>(positionMs),
       'durationMs': serializer.toJson<int>(durationMs),
       'updatedAt': serializer.toJson<DateTime>(updatedAt),
@@ -382,6 +416,7 @@ class WatchHistory extends DataClass implements Insertable<WatchHistory> {
     String? cover,
     String? episodeUrl,
     String? episodeTitle,
+    int? episodeIndex,
     int? positionMs,
     int? durationMs,
     DateTime? updatedAt,
@@ -393,6 +428,7 @@ class WatchHistory extends DataClass implements Insertable<WatchHistory> {
     cover: cover ?? this.cover,
     episodeUrl: episodeUrl ?? this.episodeUrl,
     episodeTitle: episodeTitle ?? this.episodeTitle,
+    episodeIndex: episodeIndex ?? this.episodeIndex,
     positionMs: positionMs ?? this.positionMs,
     durationMs: durationMs ?? this.durationMs,
     updatedAt: updatedAt ?? this.updatedAt,
@@ -414,6 +450,9 @@ class WatchHistory extends DataClass implements Insertable<WatchHistory> {
       episodeTitle: data.episodeTitle.present
           ? data.episodeTitle.value
           : this.episodeTitle,
+      episodeIndex: data.episodeIndex.present
+          ? data.episodeIndex.value
+          : this.episodeIndex,
       positionMs: data.positionMs.present
           ? data.positionMs.value
           : this.positionMs,
@@ -434,6 +473,7 @@ class WatchHistory extends DataClass implements Insertable<WatchHistory> {
           ..write('cover: $cover, ')
           ..write('episodeUrl: $episodeUrl, ')
           ..write('episodeTitle: $episodeTitle, ')
+          ..write('episodeIndex: $episodeIndex, ')
           ..write('positionMs: $positionMs, ')
           ..write('durationMs: $durationMs, ')
           ..write('updatedAt: $updatedAt')
@@ -450,6 +490,7 @@ class WatchHistory extends DataClass implements Insertable<WatchHistory> {
     cover,
     episodeUrl,
     episodeTitle,
+    episodeIndex,
     positionMs,
     durationMs,
     updatedAt,
@@ -465,6 +506,7 @@ class WatchHistory extends DataClass implements Insertable<WatchHistory> {
           other.cover == this.cover &&
           other.episodeUrl == this.episodeUrl &&
           other.episodeTitle == this.episodeTitle &&
+          other.episodeIndex == this.episodeIndex &&
           other.positionMs == this.positionMs &&
           other.durationMs == this.durationMs &&
           other.updatedAt == this.updatedAt);
@@ -478,6 +520,7 @@ class WatchHistoriesCompanion extends UpdateCompanion<WatchHistory> {
   final Value<String> cover;
   final Value<String> episodeUrl;
   final Value<String> episodeTitle;
+  final Value<int> episodeIndex;
   final Value<int> positionMs;
   final Value<int> durationMs;
   final Value<DateTime> updatedAt;
@@ -489,6 +532,7 @@ class WatchHistoriesCompanion extends UpdateCompanion<WatchHistory> {
     this.cover = const Value.absent(),
     this.episodeUrl = const Value.absent(),
     this.episodeTitle = const Value.absent(),
+    this.episodeIndex = const Value.absent(),
     this.positionMs = const Value.absent(),
     this.durationMs = const Value.absent(),
     this.updatedAt = const Value.absent(),
@@ -501,6 +545,7 @@ class WatchHistoriesCompanion extends UpdateCompanion<WatchHistory> {
     this.cover = const Value.absent(),
     required String episodeUrl,
     this.episodeTitle = const Value.absent(),
+    this.episodeIndex = const Value.absent(),
     this.positionMs = const Value.absent(),
     this.durationMs = const Value.absent(),
     required DateTime updatedAt,
@@ -517,6 +562,7 @@ class WatchHistoriesCompanion extends UpdateCompanion<WatchHistory> {
     Expression<String>? cover,
     Expression<String>? episodeUrl,
     Expression<String>? episodeTitle,
+    Expression<int>? episodeIndex,
     Expression<int>? positionMs,
     Expression<int>? durationMs,
     Expression<DateTime>? updatedAt,
@@ -529,6 +575,7 @@ class WatchHistoriesCompanion extends UpdateCompanion<WatchHistory> {
       if (cover != null) 'cover': cover,
       if (episodeUrl != null) 'episode_url': episodeUrl,
       if (episodeTitle != null) 'episode_title': episodeTitle,
+      if (episodeIndex != null) 'episode_index': episodeIndex,
       if (positionMs != null) 'position_ms': positionMs,
       if (durationMs != null) 'duration_ms': durationMs,
       if (updatedAt != null) 'updated_at': updatedAt,
@@ -543,6 +590,7 @@ class WatchHistoriesCompanion extends UpdateCompanion<WatchHistory> {
     Value<String>? cover,
     Value<String>? episodeUrl,
     Value<String>? episodeTitle,
+    Value<int>? episodeIndex,
     Value<int>? positionMs,
     Value<int>? durationMs,
     Value<DateTime>? updatedAt,
@@ -555,6 +603,7 @@ class WatchHistoriesCompanion extends UpdateCompanion<WatchHistory> {
       cover: cover ?? this.cover,
       episodeUrl: episodeUrl ?? this.episodeUrl,
       episodeTitle: episodeTitle ?? this.episodeTitle,
+      episodeIndex: episodeIndex ?? this.episodeIndex,
       positionMs: positionMs ?? this.positionMs,
       durationMs: durationMs ?? this.durationMs,
       updatedAt: updatedAt ?? this.updatedAt,
@@ -585,6 +634,9 @@ class WatchHistoriesCompanion extends UpdateCompanion<WatchHistory> {
     if (episodeTitle.present) {
       map['episode_title'] = Variable<String>(episodeTitle.value);
     }
+    if (episodeIndex.present) {
+      map['episode_index'] = Variable<int>(episodeIndex.value);
+    }
     if (positionMs.present) {
       map['position_ms'] = Variable<int>(positionMs.value);
     }
@@ -607,6 +659,7 @@ class WatchHistoriesCompanion extends UpdateCompanion<WatchHistory> {
           ..write('cover: $cover, ')
           ..write('episodeUrl: $episodeUrl, ')
           ..write('episodeTitle: $episodeTitle, ')
+          ..write('episodeIndex: $episodeIndex, ')
           ..write('positionMs: $positionMs, ')
           ..write('durationMs: $durationMs, ')
           ..write('updatedAt: $updatedAt')

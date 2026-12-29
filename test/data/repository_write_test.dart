@@ -67,6 +67,97 @@ void main() {
     expect(await history.recent(), hasLength(2));
   });
 
+  test('同一集切换播放线路：合并为一行并保留记录 id', () async {
+    await history.saveProgress(
+      sourcePackage: 'pkg',
+      bangumiUrl: 'bg',
+      title: '番',
+      episodeUrl: 'line-a-1',
+      episodeTitle: '第01集',
+      episodeIndex: 0,
+      positionMs: 1000,
+    );
+    final first = (await history.recent()).single;
+
+    await history.saveProgress(
+      sourcePackage: 'pkg',
+      bangumiUrl: 'bg',
+      title: '番',
+      episodeUrl: 'line-b-1',
+      episodeTitle: '第01集',
+      episodeIndex: 0,
+      positionMs: 2000,
+    );
+    await history.saveProgress(
+      sourcePackage: 'pkg',
+      bangumiUrl: 'bg',
+      title: '番',
+      episodeUrl: 'line-c-1',
+      episodeTitle: '第01集',
+      episodeIndex: 0,
+      positionMs: 3000,
+    );
+    await history.saveProgress(
+      sourcePackage: 'pkg',
+      bangumiUrl: 'bg',
+      title: '番',
+      episodeUrl: 'line-c-2',
+      episodeTitle: '第02集',
+      episodeIndex: 1,
+      positionMs: 4000,
+    );
+
+    final rows = await history.recent();
+    expect(rows, hasLength(2));
+    final firstEpisode = rows.firstWhere((r) => r.episodeIndex == 0);
+    expect(firstEpisode.id, first.id);
+    expect(firstEpisode.episodeUrl, 'line-c-1');
+    expect(firstEpisode.positionMs, 3000);
+    expect(rows.singleWhere((r) => r.episodeIndex == 1).episodeUrl, 'line-c-2');
+  });
+
+  test('旧记录没有集序号：按明确集号认领，通用标题不误并', () async {
+    await history.saveProgress(
+      sourcePackage: 'pkg',
+      bangumiUrl: 'bg',
+      title: '番',
+      episodeUrl: 'old-line-1',
+      episodeTitle: '第01集',
+      positionMs: 1000,
+    );
+    await history.saveProgress(
+      sourcePackage: 'pkg',
+      bangumiUrl: 'bg',
+      title: '番',
+      episodeUrl: 'new-line-1',
+      episodeTitle: '第01集',
+      episodeIndex: 0,
+      positionMs: 2000,
+    );
+    expect(await history.recent(), hasLength(1));
+
+    await history.saveProgress(
+      sourcePackage: 'pkg',
+      bangumiUrl: 'bg',
+      title: '番',
+      episodeUrl: 'old-generic',
+      episodeTitle: '正片',
+      positionMs: 1000,
+    );
+    await history.saveProgress(
+      sourcePackage: 'pkg',
+      bangumiUrl: 'bg',
+      title: '番',
+      episodeUrl: 'new-generic',
+      episodeTitle: '正片',
+      episodeIndex: 2,
+      positionMs: 2000,
+    );
+    final rows = await history.recent();
+    expect(rows, hasLength(3), reason: '无法确认集号的「正片」不能跨线路合并');
+    expect(rows.where((r) => r.episodeTitle == '正片'), hasLength(2));
+  });
+
   test('收藏 remove 幂等，且不会把已删条目复活', () async {
     expect(
       await favorites.toggle(sourcePackage: 'p', bangumiUrl: 'u', title: '番'),

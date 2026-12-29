@@ -28,12 +28,17 @@ const _v3NewTables = [
   'CREATE TABLE "downloads" ("id" INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT, "source_package" TEXT NOT NULL, "bangumi_url" TEXT NOT NULL, "episode_url" TEXT NOT NULL, "title" TEXT NOT NULL, "cover" TEXT NOT NULL DEFAULT \'\', "episode_title" TEXT NOT NULL DEFAULT \'\', "stream_url" TEXT NOT NULL DEFAULT \'\', "headers_json" TEXT NOT NULL DEFAULT \'\', "local_path" TEXT NOT NULL DEFAULT \'\', "status" TEXT NOT NULL DEFAULT \'queued\', "total_bytes" INTEGER NOT NULL DEFAULT 0, "received_bytes" INTEGER NOT NULL DEFAULT 0, "total_segments" INTEGER NOT NULL DEFAULT 0, "done_segments" INTEGER NOT NULL DEFAULT 0, "created_at" INTEGER NOT NULL, UNIQUE ("source_package", "episode_url"))',
 ];
 
+// ---- v4：下载任务 + error_msg；观看历史仍无 episode_index ----
+const _v4Downloads =
+    'CREATE TABLE "downloads" ("id" INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT, "source_package" TEXT NOT NULL, "bangumi_url" TEXT NOT NULL, "episode_url" TEXT NOT NULL, "title" TEXT NOT NULL, "cover" TEXT NOT NULL DEFAULT \'\', "episode_title" TEXT NOT NULL DEFAULT \'\', "stream_url" TEXT NOT NULL DEFAULT \'\', "headers_json" TEXT NOT NULL DEFAULT \'\', "local_path" TEXT NOT NULL DEFAULT \'\', "status" TEXT NOT NULL DEFAULT \'queued\', "error_msg" TEXT NOT NULL DEFAULT \'\', "total_bytes" INTEGER NOT NULL DEFAULT 0, "received_bytes" INTEGER NOT NULL DEFAULT 0, "total_segments" INTEGER NOT NULL DEFAULT 0, "done_segments" INTEGER NOT NULL DEFAULT 0, "created_at" INTEGER NOT NULL, UNIQUE ("source_package", "episode_url"))';
+
 /// 按历史快照造一个 version 版本的旧库（DDL + user_version）。
 AppDatabase _openAtVersion(int version) {
   final ddls = <String>[
     ..._v1Tables,
     if (version >= 2) ..._v2NewTables,
-    if (version >= 3) ..._v3NewTables,
+    if (version >= 3)
+      if (version >= 4) _v4Downloads else ..._v3NewTables,
   ];
   final executor = NativeDatabase.memory(
     setup: (db) {
@@ -46,13 +51,13 @@ AppDatabase _openAtVersion(int version) {
   return AppDatabase.forTesting(executor);
 }
 
-Future<void> _expectMigratedToV4(AppDatabase db, int from) async {
+Future<void> _expectMigratedToV5(AppDatabase db, int from) async {
   // 触发打开 + 迁移。
   await db.customSelect('SELECT 1').get();
 
-  // 版本号到 4。
+  // 版本号到 5。
   final v = await db.customSelect('PRAGMA user_version').getSingle();
-  expect(v.read<int>('user_version'), 4, reason: 'from v$from');
+  expect(v.read<int>('user_version'), 5, reason: 'from v$from');
 
   // 五表齐全。
   final tables = await db
@@ -84,13 +89,22 @@ Future<void> _expectMigratedToV4(AppDatabase db, int from) async {
       .customSelect('SELECT error_msg FROM downloads')
       .getSingle();
   expect(row.read<String>('error_msg'), '', reason: 'from v$from');
+
+  final historyCols = await db
+      .customSelect('PRAGMA table_info(watch_histories)')
+      .get();
+  expect(
+    historyCols.map((r) => r.read<String>('name')),
+    contains('episode_index'),
+    reason: 'from v$from',
+  );
 }
 
 void main() {
   for (final from in [1, 2, 3]) {
-    test('v$from → v4：迁移后结构与数据面正确', () async {
+    test('v$from → v5：迁移后结构与数据面正确', () async {
       final db = _openAtVersion(from);
-      await _expectMigratedToV4(db, from);
+      await _expectMigratedToV5(db, from);
       await db.close();
     });
   }
@@ -133,7 +147,39 @@ void main() {
       },
     );
     final db = AppDatabase.forTesting(executor);
-    await _expectMigratedToV4(db, 3);
+    await _expectMigratedToV5(db, 3);
+    await db.close();
+  });
+
+  test('v4 旧历史按线路重复：迁移合并同集并保留不同集/不明标题', () async {
+    final ddls = <String>[..._v1Tables, ..._v2NewTables, _v4Downloads];
+    final executor = NativeDatabase.memory(
+      setup: (db) {
+        for (final ddl in ddls) {
+          db.execute(ddl);
+        }
+        db.execute(
+          'INSERT INTO watch_histories '
+          '(id, source_package, bangumi_url, title, episode_url, episode_title, position_ms, updated_at) VALUES '
+          "(1, 'dushe3.app', 'bg-1', '番一', 'a-1', '第01集', 22789, 100), "
+          "(2, 'dushe3.app', 'bg-1', '番一', 'b-1', '第01集', 2853, 200), "
+          "(3, 'dushe3.app', 'bg-1', '番一', 'a-2', '第02集', 500, 300), "
+          "(4, 'dushe3.app', 'bg-1', '番一', 'other-2', '第02集', 600, 400), "
+          "(5, 'dushe3.app', 'bg-1', '番一', 'x-1', '正片', 100, 500), "
+          "(6, 'dushe3.app', 'bg-1', '番一', 'y-1', '正片', 200, 600)",
+        );
+        db.execute('PRAGMA user_version = 4');
+      },
+    );
+    final db = AppDatabase.forTesting(executor);
+    final rows = await db.select(db.watchHistories).get();
+
+    expect(rows, hasLength(4));
+    final first = rows.singleWhere((r) => r.id == 2);
+    expect(first.episodeUrl, 'b-1');
+    expect(first.positionMs, 2853);
+    expect(first.episodeIndex, -1);
+    expect(rows.map((r) => r.id), containsAll([2, 4, 5, 6]));
     await db.close();
   });
 }

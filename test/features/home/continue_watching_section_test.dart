@@ -19,6 +19,7 @@ void main() {
     cover: '',
     episodeUrl: 'ep-$id',
     episodeTitle: '第 $id 集',
+    episodeIndex: -1,
     positionMs: 90000,
     durationMs: 600000,
     updatedAt: DateTime(2026, 11, 20),

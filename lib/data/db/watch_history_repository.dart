@@ -6,18 +6,60 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:grain_video/data/db/database.dart';
 import 'package:grain_video/data/db/database_provider.dart';
 
+/// 判断一条历史是否对应当前选集。URL 最可靠；跨线路时用集序号，
+/// 旧数据没有序号才退回可解析集号或当前列表中唯一的标题。
+bool episodeHistoryMatches(
+  WatchHistory h, {
+  required String episodeUrl,
+  required int episodeIndex,
+  required String episodeTitle,
+  required bool episodeTitleUnique,
+}) {
+  if (h.episodeUrl == episodeUrl) return true;
+  if (episodeIndex < 0) return false;
+  if (h.episodeIndex == episodeIndex) return true;
+  if (h.episodeIndex >= 0) return false;
+  return (episodeTitleUnique &&
+          episodeTitle.isNotEmpty &&
+          h.episodeTitle == episodeTitle) ||
+      legacyHistoryEpisodeNumber(h.episodeTitle) == episodeIndex + 1;
+}
+
+/// 当前选集对应的最新一条历史；没有可确认记录时返回 null。
+WatchHistory? latestHistoryForEpisode(
+  Iterable<WatchHistory> history, {
+  required String episodeUrl,
+  required int episodeIndex,
+  required String episodeTitle,
+  required bool episodeTitleUnique,
+}) {
+  WatchHistory? latest;
+  for (final h in history) {
+    if (!episodeHistoryMatches(
+      h,
+      episodeUrl: episodeUrl,
+      episodeIndex: episodeIndex,
+      episodeTitle: episodeTitle,
+      episodeTitleUnique: episodeTitleUnique,
+    )) {
+      continue;
+    }
+    if (latest == null || h.updatedAt.isAfter(latest.updatedAt)) latest = h;
+  }
+  return latest;
+}
+
 /// 观看历史仓库。
 class WatchHistoryRepository {
   WatchHistoryRepository(this._db);
 
   final AppDatabase _db;
 
-  /// 记录/更新一集的播放进度（同 (sourcePackage, episodeUrl) 覆盖）。
+  /// 记录/更新一集的播放进度。
   ///
-  /// 用唯一键 upsert 而非 delete+insert：自增 id 保持不变，
-  /// 列表 item 的左滑删除/hero 动画不会因 5s 落库而指向失效 id。
-  /// 注意 drift 的 `insertOnConflictUpdate` 默认只认主键，
-  /// 这里必须显式把唯一键列作为 conflict target。
+  /// 同一部番的同一集在不同线路下播放 URL 不同，因此优先用
+  /// [episodeIndex] 定位；旧记录没有序号时退回集标题/URL。
+  /// 合并后保留最新行的自增 id，列表左滑删除不会因 5s 落库而失效。
   Future<void> saveProgress({
     required String sourcePackage,
     required String bangumiUrl,
@@ -25,6 +67,8 @@ class WatchHistoryRepository {
     required String episodeUrl,
     String cover = '',
     String episodeTitle = '',
+    int episodeIndex = -1,
+    bool episodeTitleUnique = false,
     int positionMs = 0,
     int durationMs = 0,
   }) async {
@@ -36,21 +80,56 @@ class WatchHistoryRepository {
       updatedAt: DateTime.now(),
       cover: Value(cover),
       episodeTitle: Value(episodeTitle),
+      episodeIndex: Value(episodeIndex),
       positionMs: Value(positionMs),
       durationMs: Value(durationMs),
     );
-    await _db
-        .into(_db.watchHistories)
-        .insert(
-          row,
-          onConflict: DoUpdate(
-            (_) => row,
-            target: [
-              _db.watchHistories.sourcePackage,
-              _db.watchHistories.episodeUrl,
-            ],
-          ),
+    await _db.transaction(() async {
+      final query = _db.select(_db.watchHistories)
+        ..where(
+          (t) =>
+              t.sourcePackage.equals(sourcePackage) &
+              t.bangumiUrl.equals(bangumiUrl),
         );
+      final sameBangumi = await query.get();
+      final matches = sameBangumi
+          .where(
+            (h) => episodeHistoryMatches(
+              h,
+              episodeUrl: episodeUrl,
+              episodeIndex: episodeIndex,
+              episodeTitle: episodeTitle,
+              episodeTitleUnique: episodeTitleUnique,
+            ),
+          )
+          .toList();
+      final byUrl = sameBangumi
+          .where((h) => h.episodeUrl == episodeUrl)
+          .toList();
+      final candidates = <int>{
+        for (final h in [...matches, ...byUrl]) h.id,
+      };
+      if (candidates.isEmpty) {
+        await _db.into(_db.watchHistories).insert(row);
+        return;
+      }
+      final rows = sameBangumi.where((h) => candidates.contains(h.id)).toList();
+      rows.sort((a, b) {
+        final byTime = a.updatedAt.compareTo(b.updatedAt);
+        return byTime != 0 ? byTime : a.id.compareTo(b.id);
+      });
+      final keep = rows.last;
+      for (final h in rows) {
+        if (h.id != keep.id) {
+          await (_db.delete(
+            _db.watchHistories,
+          )..where((t) => t.id.equals(h.id))).go();
+        }
+      }
+      await (_db.update(
+        _db.watchHistories,
+      )..where((t) => t.id.equals(keep.id))).write(row);
+    });
   }
 
   /// 最近观看（按更新时间倒序）。

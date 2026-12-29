@@ -15,7 +15,7 @@ import 'package:grain_video/data/db/database.dart';
 /// 三者缺一，本测试即失败并指出是哪张表、缺/多了哪些列。
 
 /// 与 `database.dart` 中的 `schemaVersion` 手工对齐的常量。
-const _expectedSchemaVersion = 4;
+const _expectedSchemaVersion = 5;
 
 /// 每张表的期望列名（按 SQLite 实际列名，PRAGMA table_info 的 name）。
 const _expectedColumns = <String, Set<String>>{
@@ -27,6 +27,7 @@ const _expectedColumns = <String, Set<String>>{
     'cover',
     'episode_url',
     'episode_title',
+    'episode_index',
     'position_ms',
     'duration_ms',
     'updated_at',

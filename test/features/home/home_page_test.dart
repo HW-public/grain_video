@@ -95,6 +95,7 @@ void main() {
       cover: '',
       episodeUrl: 'ep-1',
       episodeTitle: '第1集',
+      episodeIndex: -1,
       positionMs: 90000, // 01:30
       durationMs: 600000, // 10:00
       updatedAt: DateTime(2026, 11, 20),
