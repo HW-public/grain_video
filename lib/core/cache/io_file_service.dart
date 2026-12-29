@@ -41,6 +41,15 @@ class IOFileService extends FileService {
   /// 期间封面一直是占位图。直接抛错跳过，让调用方立刻落回占位图。
   static const _unreachableHosts = {'gstatic.com', 'googleusercontent.com'};
 
+  /// 站点已更换资源域名：历史记录/已安装旧版插件里仍存旧绝对 URL，
+  /// 发请求前换成新主域；缓存 key 仍用原 URL，不影响已有缓存命中。
+  static const _movedHosts = {'vres.jzxjlj.com': 'vres.crw279.com'};
+
+  static Uri normalizeMovedHost(Uri uri) {
+    final target = _movedHosts[uri.host];
+    return target == null ? uri : uri.replace(host: target);
+  }
+
   /// 被确认存在 DNS 污染的图床域名（后缀匹配）。
   ///
   /// 实测 `fffgood.com` / `pic.feifeixiang.com` 的系统 DNS 返回
@@ -66,7 +75,7 @@ class IOFileService extends FileService {
     String url, {
     Map<String, String>? headers,
   }) async {
-    final uri = Uri.parse(url);
+    final uri = normalizeMovedHost(Uri.parse(url));
     if (_unreachableHosts.any(uri.host.endsWith)) {
       throw HttpException('host unreachable from CN network', uri: uri);
     }

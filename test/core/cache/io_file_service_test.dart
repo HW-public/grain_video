@@ -38,4 +38,20 @@ void main() {
       throwsA(isA<SocketException>()),
     );
   });
+
+  test('已搬迁的旧图床域名映射到新域名，保留路径与查询参数', () async {
+    final mapped = IOFileService.normalizeMovedHost(
+      Uri.parse('https://vres.jzxjlj.com/vod1/a.jpg?x=1'),
+    );
+    expect(mapped, Uri.parse('https://vres.crw279.com/vod1/a.jpg?x=1'));
+    final other = Uri.parse('https://img.example.com/a.jpg');
+    expect(IOFileService.normalizeMovedHost(other), other);
+
+    // 已安装旧版插件仍返回旧域名，必须能实际取到图片。
+    final response = await service.get(
+      'https://vres.jzxjlj.com/vod1/vod/cover/20261224/10/17/04/e1bbb9779e7aed6d59cc58c2e144477d.png',
+    );
+    expect(response.statusCode, 200);
+    await response.content.drain<void>();
+  });
 }
