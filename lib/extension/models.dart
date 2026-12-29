@@ -4,6 +4,7 @@ library;
 export 'package:grain_video/extension/bangumi_detail.dart';
 export 'package:grain_video/extension/bangumi_item.dart';
 export 'package:grain_video/extension/episode.dart';
+export 'package:grain_video/extension/play_line.dart';
 export 'package:grain_video/extension/plugin_info.dart';
 export 'package:grain_video/extension/plugin_json.dart';
 export 'package:grain_video/extension/stream_info.dart';

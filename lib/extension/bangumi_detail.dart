@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:html/parser.dart' as html_parser;
 
 import 'package:grain_video/extension/episode.dart';
+import 'package:grain_video/extension/play_line.dart';
 
 /// 条目详情：detail 结果 `{"title","cover","description","episodes":[...]}`。
 class BangumiDetail {
@@ -11,6 +12,7 @@ class BangumiDetail {
     required this.cover,
     required this.description,
     required this.episodes,
+    this.playLines = const [],
   });
 
   /// 解析失败（非法 JSON/非对象）抛 FormatException，由 PluginManager
@@ -30,6 +32,10 @@ class BangumiDetail {
       );
     }
     final list = json['episodes'];
+    final lines = json['playlines'];
+    final playLines = lines is List
+        ? lines.map(PlayLine.fromJson).whereType<PlayLine>().toList()
+        : const <PlayLine>[];
     return BangumiDetail(
       title: json['title'] is String ? json['title'] as String : '',
       cover: json['cover'] is String ? json['cover'] as String : '',
@@ -41,6 +47,7 @@ class BangumiDetail {
       episodes: list is List
           ? list.map(Episode.fromJson).whereType<Episode>().toList()
           : const [],
+      playLines: playLines,
     );
   }
 
@@ -48,6 +55,9 @@ class BangumiDetail {
   final String cover;
   final String description;
   final List<Episode> episodes;
+
+  /// 全部播放线路（首条即默认线路，episodes 与其保持一致）。
+  final List<PlayLine> playLines;
 
   @override
   String toString() => 'BangumiDetail($title, ${episodes.length} 集)';
