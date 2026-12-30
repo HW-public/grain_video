@@ -37,7 +37,7 @@ class MePortraitBody extends ConsumerWidget {
         pad,
         compact ? 12 : 16,
         pad,
-        AppBottomNav.totalHeight,
+        AppBottomNav.reserveHeight(context),
       ),
       children: [
         const _Header(),

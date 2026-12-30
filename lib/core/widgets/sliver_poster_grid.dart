@@ -77,6 +77,7 @@ class _SliverPosterGridState extends State<SliverPosterGrid> {
           final cardWidth = PosterGrid.cardWidth(
             constraints.crossAxisExtent,
             columns,
+            gap: widget.crossAxisSpacing,
           );
           final scaler = MediaQuery.textScalerOf(context);
           final heights = <double>[

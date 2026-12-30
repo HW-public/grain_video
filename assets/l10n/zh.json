@@ -80,9 +80,7 @@
     "failed": "搜索失败，请稍后重试",
     "noPlugins": "还没有安装插件，先去扩展页导入吧",
     "empty": "没有找到相关结果",
-    "emptyHint": "换个关键词试试",
-    "sourceHint": "在「{name}」中搜索…",
-    "noResult": "「{keyword}」没有结果"
+    "emptyHint": "换个关键词试试"
   },
   "home": {
     "continueWatching": "继续观看",
@@ -92,8 +90,10 @@
     "followAlertTitle": "追更提醒",
     "followUpdate": "《{title}》在「{source}」更新至第 {episode} 集",
     "followGo": "去围观 ›",
-    "recentUpdates": "最近更新",
-    "more": "更多 ›",
+    "tabRecommend": "推荐",
+    "tabMovie": "电影",
+    "tabVariety": "综艺",
+    "feedEmpty": "这个分类暂时没有内容",
     "noPlugins": "还没有安装插件",
     "goExtensions": "去扩展页安装",
     "updateBadge": "有更新"

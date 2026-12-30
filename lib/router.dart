@@ -34,7 +34,6 @@ GoRouter buildAppRouter({String? initialLocation}) {
           StatefulShellBranch(routes: meRoutes),
         ],
       ),
-      ...sourceRoutes,
       ...playerRoutes,
       ...extensionsRoutes,
       ...meSubRoutes,

@@ -5,7 +5,7 @@ import 'package:material_ui/material_ui.dart';
 /// 播放器视频区。tag 为空时原样返回（无封面/降级场景零成本）。
 ///
 /// tag 由入口页自行加前缀保证同屏唯一（同一封面可能同时出现在
-/// 首页轮播和「最近更新」里，裸 cover URL 做 tag 会撞车）。
+/// 首页轮播和分类聚合网格里，裸 cover URL 做 tag 会撞车）。
 class HeroCover extends StatelessWidget {
   const HeroCover({super.key, required this.tag, required this.child});
 

@@ -15,7 +15,8 @@ export 'package:grain_video/extension/plugin_entry.dart';
 import 'package:grain_video/core/constants/log_tags.dart';
 
 /// 插件管理器：装载沙箱默认全开（fuel 单次调用上限），
-/// UI 层只读 [state] 与调用 [callLatest]/[callSearch]，不直接接触 wasm 文件。
+/// UI 层只读 [state] 与调用 [callLatest]/[callCategory]/[callSearch]，
+/// 不直接接触 wasm 文件。
 ///
 /// 装载目录：默认应用支持目录下的 `plugins/`（不存在时空表，不报错）；
 /// 可用 [load] 的 [dir] 参数指向其他目录（调试/测试）。
@@ -349,7 +350,7 @@ class PluginManager extends Notifier<List<PluginEntry>> {
   ///
   /// `setGuestCallBudget` 走 frb 的 **同步** FFI，且引擎侧要拿实例锁；
   /// 当同一实例正在 worker 线程上跑 guest 调用（`callLatest` 与
-  /// `callSearch` 并发，如首页多源 + 源主页）时，主 isolate 调它会一直等锁
+  /// `callSearch` 并发，如首页多源并发调用）时，主 isolate 调它会一直等锁
   /// —— 真机 2026-12-13 表现为点按 5s 无响应、系统弹「应用无响应」(ANR)，
   /// 主线程栈停在 `grain_wasm_instance_id_set_epoch_deadline_ticks`。
   ///
@@ -370,6 +371,9 @@ class PluginManager extends Notifier<List<PluginEntry>> {
     });
   }
 
+  /// 是否实现了分类入口（WASM 插件导出 `category`；声明式规则源不支持）。
+  bool supportsCategory(PluginEntry entry) => entry.provider.supportsCategory;
+
   Future<List<BangumiItem>> callSearch(
     PluginEntry entry,
     String keyword, {
@@ -378,6 +382,37 @@ class PluginManager extends Notifier<List<PluginEntry>> {
     return _guard(entry, 'callSearch', () async {
       final raw = await entry.provider.callSearch(keyword, timeout: timeout);
       return BangumiItem.parseJson(await decodePluginJsonAsync(raw));
+    });
+  }
+
+  /// 调插件 category 第一页；未实现该导出或该分类的源抛插件域异常。
+  ///
+  /// 部分插件对未知分类返回 `Ok({"code":"plugin","message":"unknown category: ..."})`
+  /// 普通对象（不是错误信封），语义等同「该源不支持此分类」→ 返回空表。
+  Future<List<BangumiItem>> callCategory(
+    PluginEntry entry,
+    String category,
+    int page, {
+    Duration timeout = defaultTimeout,
+  }) async {
+    return _guard(entry, 'callCategory', () async {
+      final raw = await entry.provider.callCategory(
+        category,
+        page,
+        timeout: timeout,
+      );
+      final decoded = await decodePluginJsonAsync(raw);
+      if (decoded is Map &&
+          decoded['code'] == 'plugin' &&
+          decoded['message'] is String &&
+          (decoded['message'] as String).contains('unknown category')) {
+        AppLogger.i(
+          LogTag.plugin,
+          'callCategory unsupported: ${entry.info.package} "$category"',
+        );
+        return const [];
+      }
+      return BangumiItem.parseJson(decoded);
     });
   }
 

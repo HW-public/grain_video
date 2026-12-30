@@ -15,12 +15,9 @@ abstract final class HeroTagPrefixes {
   /// 首页「继续观看」`cw:{sourcePackage}:{cover}`。
   static const continueWatching = 'cw:';
 
-  /// 首页「最新」`ml:{package}:{cover}`。
+  /// 首页聚合流 `ml:{package}:{cover}`（推荐 / 电影 / 综艺共用）。
   static const latest = 'ml:';
 
   /// 搜索结果 `sr:{package}:{cover}`。
   static const search = 'sr:';
-
-  /// 源主页 `sp:{package}:{cover}`。
-  static const source = 'sp:';
 }

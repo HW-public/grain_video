@@ -7,11 +7,9 @@ import 'package:grain_video/extension/models.dart';
 import 'package:grain_video/extension/plugin_manager.dart';
 import 'package:grain_video/core/constants/log_tags.dart';
 import 'package:grain_video/features/search/providers/search_hit.dart';
-import 'package:grain_video/features/search/providers/source_latest.dart';
 
 export 'package:grain_video/features/search/providers/search_hit.dart';
 export 'package:grain_video/features/search/providers/search_history_notifier.dart';
-export 'package:grain_video/features/search/providers/source_latest.dart';
 
 /// 搜索页状态编排。
 ///
@@ -111,25 +109,4 @@ final searchResultsProvider = FutureProvider.autoDispose
         throw firstError ?? StateError('all plugins failed for "$keyword"');
       }
       return [for (final g in groups) ...g];
-    });
-
-final sourceLatestProvider =
-    AsyncNotifierProvider.family<SourceLatest, List<BangumiItem>, String>(
-      (package) => SourceLatest(package),
-    );
-
-/// 源主页：只搜单个插件。
-final sourceSearchProvider =
-    FutureProvider.family<
-      List<BangumiItem>,
-      ({String keyword, String package})
-    >((ref, arg) async {
-      final entry = ref
-          .watch(pluginManagerProvider)
-          .where((e) => e.info.package == arg.package)
-          .firstOrNull;
-      if (entry == null) return const [];
-      return ref
-          .read(pluginManagerProvider.notifier)
-          .callSearch(entry, arg.keyword);
     });

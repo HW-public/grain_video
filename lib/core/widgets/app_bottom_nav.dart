@@ -3,12 +3,17 @@ import 'dart:math' as math;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_i18n/flutter_i18n.dart';
 
+import 'package:grain_video/core/layout/breakpoints.dart';
+
 /// 共享底部导航：悬浮胶囊栏 + 选中底托交叉缩放（首页 / 搜索 / 我的）。
 ///
 /// 由 [HeHeAppShell] 统一挂载（三 tab 共用单个，切换不重建），
 /// 切 tab 回调走 [onSelect]（shell 转 goBranch）。
 /// 切 tab 时旧槽位底托以中心横向收缩淡出，
 /// 新槽位底托同时以中心横向放大淡入，图标与文字同步变色回弹。
+///
+/// 尺寸按设计稿分两档：手机 288×64（槽宽 96、底托 84×52 rx16、图标 22、文字 11）；
+/// 平板竖屏 480×72（槽宽 160、底托 148×56 rx18、图标 24、文字 12，见 428:143）。
 class AppBottomNav extends StatefulWidget {
   const AppBottomNav({
     super.key,
@@ -19,8 +24,18 @@ class AppBottomNav extends StatefulWidget {
   final int currentIndex;
   final ValueChanged<int> onSelect;
 
-  /// 栏高 64 + 底部悬浮间距 8：页面开启 extendBody 时用于预留底部滚动空间。
+  /// 手机栏高 64 + 底部悬浮间距 8：页面开启 extendBody 时用于预留底部滚动空间。
   static const totalHeight = 72.0;
+
+  /// 平板竖屏栏高 72 + 底部悬浮间距 8。
+  static const tabletTotalHeight = 80.0;
+
+  /// 当前窗口需要为底导预留的底部滚动空间；左侧导航形态没有底导，返回 0。
+  static double reserveHeight(BuildContext context) {
+    final size = MediaQuery.sizeOf(context);
+    if (Breakpoints.usesSideNav(size)) return 0;
+    return Breakpoints.isHandset(size) ? totalHeight : tabletTotalHeight;
+  }
 
   static const _icons = [
     Icons.home_outlined,
@@ -78,14 +93,16 @@ class _AppBottomNavState extends State<AppBottomNav>
     required int index,
     required double slotWidth,
     required Color color,
+    required double radius,
+    required double inset,
     double scaleX = 1,
     double opacity = 1,
   }) {
     return Positioned(
       key: key,
       left: index * slotWidth + 6,
-      top: 6,
-      bottom: 6,
+      top: inset,
+      bottom: inset,
       width: slotWidth - 12,
       child: Opacity(
         opacity: opacity,
@@ -94,7 +111,7 @@ class _AppBottomNavState extends State<AppBottomNav>
           child: DecoratedBox(
             decoration: BoxDecoration(
               color: color,
-              borderRadius: BorderRadius.circular(16),
+              borderRadius: BorderRadius.circular(radius),
             ),
           ),
         ),
@@ -106,8 +123,16 @@ class _AppBottomNavState extends State<AppBottomNav>
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     final isDark = cs.brightness == Brightness.dark;
+    final tablet = !Breakpoints.isHandset(MediaQuery.sizeOf(context));
+    // 手机 288×64（槽宽 96）→ 平板竖屏 480×72（槽宽 160，见 428:143）。
+    final barHeight = tablet ? 72.0 : 64.0;
+    final maxSlotWidth = tablet ? 160.0 : 96.0;
+    final indicatorRadius = tablet ? 18.0 : 16.0;
+    final indicatorInset = tablet ? 8.0 : 6.0;
+    final iconSize = tablet ? 24.0 : 22.0;
+    final labelSize = tablet ? 12.0 : 11.0;
     final slotWidth = math.min(
-      96.0,
+      maxSlotWidth,
       (MediaQuery.sizeOf(context).width - 32) / AppBottomNav._icons.length,
     );
     final pillColor = cs.primary.withValues(alpha: isDark ? 0.24 : 0.14);
@@ -117,7 +142,7 @@ class _AppBottomNavState extends State<AppBottomNav>
         heightFactor: 1,
         child: Container(
           width: slotWidth * AppBottomNav._icons.length,
-          height: 64,
+          height: barHeight,
           decoration: BoxDecoration(
             color: cs.surface,
             borderRadius: BorderRadius.circular(24),
@@ -143,6 +168,8 @@ class _AppBottomNavState extends State<AppBottomNav>
                       index: _previousIndex,
                       slotWidth: slotWidth,
                       color: pillColor,
+                      radius: indicatorRadius,
+                      inset: indicatorInset,
                       scaleX: 1 - Curves.easeInOut.transform(t),
                       opacity: 1 - Curves.easeInOut.transform(t),
                     ),
@@ -151,6 +178,8 @@ class _AppBottomNavState extends State<AppBottomNav>
                       index: widget.currentIndex,
                       slotWidth: slotWidth,
                       color: pillColor,
+                      radius: indicatorRadius,
+                      inset: indicatorInset,
                       scaleX: Curves.easeOut.transform(t),
                       opacity: Curves.easeOut.transform(t),
                     ),
@@ -160,6 +189,8 @@ class _AppBottomNavState extends State<AppBottomNav>
                       index: widget.currentIndex,
                       slotWidth: slotWidth,
                       color: pillColor,
+                      radius: indicatorRadius,
+                      inset: indicatorInset,
                     ),
                   Row(
                     children: [
@@ -174,6 +205,8 @@ class _AppBottomNavState extends State<AppBottomNav>
                               AppBottomNav._labelKeys[i],
                             ),
                             selected: i == widget.currentIndex,
+                            iconSize: iconSize,
+                            labelSize: labelSize,
                             onTap: () => widget.onSelect(i),
                           ),
                         ),
@@ -189,7 +222,7 @@ class _AppBottomNavState extends State<AppBottomNav>
   }
 }
 
-/// 单个导航项：图标 22 在上、标签 11 在下；整列可点。
+/// 单个导航项：图标在上、标签在下；整列可点。
 /// 无水波纹遮挡，选中即切实心图标并快速回弹放大。
 class _NavItem extends StatelessWidget {
   const _NavItem({
@@ -197,6 +230,8 @@ class _NavItem extends StatelessWidget {
     required this.selectedIcon,
     required this.label,
     required this.selected,
+    required this.iconSize,
+    required this.labelSize,
     required this.onTap,
   });
 
@@ -204,6 +239,8 @@ class _NavItem extends StatelessWidget {
   final IconData selectedIcon;
   final String label;
   final bool selected;
+  final double iconSize;
+  final double labelSize;
   final VoidCallback onTap;
 
   @override
@@ -233,7 +270,7 @@ class _NavItem extends StatelessWidget {
                   scale: selected ? 0.88 + 0.12 * t : 1.0,
                   child: Icon(
                     selected ? selectedIcon : icon,
-                    size: 22,
+                    size: iconSize,
                     color: color,
                   ),
                 ),
@@ -241,7 +278,7 @@ class _NavItem extends StatelessWidget {
                 Text(
                   label,
                   style: TextStyle(
-                    fontSize: 11,
+                    fontSize: labelSize,
                     height: 1.1,
                     fontWeight: FontWeight.lerp(
                       FontWeight.w400,

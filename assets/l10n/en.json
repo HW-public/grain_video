@@ -80,9 +80,7 @@
     "failed": "Search failed, please retry later",
     "noPlugins": "No plugins installed. Import one from Extensions.",
     "empty": "No results found",
-    "emptyHint": "Try another keyword",
-    "sourceHint": "Search in “{name}”…",
-    "noResult": "No results for “{keyword}”"
+    "emptyHint": "Try another keyword"
   },
   "home": {
     "continueWatching": "Continue watching",
@@ -92,8 +90,10 @@
     "followAlertTitle": "Update alerts",
     "followUpdate": "{title} updated to ep. {episode} on {source}",
     "followGo": "Check it out ›",
-    "recentUpdates": "Latest updates",
-    "more": "More ›",
+    "tabRecommend": "Recommend",
+    "tabMovie": "Movies",
+    "tabVariety": "Variety",
+    "feedEmpty": "Nothing in this category yet",
     "noPlugins": "No plugins installed",
     "goExtensions": "Go to Extensions",
     "updateBadge": "New episodes"

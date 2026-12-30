@@ -14,15 +14,19 @@ import 'package:grain_video/core/widgets/hero_cover.dart';
 import 'package:grain_video/core/widgets/skeleton_pulse.dart';
 import 'package:grain_video/core/widgets/skeleton_box.dart';
 import 'package:grain_video/data/db/database.dart';
+import 'package:grain_video/features/home/home_layout.dart';
 import 'package:grain_video/features/home/providers/home_providers.dart';
 import 'package:grain_video/features/home/widgets/section_error.dart';
 import 'package:grain_video/core/constants/hero_tags.dart';
 import 'package:grain_video/core/constants/route_queries.dart';
 
-/// 「继续观看」hero 大卡（设计稿 4:31 / 节点 5:34，帧 390×844 坐标系）：
-/// 纯色主色圆角大卡（高184/圆角24），左上标签+标题+上次看到+进度条，
-/// 右侧 52 白圆播放钮；多条历史轮播，卡下居中指示点；
+/// 「继续观看」hero 大卡（设计稿四端首页帧 4:31 / 286:4 / 286:906 / 286:540）：
+/// 纯色主色圆角大卡（圆角24），左上标签+标题+上次看到+进度条，
+/// 右侧白圆播放钮；多条历史轮播，卡下居中指示点；
 /// 无历史显示占位提醒卡（用户拍板：帧未画空态，占位保留 hero 位）。
+///
+/// 尺寸随首页布局档位（见 [HomeLayout]）：手机 168 高 / 内边距 12，
+/// 平板竖屏 184 / 16，平板横屏 168 / 12，桌面 320 / 24，字号与播放钮同步放大。
 class ContinueWatchingSection extends ConsumerStatefulWidget {
   const ContinueWatchingSection({super.key});
 
@@ -33,8 +37,6 @@ class ContinueWatchingSection extends ConsumerStatefulWidget {
 
 class _ContinueWatchingSectionState
     extends ConsumerState<ContinueWatchingSection> {
-  /// 卡片高度（2026-12-04 改版：模糊封面玻璃卡 + 紧凑信息区，184→168）。
-  static const double _cardHeight = 168;
   // 用户拍板（2026-11-24）：收窄到 3，预览性质不占屏。
   static const int _maxPages = 3;
 
@@ -51,6 +53,7 @@ class _ContinueWatchingSectionState
   Widget build(BuildContext context) {
     final value = ref.watch(recentWatchProvider);
     final follows = ref.watch(followsProvider).value ?? const <Follow>[];
+    final layout = HomeLayout.of(context);
     // 有更新的追番：总集数 > 已看到集数。
     final updated = follows
         .where((f) => f.totalEpisode > 0 && f.totalEpisode > f.currentEpisode)
@@ -59,15 +62,15 @@ class _ContinueWatchingSectionState
       data: (history) {
         final heroItems = _compose(history, updated);
         if (heroItems.isEmpty) {
-          return const Padding(
-            padding: EdgeInsets.symmetric(horizontal: AppTokens.space4),
-            child: _EmptyHeroCard(),
+          return Padding(
+            padding: layout.horizontalPadding,
+            child: _EmptyHeroCard(layout: layout),
           );
         }
         return Column(
           children: [
             SizedBox(
-              height: _cardHeight,
+              height: layout.heroHeight,
               child: PageView.builder(
                 controller: _controller,
                 onPageChanged: (i) => setState(() => _page = i),
@@ -75,10 +78,8 @@ class _ContinueWatchingSectionState
                 // 每页独立重绘边界：模糊底 + saveLayer 不随相邻页/父级重绘。
                 itemBuilder: (context, i) => RepaintBoundary(
                   child: Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: AppTokens.space4,
-                    ),
-                    child: _HeroCard(item: heroItems[i]),
+                    padding: layout.horizontalPadding,
+                    child: _HeroCard(item: heroItems[i], layout: layout),
                   ),
                 ),
               ),
@@ -89,10 +90,10 @@ class _ContinueWatchingSectionState
         );
       },
       // 骨架屏占位（帧 86:213 范式）：与 hero 大卡同形。
-      loading: () => const SkeletonPulse(
+      loading: () => SkeletonPulse(
         child: Padding(
-          padding: EdgeInsets.symmetric(horizontal: AppTokens.space4),
-          child: SkeletonBox(height: _cardHeight, radius: 24),
+          padding: layout.horizontalPadding,
+          child: SkeletonBox(height: layout.heroHeight, radius: 24),
         ),
       ),
       error: (error, _) => SectionError(
@@ -176,16 +177,17 @@ class _HeroItem {
 }
 
 class _HeroCard extends StatelessWidget {
-  const _HeroCard({required this.item});
+  const _HeroCard({required this.item, required this.layout});
 
   final _HeroItem item;
+  final HomeLayout layout;
 
   static const double _radius = 24;
-  static const double _innerPad = 12;
 
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
+    final innerPad = layout.heroInnerPad;
     final durationMs = item.durationMs;
     final hasProgress = durationMs > 0;
     final progress = hasProgress
@@ -211,11 +213,11 @@ class _HeroCard extends StatelessWidget {
         borderRadius: BorderRadius.circular(_radius),
         child: LayoutBuilder(
           builder: (context, box) {
-            final innerH = box.maxHeight - _innerPad * 2;
+            final innerH = box.maxHeight - innerPad * 2;
             final posterW = innerH * 2 / 3;
             // 右列可用宽：卡宽 - 内边距 - 海报 - 间距。FittedBox 的子树
             // 拿不到有界宽高，需显式给宽才能保留「时间行两端对齐」。
-            final infoW = box.maxWidth - _innerPad * 2 - posterW - 14;
+            final infoW = box.maxWidth - innerPad * 2 - posterW - 14;
             return ClipRRect(
               borderRadius: BorderRadius.circular(_radius),
               child: Stack(
@@ -263,7 +265,7 @@ class _HeroCard extends StatelessWidget {
                     ),
                   ],
                   Padding(
-                    padding: const EdgeInsets.all(_innerPad),
+                    padding: EdgeInsets.all(innerPad),
                     child: Row(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
@@ -332,6 +334,7 @@ class _HeroCard extends StatelessWidget {
                                           color: Colors.white.withValues(
                                             alpha: 0.90,
                                           ),
+                                          fontSize: layout.heroChipSize,
                                         ),
                                       ),
                                       if (item.hasUpdate) ...[
@@ -345,8 +348,8 @@ class _HeroCard extends StatelessWidget {
                                     item.title,
                                     maxLines: 2,
                                     overflow: TextOverflow.ellipsis,
-                                    style: const TextStyle(
-                                      fontSize: 16,
+                                    style: TextStyle(
+                                      fontSize: layout.heroTitleSize,
                                       fontWeight: FontWeight.w700,
                                       color: Colors.white,
                                       height: 1.2,
@@ -360,7 +363,7 @@ class _HeroCard extends StatelessWidget {
                                           '${_formatMs(item.positionMs)} / '
                                           '${_formatMs(durationMs)}',
                                           style: TextStyle(
-                                            fontSize: 11,
+                                            fontSize: layout.heroSubSize,
                                             color: Colors.white.withValues(
                                               alpha: 0.70,
                                             ),
@@ -368,15 +371,15 @@ class _HeroCard extends StatelessWidget {
                                         ),
                                       const Spacer(),
                                       Container(
-                                        width: 32,
-                                        height: 32,
+                                        width: layout.heroPlaySize,
+                                        height: layout.heroPlaySize,
                                         decoration: const BoxDecoration(
                                           color: Colors.white,
                                           shape: BoxShape.circle,
                                         ),
                                         child: Icon(
                                           Icons.play_arrow,
-                                          size: 18,
+                                          size: layout.heroPlayIconSize,
                                           color: cs.primary,
                                         ),
                                       ),
@@ -429,7 +432,9 @@ class _HeroCard extends StatelessWidget {
 /// 无观看历史的占位 hero（用户拍板 2026-11-20）：同款薄荷大卡，
 /// 居中白色提醒文案，点按去搜索页挑内容。
 class _EmptyHeroCard extends StatelessWidget {
-  const _EmptyHeroCard();
+  const _EmptyHeroCard({required this.layout});
+
+  final HomeLayout layout;
 
   @override
   Widget build(BuildContext context) {
@@ -442,7 +447,7 @@ class _EmptyHeroCard extends StatelessWidget {
         onTap: () => context.go(AppRoutes.search),
         borderRadius: BorderRadius.circular(24),
         child: Ink(
-          height: _ContinueWatchingSectionState._cardHeight,
+          height: layout.heroHeight,
           // 与有封面的玻璃卡同一视觉语言：主题色→深一档渐变。
           decoration: BoxDecoration(
             gradient: LinearGradient(
@@ -459,7 +464,7 @@ class _EmptyHeroCard extends StatelessWidget {
                 Text(
                   FlutterI18n.translate(context, 'home.continueEmpty'),
                   style: TextStyle(
-                    fontSize: 15,
+                    fontSize: layout.heroEmptyTitleSize,
                     fontWeight: FontWeight.w600,
                     color: cs.onPrimary,
                   ),
@@ -468,7 +473,7 @@ class _EmptyHeroCard extends StatelessWidget {
                 Text(
                   FlutterI18n.translate(context, 'home.continueEmptyHint'),
                   style: TextStyle(
-                    fontSize: 12,
+                    fontSize: layout.heroEmptyHintSize,
                     color: cs.onPrimary.withValues(alpha: 0.80),
                   ),
                 ),
@@ -510,10 +515,15 @@ class _UpdateBadge extends ConsumerWidget {
 /// 「继续观看 · 第N集」标签（帧 5:34：10/600 白95%，纯文字无底）。
 /// 颜色由父卡按有无封面下发（[color]）。
 class _ContinueChip extends StatelessWidget {
-  const _ContinueChip({required this.episodeTitle, required this.color});
+  const _ContinueChip({
+    required this.episodeTitle,
+    required this.color,
+    required this.fontSize,
+  });
 
   final String episodeTitle;
   final Color color;
+  final double fontSize;
 
   @override
   Widget build(BuildContext context) {
@@ -523,7 +533,11 @@ class _ContinueChip extends StatelessWidget {
       text,
       maxLines: 1,
       overflow: TextOverflow.ellipsis,
-      style: TextStyle(fontSize: 10, fontWeight: FontWeight.w600, color: color),
+      style: TextStyle(
+        fontSize: fontSize,
+        fontWeight: FontWeight.w600,
+        color: color,
+      ),
     );
   }
 }

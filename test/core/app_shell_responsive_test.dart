@@ -171,11 +171,38 @@ void main() {
       Size(320, 568), // 窄屏小屏
       Size(390, 844), // 手机
       Size(768, 1024), // 平板竖屏
+      Size(834, 1194), // iPad 竖屏设计帧
       Size(1024, 768), // 平板横屏
+      Size(1194, 834), // iPad 横屏设计帧
+      Size(1200, 800), // 桌面阈值
       Size(1440, 900), // 桌面
     ]) {
       await pumpAt(tester, size);
       expect(tester.takeException(), isNull, reason: '$size 出现布局异常');
     }
+  });
+
+  testWidgets('平板竖屏底栏 480×72（对齐 428:143），手机 288×64', (tester) async {
+    await pumpAt(tester, const Size(768, 1024));
+    final tabletPill = tester.getSize(
+      find
+          .descendant(
+            of: find.byType(AppBottomNav),
+            matching: find.byType(Container),
+          )
+          .first,
+    );
+    expect(tabletPill, const Size(480, 72));
+
+    await pumpAt(tester, const Size(390, 844));
+    final phonePill = tester.getSize(
+      find
+          .descendant(
+            of: find.byType(AppBottomNav),
+            matching: find.byType(Container),
+          )
+          .first,
+    );
+    expect(phonePill, const Size(288, 64));
   });
 }

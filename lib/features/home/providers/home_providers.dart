@@ -31,7 +31,7 @@ final followsProvider = FutureProvider<List<Follow>>((ref) async {
   return repo.list(sourcePackages: installed);
 });
 
-/// 单个源的 latest 第一页：首页「最近更新」按扩展独立加载的数据单元。
+/// 单个源的 latest 第一页：首页「推荐」Tab 跨扩展聚合流按源独立加载的数据单元。
 ///
 /// 每个已装扩展各持一个实例——加载互不阻塞、失败互不牵连，慢源不会再
 /// 拖住首屏；每源只拉第一页（懒加载，不做无限翻页）。
@@ -41,6 +41,10 @@ final followsProvider = FutureProvider<List<Follow>>((ref) async {
 /// 不释放的代价可控——每源仅第一页（≤12 条），且源被卸载时 `select` 会切到
 /// null 并清空列表。只 select 该包名对应的条目：其它插件的装/卸/改不再让
 /// 全部源一起重算（K-11 的真实收益在 select，不在 autoDispose）。
+/// 不自动重试：失败由聚合层单源跳过或页面手动刷新/重试处理。
+/// riverpod 3 默认对失败 FutureProvider 指数退避重试 10 次，会拖住聚合流。
+Duration? _noRetry(int retryCount, Object error) => null;
+
 final pluginLatestProvider = FutureProvider.family<List<BangumiItem>, String>((
   ref,
   package,
@@ -57,7 +61,7 @@ final pluginLatestProvider = FutureProvider.family<List<BangumiItem>, String>((
   // 每源单独留痕：「首页少了某个扩展」要能分清是没拉到还是没渲染。
   AppLogger.i(LogTag.home, 'latest $package=${items.length}');
   return items;
-});
+}, retry: _noRetry);
 
 /// 追更新鲜化（每会话一次）：后台静默刷新追番条目的总集数。
 /// 「有更新」徽标依赖 follows.totalEpisode——此前只在播放时更新，

@@ -253,7 +253,7 @@ class _HistoryViewState extends ConsumerState<_HistoryView> {
     ];
     if (widget.scrollable) {
       return ListView(
-        padding: const EdgeInsets.only(bottom: AppBottomNav.totalHeight),
+        padding: EdgeInsets.only(bottom: AppBottomNav.reserveHeight(context)),
         children: children,
       );
     }
@@ -446,11 +446,11 @@ class _ResultView extends ConsumerWidget {
                             columns;
                         return MasonryGridView.count(
                           // 底部预留悬浮底导高度：末行可滚到底栏上方，滚动时内容从底栏下穿过。
-                          padding: const EdgeInsets.fromLTRB(
+                          padding: EdgeInsets.fromLTRB(
                             padding,
                             9,
                             padding,
-                            AppBottomNav.totalHeight,
+                            AppBottomNav.reserveHeight(context),
                           ),
                           crossAxisCount: columns,
                           mainAxisSpacing: 15,

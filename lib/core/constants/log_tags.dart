@@ -10,7 +10,6 @@ abstract final class LogTag {
   static const extensions = 'extensions';
   static const me = 'me';
   static const startup = 'startup';
-  static const source = 'source';
   static const flutter = 'flutter';
   static const async = 'async';
   static const proxy = 'proxy';

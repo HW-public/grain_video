@@ -49,6 +49,9 @@ abstract final class PosterGrid {
   static int columns(double availableWidth) =>
       math.max(2, (availableWidth / targetCardWidth).floor());
 
-  static double cardWidth(double availableWidth, int columns) =>
-      (availableWidth - gap * (columns - 1)) / columns;
+  static double cardWidth(
+    double availableWidth,
+    int columns, {
+    double gap = PosterGrid.gap,
+  }) => (availableWidth - gap * (columns - 1)) / columns;
 }

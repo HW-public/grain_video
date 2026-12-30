@@ -6,7 +6,6 @@
 abstract final class AppRoutes {
   static const home = '/';
   static const search = '/search';
-  static const source = '/source';
   static const downloads = '/downloads';
 
   /// 播放页（详情页已并入本页：视频 + 条目信息/选集/简介）。
