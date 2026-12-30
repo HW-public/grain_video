@@ -7,7 +7,9 @@ import 'package:grain_video/data/db/database.dart';
 import 'package:grain_video/data/db/database_provider.dart';
 
 /// 判断一条历史是否对应当前选集。URL 最可靠；跨线路时用集序号，
-/// 旧数据没有序号才退回可解析集号或当前列表中唯一的标题。
+/// 旧数据没有序号才退回当前列表中唯一的标题或两边一致的明确集号。
+/// 集号比较两侧标题的解析结果，不默认「集号 == 下标 + 1」，避免列表含
+/// 预告/第 0 集等偏移项时把相邻集误并到同一行。
 bool episodeHistoryMatches(
   WatchHistory h, {
   required String episodeUrl,
@@ -19,10 +21,13 @@ bool episodeHistoryMatches(
   if (episodeIndex < 0) return false;
   if (h.episodeIndex == episodeIndex) return true;
   if (h.episodeIndex >= 0) return false;
+  final legacyNumber = legacyHistoryEpisodeNumber(h.episodeTitle);
   return (episodeTitleUnique &&
           episodeTitle.isNotEmpty &&
           h.episodeTitle == episodeTitle) ||
-      legacyHistoryEpisodeNumber(h.episodeTitle) == episodeIndex + 1;
+      (legacyNumber != null &&
+          legacyNumber > 0 &&
+          legacyNumber == legacyHistoryEpisodeNumber(episodeTitle));
 }
 
 /// 当前选集对应的最新一条历史；没有可确认记录时返回 null。

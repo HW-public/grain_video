@@ -158,6 +158,61 @@ void main() {
     expect(rows.where((r) => r.episodeTitle == '正片'), hasLength(2));
   });
 
+  test('旧记录无集序号：列表含预告/下标偏移时不按「下标+1」误并', () async {
+    await history.saveProgress(
+      sourcePackage: 'pkg',
+      bangumiUrl: 'bg',
+      title: '番',
+      episodeUrl: 'old-ep1',
+      episodeTitle: '第01集',
+      positionMs: 5000,
+      durationMs: 60000,
+    );
+    await history.saveProgress(
+      sourcePackage: 'pkg',
+      bangumiUrl: 'bg',
+      title: '番',
+      episodeUrl: 'old-ep2',
+      episodeTitle: '第02集',
+      positionMs: 6000,
+      durationMs: 60000,
+    );
+
+    // 当前线路第 0 项是预告：第 1 集落在下标 1，第 2 集落在下标 2。
+    await history.saveProgress(
+      sourcePackage: 'pkg',
+      bangumiUrl: 'bg',
+      title: '番',
+      episodeUrl: 'new-trailer',
+      episodeTitle: '预告',
+      episodeIndex: 0,
+      positionMs: 3000,
+      durationMs: 30000,
+    );
+    var rows = await history.recent();
+    expect(rows, hasLength(3));
+    expect(rows.singleWhere((r) => r.episodeUrl == 'old-ep1').positionMs, 5000);
+
+    // 下标 1 的第 1 话只能认领第 01 集旧记录，不能认领「集号 == 下标+1 == 2」的第 02 集。
+    await history.saveProgress(
+      sourcePackage: 'pkg',
+      bangumiUrl: 'bg',
+      title: '番',
+      episodeUrl: 'new-line-ep1',
+      episodeTitle: '第1话',
+      episodeIndex: 1,
+      positionMs: 8000,
+      durationMs: 60000,
+    );
+    rows = await history.recent();
+    expect(rows, hasLength(3));
+    expect(rows.any((r) => r.episodeUrl == 'old-ep1'), isFalse);
+    final merged = rows.singleWhere((r) => r.episodeUrl == 'new-line-ep1');
+    expect(merged.episodeIndex, 1);
+    expect(merged.positionMs, 8000);
+    expect(rows.singleWhere((r) => r.episodeUrl == 'old-ep2').positionMs, 6000);
+  });
+
   test('收藏 remove 幂等，且不会把已删条目复活', () async {
     expect(
       await favorites.toggle(sourcePackage: 'p', bangumiUrl: 'u', title: '番'),

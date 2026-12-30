@@ -256,9 +256,9 @@ class _PlayerPortraitBodyState extends ConsumerState<PlayerPortraitBody> {
     final state = ref.watch(playerControllerProvider);
     final args = state.args;
     final bangumi = BangumiRef(src: args.src, url: args.bangumi);
-    final history =
-        ref.watch(bangumiHistoryProvider(bangumi)).value ?? const [];
-    final progressMap = episodeProgressFor(history, state.episodes);
+    final progressMap = ref.watch(
+      episodeProgressProvider((bangumi: bangumi, episodes: state.episodes)),
+    );
     final episodeTitle = ref
         .read(playerControllerProvider.notifier)
         .currentEpisodeTitle;
