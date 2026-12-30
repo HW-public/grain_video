@@ -43,7 +43,15 @@ class IOFileService extends FileService {
 
   /// 站点已更换资源域名：历史记录/已安装旧版插件里仍存旧绝对 URL，
   /// 发请求前换成新主域；缓存 key 仍用原 URL，不影响已有缓存命中。
-  static const _movedHosts = {'vres.jzxjlj.com': 'vres.crw279.com'};
+  ///
+  /// `fffgood.com` / `pic.feifeixiang.com` 与 `web.feifeiacc.vip` 是同一套
+  /// maccms 后台的镜像池：前两个国内不可达（连接超时 / TLS 被重置），
+  /// 同 `/upload/vod/...` 路径在后者全量可取，故直接改域。
+  static const _movedHosts = {
+    'vres.jzxjlj.com': 'vres.crw279.com',
+    'fffgood.com': 'web.feifeiacc.vip',
+    'pic.feifeixiang.com': 'web.feifeiacc.vip',
+  };
 
   static Uri normalizeMovedHost(Uri uri) {
     final target = _movedHosts[uri.host];
@@ -56,6 +64,8 @@ class IOFileService extends FileService {
   /// 31.13.95.x、157.240.0.x 等 Facebook 网段假地址，真实图床在
   /// 172.247.x / 162.209.x。只对这些域名做交叉验证解析：其它图床维持
   /// 原有「按域名直连」行为，不额外增加解析开销，也不改变 CDN 就近调度。
+  /// 这两个域名现已被 [_movedHosts] 改到 `web.feifeiacc.vip`，保留在此
+  /// 作为「残留直连请求」的兜底。
   static const _poisonedHosts = {'fffgood.com', 'pic.feifeixiang.com'};
 
   /// 本次运行中实际失败的域名（host → 时间）：即便不在已知名单里，

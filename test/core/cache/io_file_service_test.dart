@@ -54,4 +54,24 @@ void main() {
     expect(response.statusCode, 200);
     await response.content.drain<void>();
   });
+
+  test('猴影镜像池的不可达图床改域到 web.feifeiacc.vip，路径原样保留', () async {
+    for (final host in ['fffgood.com', 'pic.feifeixiang.com']) {
+      final mapped = IOFileService.normalizeMovedHost(
+        Uri.parse('https://$host/upload/vod/20260927-1/a.jpg'),
+      );
+      expect(
+        mapped,
+        Uri.parse('https://web.feifeiacc.vip/upload/vod/20260927-1/a.jpg'),
+        reason: host,
+      );
+    }
+
+    // 同路径在镜像域名上确实能取到真实封面。
+    final response = await service.get(
+      'https://fffgood.com/upload/vod/20260927-1/c235a3799fdcd7c64694cb4d1a2a7ef0.jpg',
+    );
+    expect(response.statusCode, 200);
+    await response.content.drain<void>();
+  });
 }
