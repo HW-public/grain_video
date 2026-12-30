@@ -38,12 +38,6 @@ class PluginEntry {
   final SourceProvider provider;
   final PluginInfo info;
 
-  /// 沙箱日志环（仅 WASM 插件有；规则源返回空表）。
-  List<LogEntry> get logs {
-    final p = provider;
-    return p is GrainPlugin ? p.logs : const [];
-  }
-
   /// 类型过滤辅助（bangumi / manga ……）。
   bool get isBangumi => info.type == 'bangumi';
 }

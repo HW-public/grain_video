@@ -9,7 +9,7 @@
 | 文件 | 职责 |
 |---|---|
 | `models.dart` | `PluginInfo`、`BangumiItem`（latest/search）、`BangumiDetail`/`Episode`（detail）、`StreamInfo`（watch 直链+请求头+网络声明） |
-| `plugin_manager.dart` | `PluginManager`（riverpod）：装载/卸载/导入 `.wasm` 沙箱插件与 `.json` 声明式规则源（统一 `SourceProvider`）、调用 latest/search/detail/watch、日志环访问、安装文件名白名单校验 |
+| `plugin_manager.dart` | `PluginManager`（riverpod）：装载/卸载/导入 `.wasm` 沙箱插件与 `.json` 声明式规则源（统一 `SourceProvider`）、调用 latest/search/detail/watch、安装文件名白名单校验 |
 
 ## 宿主沙箱默认配置
 

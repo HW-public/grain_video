@@ -12,13 +12,12 @@ import 'package:grain_video/features/extensions/widgets/plugin_icon.dart';
 /// - 第一行 名称 14/600，类型/语言标签右对齐贴边
 /// - 第二行 站点 · 版本 11.5；有更新时整行变主题色并显示「vA → vB 可更新」
 /// 右侧出「更新」描边药丸；无「设置 ›」入口（配置项随扩展详情页一并取消，
-/// 操作=左滑删除/点按看日志）。
+/// 操作=左滑删除）。
 class PluginTile extends StatefulWidget {
   const PluginTile({
     super.key,
     required this.entry,
     this.release,
-    required this.onTap,
     required this.onUpdate,
   });
 
@@ -26,7 +25,6 @@ class PluginTile extends StatefulWidget {
 
   /// 清单中可更新的 release；null = 已最新。
   final PluginRelease? release;
-  final VoidCallback onTap;
   final Future<void> Function() onUpdate;
 
   @override
@@ -115,122 +113,119 @@ class _PluginTileState extends State<PluginTile> {
       color: cs.surface,
       borderRadius: BorderRadius.circular(AppTokens.radiusCard),
       clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        onTap: widget.onTap,
-        child: Container(
-          height: 64,
-          padding: const EdgeInsets.symmetric(horizontal: AppTokens.space4),
-          child: Row(
-            children: [
-              // 有声明图标就用原站图标，缺失回落到按站点哈希的矢量图标。
-              PluginIcon(
-                iconUrl: entry.info.icon,
-                fallback: _iconFor(entry),
-                size: 40,
-                iconColor: cs.onSurface,
-              ),
-              const SizedBox(width: AppTokens.space3),
-              Expanded(
-                child: Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    // 第一行：名称（可截断）+ 标签右对齐贴卡片右缘。
-                    Row(
-                      children: [
-                        Expanded(
-                          child: Text(
-                            entry.info.name,
-                            style: TextStyle(
-                              fontSize: 14,
-                              fontWeight: FontWeight.w600,
-                              color: cs.onSurface,
-                            ),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
+      child: Container(
+        height: 64,
+        padding: const EdgeInsets.symmetric(horizontal: AppTokens.space4),
+        child: Row(
+          children: [
+            // 有声明图标就用原站图标，缺失回落到按站点哈希的矢量图标。
+            PluginIcon(
+              iconUrl: entry.info.icon,
+              fallback: _iconFor(entry),
+              size: 40,
+              iconColor: cs.onSurface,
+            ),
+            const SizedBox(width: AppTokens.space3),
+            Expanded(
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  // 第一行：名称（可截断）+ 标签右对齐贴卡片右缘。
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          entry.info.name,
+                          style: TextStyle(
+                            fontSize: 14,
+                            fontWeight: FontWeight.w600,
+                            color: cs.onSurface,
                           ),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
                         ),
-                        if (_tags(context).isNotEmpty) ...[
-                          const SizedBox(width: AppTokens.space2),
-                          _TagRow(tags: _tags(context)),
-                        ],
+                      ),
+                      if (_tags(context).isNotEmpty) ...[
+                        const SizedBox(width: AppTokens.space2),
+                        _TagRow(tags: _tags(context)),
                       ],
-                    ),
-                    const SizedBox(height: 2),
-                    // 第二行：站点 · 版本 / 更新提示（左），更新按钮（右）。
-                    // 按钮与标签共用同一条右边线，避免两行右缘参差。
-                    Row(
-                      children: [
-                        Expanded(
-                          child: Text(
-                            pending == null
-                                ? '$_siteLabel · '
-                                      '${_versionLabel(context, entry.info.version)}'
-                                : '$_siteLabel · '
-                                      '${FlutterI18n.translate(context, 'extensions.updatable', translationParams: {'from': PluginUpdater.displayVersion(entry.info.version), 'to': PluginUpdater.displayVersion(pending.version)})}',
-                            style: TextStyle(
-                              fontSize: 11.5,
-                              color: pending == null
-                                  ? cs.onSurface.withValues(alpha: 0.65)
-                                  : cs.primary,
-                            ),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
+                    ],
+                  ),
+                  const SizedBox(height: 2),
+                  // 第二行：站点 · 版本 / 更新提示（左），更新按钮（右）。
+                  // 按钮与标签共用同一条右边线，避免两行右缘参差。
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          pending == null
+                              ? '$_siteLabel · '
+                                    '${_versionLabel(context, entry.info.version)}'
+                              : '$_siteLabel · '
+                                    '${FlutterI18n.translate(context, 'extensions.updatable', translationParams: {'from': PluginUpdater.displayVersion(entry.info.version), 'to': PluginUpdater.displayVersion(pending.version)})}',
+                          style: TextStyle(
+                            fontSize: 11.5,
+                            color: pending == null
+                                ? cs.onSurface.withValues(alpha: 0.65)
+                                : cs.primary,
                           ),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
                         ),
-                        if (pending != null) ...[
-                          const SizedBox(width: AppTokens.space2),
-                          if (_updating)
-                            SizedBox(
-                              width: 24,
-                              height: 24,
-                              child: Center(
-                                child: SizedBox(
-                                  width: 15,
-                                  height: 15,
-                                  child: CircularProgressIndicator(
-                                    strokeWidth: 2,
-                                    color: cs.primary,
-                                  ),
-                                ),
-                              ),
-                            )
-                          else
-                            OutlinedButton(
-                              style: OutlinedButton.styleFrom(
-                                foregroundColor: cs.primary,
-                                side: BorderSide(color: cs.primary, width: 1),
-                                minimumSize: const Size(0, 24),
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 10,
-                                ),
-                                shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(
-                                    AppTokens.radiusChip,
-                                  ),
-                                ),
-                                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                              ),
-                              onPressed: _tapUpdate,
-                              child: Text(
-                                FlutterI18n.translate(
-                                  context,
-                                  'extensions.update',
-                                ),
-                                style: const TextStyle(
-                                  fontSize: 11.5,
-                                  fontWeight: FontWeight.w600,
+                      ),
+                      if (pending != null) ...[
+                        const SizedBox(width: AppTokens.space2),
+                        if (_updating)
+                          SizedBox(
+                            width: 24,
+                            height: 24,
+                            child: Center(
+                              child: SizedBox(
+                                width: 15,
+                                height: 15,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                  color: cs.primary,
                                 ),
                               ),
                             ),
-                        ],
+                          )
+                        else
+                          OutlinedButton(
+                            style: OutlinedButton.styleFrom(
+                              foregroundColor: cs.primary,
+                              side: BorderSide(color: cs.primary, width: 1),
+                              minimumSize: const Size(0, 24),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 10,
+                              ),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(
+                                  AppTokens.radiusChip,
+                                ),
+                              ),
+                              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                            ),
+                            onPressed: _tapUpdate,
+                            child: Text(
+                              FlutterI18n.translate(
+                                context,
+                                'extensions.update',
+                              ),
+                              style: const TextStyle(
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ),
                       ],
-                    ),
-                  ],
-                ),
+                    ],
+                  ),
+                ],
               ),
-            ],
-          ),
+            ),
+          ],
         ),
       ),
     );

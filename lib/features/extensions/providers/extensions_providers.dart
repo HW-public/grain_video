@@ -63,8 +63,6 @@ class ExtensionsController {
     _inFlight[release.package] = future;
     return future;
   }
-
-  List<LogEntry> logsOf(PluginEntry entry) => _manager.logsOf(entry);
 }
 
 final extensionsControllerProvider = Provider<ExtensionsController>(

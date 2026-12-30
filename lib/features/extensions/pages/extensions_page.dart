@@ -8,7 +8,7 @@ import 'package:go_router/go_router.dart';
 import 'package:grain_video/core/exceptions/error_text.dart';
 import 'package:grain_video/core/layout/breakpoints.dart';
 import 'package:grain_video/core/routes.dart';
-import 'package:grain_video/core/services/app_logger.dart' hide LogEntry;
+import 'package:grain_video/core/services/app_logger.dart';
 import 'package:grain_video/core/theme/tokens.dart';
 import 'package:grain_video/core/widgets/app_dialog.dart';
 import 'package:grain_video/core/widgets/async_view.dart';
@@ -18,7 +18,6 @@ import 'package:grain_video/extension/plugin_updater.dart';
 import 'package:grain_video/features/extensions/providers/extensions_providers.dart';
 import 'package:grain_video/features/extensions/routes.dart';
 import 'package:grain_video/features/extensions/widgets/plugin_icon.dart';
-import 'package:grain_video/features/extensions/widgets/plugin_log_sheet.dart';
 import 'package:grain_video/features/extensions/widgets/plugin_tile.dart';
 import 'package:grain_video/core/constants/log_tags.dart';
 
@@ -127,11 +126,6 @@ class _ExtensionsPageState extends ConsumerState<ExtensionsPage> {
                     child: PluginTile(
                       entry: entry,
                       release: pending[entry.info.package],
-                      onTap: () => PluginLogSheet.show(
-                        context,
-                        site: siteOfEntry(entry),
-                        logs: controller.logsOf(entry),
-                      ),
                       onUpdate: () =>
                           _onUpdateEntry(context, entry.info.package),
                     ),
@@ -379,11 +373,6 @@ class _ExtensionsPageState extends ConsumerState<ExtensionsPage> {
         entry: entry,
         release: release,
         index: index,
-        onTap: () => PluginLogSheet.show(
-          context,
-          site: siteOfEntry(entry),
-          logs: controller.logsOf(entry),
-        ),
         onUpdate: () => _onUpdateEntry(context, entry.info.package),
       ),
       onDelete: () => _onDeleteEntry(context, entry, controller),
@@ -557,14 +546,12 @@ class _LandscapePluginCard extends StatefulWidget {
     required this.entry,
     required this.release,
     required this.index,
-    required this.onTap,
     required this.onUpdate,
   });
 
   final PluginEntry entry;
   final PluginRelease? release;
   final int index;
-  final VoidCallback onTap;
   final Future<void> Function() onUpdate;
 
   @override
@@ -617,109 +604,106 @@ class _LandscapePluginCardState extends State<_LandscapePluginCard> {
       color: cs.surface,
       borderRadius: BorderRadius.circular(AppTokens.radiusCard),
       clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        onTap: widget.onTap,
-        child: SizedBox(
-          height: 80,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16),
-            child: Row(
-              children: [
-                PluginIcon(
-                  iconUrl: widget.entry.info.icon,
-                  fallback: Icons.extension,
-                  size: 44,
-                  fallbackColor: palette.$1,
-                  iconColor: palette.$2,
-                ),
-                const SizedBox(width: 16),
-                Expanded(
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        widget.entry.info.name,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 14,
-                          height: 17 / 14,
-                          fontWeight: FontWeight.w600,
-                          color: cs.onSurface,
-                        ),
+      child: SizedBox(
+        height: 80,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          child: Row(
+            children: [
+              PluginIcon(
+                iconUrl: widget.entry.info.icon,
+                fallback: Icons.extension,
+                size: 44,
+                fallbackColor: palette.$1,
+                iconColor: palette.$2,
+              ),
+              const SizedBox(width: 16),
+              Expanded(
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      widget.entry.info.name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 14,
+                        height: 17 / 14,
+                        fontWeight: FontWeight.w600,
+                        color: cs.onSurface,
                       ),
-                      const SizedBox(height: 5),
-                      Text(
-                        siteOfEntry(widget.entry),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 11.5,
-                          height: 14 / 11.5,
-                          color: muted,
-                        ),
-                      ),
-                      const SizedBox(height: 5),
-                      Text(
-                        verText,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 11.5,
-                          height: 14 / 11.5,
-                          fontWeight: release != null
-                              ? FontWeight.w500
-                              : FontWeight.w400,
-                          color: release != null ? deepGreen : muted,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                if (release != null) ...[
-                  const SizedBox(width: 12),
-                  Material(
-                    color: cs.surface,
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(18),
-                      side: BorderSide(color: cs.primary),
                     ),
-                    clipBehavior: Clip.antiAlias,
-                    child: InkWell(
-                      onTap: _updating ? null : _tapUpdate,
-                      child: SizedBox(
-                        width: 80,
-                        height: 36,
-                        child: Center(
-                          child: _updating
-                              ? SizedBox(
-                                  width: 16,
-                                  height: 16,
-                                  child: CircularProgressIndicator(
-                                    strokeWidth: 2,
-                                    color: deepGreen,
-                                  ),
-                                )
-                              : Text(
-                                  FlutterI18n.translate(
-                                    context,
-                                    'extensions.update',
-                                  ),
-                                  maxLines: 1,
-                                  style: TextStyle(
-                                    fontSize: 13,
-                                    fontWeight: FontWeight.w600,
-                                    color: deepGreen,
-                                  ),
+                    const SizedBox(height: 5),
+                    Text(
+                      siteOfEntry(widget.entry),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        height: 14 / 11.5,
+                        color: muted,
+                      ),
+                    ),
+                    const SizedBox(height: 5),
+                    Text(
+                      verText,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        height: 14 / 11.5,
+                        fontWeight: release != null
+                            ? FontWeight.w500
+                            : FontWeight.w400,
+                        color: release != null ? deepGreen : muted,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              if (release != null) ...[
+                const SizedBox(width: 12),
+                Material(
+                  color: cs.surface,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(18),
+                    side: BorderSide(color: cs.primary),
+                  ),
+                  clipBehavior: Clip.antiAlias,
+                  child: InkWell(
+                    onTap: _updating ? null : _tapUpdate,
+                    child: SizedBox(
+                      width: 80,
+                      height: 36,
+                      child: Center(
+                        child: _updating
+                            ? SizedBox(
+                                width: 16,
+                                height: 16,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                  color: deepGreen,
                                 ),
-                        ),
+                              )
+                            : Text(
+                                FlutterI18n.translate(
+                                  context,
+                                  'extensions.update',
+                                ),
+                                maxLines: 1,
+                                style: TextStyle(
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w600,
+                                  color: deepGreen,
+                                ),
+                              ),
                       ),
                     ),
                   ),
-                ],
+                ),
               ],
-            ),
+            ],
           ),
         ),
       ),

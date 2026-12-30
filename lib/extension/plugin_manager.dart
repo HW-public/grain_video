@@ -14,8 +14,6 @@ import 'package:grain_video/extension/plugin_entry.dart';
 export 'package:grain_video/extension/plugin_entry.dart';
 import 'package:grain_video/core/constants/log_tags.dart';
 
-export 'package:grain_engine/grain_engine.dart' show LogEntry;
-
 /// 插件管理器：装载沙箱默认全开（fuel 单次调用上限），
 /// UI 层只读 [state] 与调用 [callLatest]/[callSearch]，不直接接触 wasm 文件。
 ///
@@ -334,10 +332,6 @@ class PluginManager extends Notifier<List<PluginEntry>> {
     _idle.clear();
     _sync(const []);
   }
-
-  /// 指定插件的日志环（guest + 宿主事件统一时间线）。
-  /// 声明式规则源没有沙箱日志，返回空表。
-  List<LogEntry> logsOf(PluginEntry entry) => entry.logs;
 
   /// 插件调用默认预算：用户点击路径（详情/起播/搜索）留给慢源足够时间。
   /// 后台路径（首页 latest 合并、追更刷新、预载下一集）用
