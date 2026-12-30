@@ -40,7 +40,11 @@ class _FakeController extends PlayerController {
   }
 
   @override
-  Future<void> switchEpisode(String episodeUrl, {int? lineIndex}) async {}
+  Future<void> switchEpisode(
+    String episodeUrl, {
+    int? lineIndex,
+    int? resumeMs,
+  }) async {}
 }
 
 const _lines = [

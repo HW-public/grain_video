@@ -320,10 +320,52 @@ class PlayerController extends Notifier<PlayerViewState> {
         state = state.copyWith(args: args);
       }
 
-      final stream = await manager.callWatch(entry, args.ep);
-      if (stream == null) {
-        throw const SourceException('plugin returned no stream');
+      StreamInfo? stream;
+      Object? watchError;
+      try {
+        stream = await manager.callWatch(entry, args.ep);
+        if (stream == null) {
+          watchError = const SourceException('plugin returned no stream');
+        }
+      } on Object catch (e) {
+        watchError = e;
       }
+      if (watchError != null) {
+        // 带 ep 直入先取流后拉详情：取流失败时补拉详情填 playLines/episodes，
+        // 内联错误面板才有「换个线路」；详情也失败则标记 detailFailed，
+        // 让选集区展示「重试加载选集」。
+        try {
+          await loadDetail();
+          if (epoch == _requestEpoch) {
+            final errorLineIndex = _lineIndexFor(playLines, episodes, args.ep);
+            final errorEpisodes = _episodesOfLine(
+              playLines,
+              episodes,
+              errorLineIndex,
+            );
+            state = state.copyWith(
+              episodes: errorEpisodes,
+              playLines: playLines,
+              currentLineIndex: errorLineIndex,
+              currentEpIndex: errorEpisodes.indexWhere((e) => e.url == args.ep),
+              sourceName: entry.info.name,
+              description: description,
+              cover: cover,
+            );
+          }
+        } on Object catch (detailError) {
+          AppLogger.w(
+            LogTag.player,
+            'load detail for error fallback failed',
+            detailError,
+          );
+          if (epoch == _requestEpoch) {
+            state = state.copyWith(detailFailed: true);
+          }
+        }
+        throw watchError;
+      }
+      final resolvedStream = stream!;
 
       try {
         await loadDetail();
@@ -334,7 +376,11 @@ class PlayerController extends Notifier<PlayerViewState> {
         state = state.copyWith(detailFailed: true);
       }
       if (title.isNotEmpty) args = args.copyWith(title: title);
-      final index = episodes.indexWhere((e) => e.url == args.ep);
+      // args.ep 可能属于非首条线路（历史/分享直入）：先定位所属线路，
+      // 再用该线路的选集算下标，保证 episodes 与 currentLineIndex 一致。
+      final lineIndex = _lineIndexFor(playLines, episodes, args.ep);
+      final currentEpisodes = _episodesOfLine(playLines, episodes, lineIndex);
+      final index = currentEpisodes.indexWhere((e) => e.url == args.ep);
 
       final history = await ref
           .read(watchHistoryRepositoryProvider)
@@ -344,10 +390,13 @@ class PlayerController extends Notifier<PlayerViewState> {
         history,
         episodeUrl: args.ep,
         episodeIndex: index,
-        episodeTitle: index >= 0 ? episodes[index].title : '',
+        episodeTitle: index >= 0 ? currentEpisodes[index].title : '',
         episodeTitleUnique:
             index >= 0 &&
-            episodes.where((e) => e.title == episodes[index].title).length == 1,
+            currentEpisodes
+                    .where((e) => e.title == currentEpisodes[index].title)
+                    .length ==
+                1,
       );
       if (watched != null) {
         // 上次看到接近片尾：视为看完，从头开始，避免一进来就 seek 到结尾。
@@ -362,15 +411,15 @@ class PlayerController extends Notifier<PlayerViewState> {
       state = state.copyWith(
         args: args,
         loading: false,
-        episodes: episodes,
+        episodes: currentEpisodes,
         playLines: playLines,
-        currentLineIndex: _lineIndexFor(playLines, episodes, args.ep),
+        currentLineIndex: lineIndex,
         sourceName: entry.info.name,
         currentEpIndex: index,
         description: description,
         cover: cover,
       );
-      await _open(stream, resumeMs: resumeMs, epoch: epoch);
+      await _open(resolvedStream, resumeMs: resumeMs, epoch: epoch);
       // L1/L2：后台预载下一集（不阻塞起播）。
       unawaited(_preloadNext(entry));
     } on Object catch (e) {
@@ -405,13 +454,18 @@ class PlayerController extends Notifier<PlayerViewState> {
         state = state.copyWith(detailFailed: true);
         return;
       }
-      final index = detail.episodes.indexWhere((e) => e.url == state.args.ep);
+      final lines = detail.playLines;
+      final lineIndex = _lineIndexFor(lines, detail.episodes, state.args.ep);
+      final currentEpisodes = _episodesOfLine(
+        lines,
+        detail.episodes,
+        lineIndex,
+      );
+      final index = currentEpisodes.indexWhere((e) => e.url == state.args.ep);
       state = state.copyWith(
-        episodes: detail.episodes,
-        playLines: detail.playLines.isNotEmpty ? detail.playLines : null,
-        currentLineIndex: detail.playLines.isNotEmpty
-            ? _lineIndexFor(detail.playLines, detail.episodes, state.args.ep)
-            : null,
+        episodes: currentEpisodes,
+        playLines: lines.isNotEmpty ? lines : null,
+        currentLineIndex: lineIndex,
         sourceName: entry.info.name,
         description: detail.description,
         cover: detail.cover,
@@ -425,12 +479,19 @@ class PlayerController extends Notifier<PlayerViewState> {
   }
 
   /// 换集：复用单例 Player，只重新取流 + open()。
-  /// [lineIndex] 非空时同时切换当前线路（播放线路列表点选）。
-  Future<void> switchEpisode(String episodeUrl, {int? lineIndex}) async {
+  /// [lineIndex] 非空时同时切换当前线路（播放线路列表点选）；
+  /// [resumeMs] 非空时从指定位置续播（切线路沿用当前位置），否则从头起播。
+  Future<void> switchEpisode(
+    String episodeUrl, {
+    int? lineIndex,
+    int? resumeMs,
+  }) async {
     // 点当前正在播的集：no-op，避免从头重播丢掉观看进度。
     // 用「是否真的有媒体在播」判断，而不是 started——seek 重开期间
     // started 会短暂为 false，不能因此把当前集从头重播。
+    // 显式指定另一条线路时不算重复点击（两线路可能有相同 URL）。
     if (episodeUrl == state.args.ep &&
+        (lineIndex == null || lineIndex == state.currentLineIndex) &&
         (_session.activeMediaUrl != null || state.started)) {
       return;
     }
@@ -503,7 +564,7 @@ class PlayerController extends Notifier<PlayerViewState> {
       // 解析期间用户又选了别的集：旧请求作废。
       if (epoch != _requestEpoch) return;
       state = state.copyWith(loading: false);
-      await _open(stream, resumeMs: 0, epoch: epoch);
+      await _open(stream, resumeMs: resumeMs ?? 0, epoch: epoch);
       unawaited(_preloadNext(entry));
     } on Object catch (e) {
       if (epoch != _requestEpoch) return;
@@ -527,16 +588,21 @@ class PlayerController extends Notifier<PlayerViewState> {
       currentEpUrl: state.args.ep,
     );
     if (target == null) return;
-    await switchEpisode(target.url, lineIndex: lineIndex);
-    // 目标线路集数更少、落到末集时，让集数/选集进度把 args.ep 对齐到实际播放项。
-    final s = state;
-    if (!s.hasError && s.currentLineIndex == lineIndex) {
-      final idx = s.episodes.indexWhere((e) => e.url == target.url);
-      state = s.copyWith(
-        args: s.args.copyWith(ep: target.url),
-        currentEpIndex: idx,
-      );
+    // 同集换源沿用当前播放位置，避免从头起播后落库覆盖原线路进度。
+    final resumeMs = _session.position.inMilliseconds;
+    await switchEpisode(target.url, lineIndex: lineIndex, resumeMs: resumeMs);
+  }
+
+  static List<Episode> _episodesOfLine(
+    List<PlayLine> lines,
+    List<Episode> fallback,
+    int lineIndex,
+  ) {
+    if (lineIndex >= 0 && lineIndex < lines.length) {
+      final lineEpisodes = lines[lineIndex].episodes;
+      if (lineEpisodes.isNotEmpty) return lineEpisodes;
     }
+    return fallback;
   }
 
   static int _lineIndexFor(
@@ -1590,7 +1656,7 @@ class PlayerController extends Notifier<PlayerViewState> {
           );
       // 只更新「已追」条目的进度：setProgress 是单条 UPDATE，未追条目
       // 自然是空操作（不会把点播过的条目自动变成追番），无需先 find()。
-      if (state.episodes.isNotEmpty) {
+      if (state.episodes.isNotEmpty && state.currentEpIndex >= 0) {
         final follows = ref.read(followsRepositoryProvider);
         await follows.setProgress(
           sourcePackage: args.src,
