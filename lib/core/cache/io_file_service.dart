@@ -22,60 +22,17 @@ class IOFileService extends FileService {
       'Mozilla/5.0 (Windows NT 10.0; Win64; x64) '
       'AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36';
 
-  /// 反盗链 Referer 例外表：host（后缀匹配） → 期望 Referer。
-  /// 只存「要求跨域 referer」的图床（如豆瓣要求 referer 来自豆瓣域）；
-  /// 其余图床自动走同源兜底（见 [_refererFor]），新源零配置。
-  static const _referers = {'doubanio.com': 'https://www.douban.com/'};
+  /// Referer 统一按同源（https://图床自身域/）发送——大部分反盗链查同源
+  /// 即放行，新源零配置。
+  static String _refererFor(Uri uri) => '${uri.scheme}://${uri.host}/';
 
-  /// Referer 决策：例外表命中用表值，否则自动同源
-  /// （https://图床自身域/）——大部分反盗链查同源即放行。
-  static String _refererFor(Uri uri) {
-    for (final entry in _referers.entries) {
-      if (uri.host.endsWith(entry.key)) return entry.value;
-    }
-    return '${uri.scheme}://${uri.host}/';
-  }
-
-  /// 国内网络不可达的图床域名（后缀匹配）：插件源常从搜索结果页直接
-  /// 抓 `gstatic.com` 缩略图，这些请求必然等满超时才失败（实测 15s），
-  /// 期间封面一直是占位图。直接抛错跳过，让调用方立刻落回占位图。
-  static const _unreachableHosts = {'gstatic.com', 'googleusercontent.com'};
-
-  /// 站点已更换资源域名：历史记录/已安装旧版插件里仍存旧绝对 URL，
-  /// 发请求前换成新主域；缓存 key 仍用原 URL，不影响已有缓存命中。
-  ///
-  /// `fffgood.com` / `pic.feifeixiang.com` 与 `web.feifeiacc.vip` 是同一套
-  /// maccms 后台的镜像池：前两个国内不可达（连接超时 / TLS 被重置），
-  /// 同 `/upload/vod/...` 路径在后者全量可取，故直接改域。
-  static const _movedHosts = {
-    'vres.jzxjlj.com': 'vres.crw279.com',
-    'fffgood.com': 'web.feifeiacc.vip',
-    'pic.feifeixiang.com': 'web.feifeiacc.vip',
-  };
-
-  static Uri normalizeMovedHost(Uri uri) {
-    final target = _movedHosts[uri.host];
-    return target == null ? uri : uri.replace(host: target);
-  }
-
-  /// 被确认存在 DNS 污染的图床域名（后缀匹配）。
-  ///
-  /// 实测 `fffgood.com` / `pic.feifeixiang.com` 的系统 DNS 返回
-  /// 31.13.95.x、157.240.0.x 等 Facebook 网段假地址，真实图床在
-  /// 172.247.x / 162.209.x。只对这些域名做交叉验证解析：其它图床维持
-  /// 原有「按域名直连」行为，不额外增加解析开销，也不改变 CDN 就近调度。
-  /// 这两个域名现已被 [_movedHosts] 改到 `web.feifeiacc.vip`，保留在此
-  /// 作为「残留直连请求」的兜底。
-  static const _poisonedHosts = {'fffgood.com', 'pic.feifeixiang.com'};
-
-  /// 本次运行中实际失败的域名（host → 时间）：即便不在已知名单里，
-  /// 超时/连不上过一次也纳入污染解析，避免新出现的污染源永远加载不出。
-  /// 上限 [maxFailedHosts]，防止长期运行无限累积。
+  /// 本次运行中实际失败的域名（host → 时间）：超时/连不上过一次就纳入
+  /// 可信 IP 解析兜底（域名被 DNS 污染时系统地址不可达，换交叉验证的
+  /// 真实地址再试）。上限 [_maxFailedHosts]，防止长期运行无限累积。
   final Map<String, DateTime> _failedHosts = {};
   static const _maxFailedHosts = 64;
 
   bool _needsTrustedResolve(String host) {
-    if (_poisonedHosts.any(host.endsWith)) return true;
     final failedAt = _failedHosts[host];
     return failedAt != null;
   }
@@ -85,12 +42,9 @@ class IOFileService extends FileService {
     String url, {
     Map<String, String>? headers,
   }) async {
-    final uri = normalizeMovedHost(Uri.parse(url));
-    if (_unreachableHosts.any(uri.host.endsWith)) {
-      throw HttpException('host unreachable from CN network', uri: uri);
-    }
+    final uri = Uri.parse(url);
     final host = uri.host;
-    // 已知/曾失败的污染域名：直接按交叉验证出的可信 IP 连接。
+    // 本次运行中失败过的域名：直接按交叉验证出的可信 IP 连接。
     if (_needsTrustedResolve(host)) {
       final response = await _getTrusted(uri, headers);
       if (response != null) return response;
@@ -99,7 +53,7 @@ class IOFileService extends FileService {
     try {
       return await _getByHost(uri, headers);
     } on Object {
-      // 首次失败：若是 DNS 污染导致的超时，记下来并改用可信 IP 再试一次。
+      // 首次失败：记下来并改用可信 IP 再试一次（防 DNS 污染导致的超时）。
       if (_needsTrustedResolve(host)) rethrow;
       if (_failedHosts.length >= _maxFailedHosts) _failedHosts.clear();
       _failedHosts[host] = DateTime.now();
