@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -109,34 +110,11 @@ void _tallViewport(WidgetTester tester) {
 }
 
 void main() {
-  test('推荐 Tab：各源 latest 交错合并成一块网格', () async {
-    final a = await _entry('a.ts');
-    final b = await _entry('b.ts');
-    final container = ProviderContainer(
-      overrides: [
-        pluginManagerProvider.overrideWith(
-          () => _FakeManager(
-            entries: [a, b],
-            latest: (pkg) async => switch (pkg) {
-              'a.ts' => [_item('A1'), _item('A2')],
-              _ => [_item('B1')],
-            },
-          ),
-        ),
-      ],
-    );
-    addTearDown(container.dispose);
-    final feed = await container.read(
-      homeFeedProvider(HomeTab.recommend).future,
-    );
-    expect(feed.map((f) => '${f.package}:${f.item.title}'), [
-      'a.ts:A1',
-      'b.ts:B1',
-      'a.ts:A2',
-    ]);
-  });
+  List<BangumiItem> items(String prefix, int n) => [
+    for (var i = 1; i <= n; i++) _item('$prefix$i'),
+  ];
 
-  test('电影 Tab：调用各源 category，跳过不支持分类的源', () async {
+  test('推荐 Tab：严格按源顺序，首屏只拉首个源取 10 条，取尽再拉下一个源', () async {
     final a = await _entry('a.ts');
     final b = await _entry('b.ts');
     final called = <String>[];
@@ -145,45 +123,112 @@ void main() {
         pluginManagerProvider.overrideWith(
           () => _FakeManager(
             entries: [a, b],
-            categorySupport: (e) => e.info.package != 'b.ts',
-            category: (pkg, cat) async {
-              called.add('$pkg:$cat');
-              return [_item('$pkg-$cat-1')];
+            latest: (pkg) async {
+              called.add(pkg);
+              return switch (pkg) {
+                'a.ts' => items('A', 15),
+                _ => items('B', 12),
+              };
             },
           ),
         ),
       ],
     );
     addTearDown(container.dispose);
-    final feed = await container.read(homeFeedProvider(HomeTab.movie).future);
-    expect(called, ['a.ts:电影']);
-    expect(feed.single.package, 'a.ts');
-    expect(feed.single.item.title, 'a.ts-电影-1');
+
+    final first = await container.read(
+      homeFeedProvider(HomeTab.recommend).future,
+    );
+    expect(first.items, hasLength(10));
+    expect(first.items.map((f) => f.item.title), [
+      for (var i = 1; i <= 10; i++) 'A$i',
+    ]);
+    expect(first.items.every((f) => f.package == 'a.ts'), isTrue);
+    expect(first.hasMore, isTrue);
+    expect(first.loadingMore, isFalse);
+    expect(called, ['a.ts']);
+
+    final notifier = container.read(
+      homeFeedProvider(HomeTab.recommend).notifier,
+    );
+    await notifier.loadMore();
+    final second = container
+        .read(homeFeedProvider(HomeTab.recommend))
+        .requireValue;
+    // 剩 5 条缓存 + 下一个源前 5 条凑满一批。
+    expect(second.items, hasLength(20));
+    expect(second.items.sublist(10).map((f) => f.item.title), [
+      'A11',
+      'A12',
+      'A13',
+      'A14',
+      'A15',
+      'B1',
+      'B2',
+      'B3',
+      'B4',
+      'B5',
+    ]);
+    expect(second.items[10].package, 'a.ts');
+    expect(second.items[15].package, 'b.ts');
+    expect(called, ['a.ts', 'b.ts']);
+    expect(second.hasMore, isTrue);
+
+    await notifier.loadMore();
+    await notifier.loadMore();
+    final exhausted = container
+        .read(homeFeedProvider(HomeTab.recommend))
+        .requireValue;
+    expect(exhausted.items, hasLength(27));
+    expect(exhausted.items.last.item.title, 'B12');
+    expect(exhausted.hasMore, isFalse);
+
+    // 全部取尽后再触底不再新增、不再请求源。
+    await notifier.loadMore();
+    final afterEnd = container
+        .read(homeFeedProvider(HomeTab.recommend))
+        .requireValue;
+    expect(afterEnd.items, hasLength(27));
+    expect(called, ['a.ts', 'b.ts']);
   });
 
-  test('单源失败不牵连同屏其它源；全部失败抛首个错误', () async {
-    final ok = await _entry('ok.ts');
-    final bad = await _entry('bad.ts');
+  test('电影 Tab：跳过不支持分类的源；空结果与失败源自动换下一个', () async {
+    final a = await _entry('a.ts');
+    final b = await _entry('b.ts');
+    final c = await _entry('c.ts');
+    final d = await _entry('d.ts');
+    final called = <String>[];
     final container = ProviderContainer(
       overrides: [
         pluginManagerProvider.overrideWith(
           () => _FakeManager(
-            entries: [ok, bad],
-            latest: (pkg) async {
-              if (pkg == 'bad.ts') throw StateError('boom');
-              return [_item('OK1')];
+            entries: [a, b, c, d],
+            categorySupport: (e) => e.info.package != 'b.ts',
+            category: (pkg, cat) async {
+              called.add('$pkg:$cat');
+              return switch (pkg) {
+                'a.ts' => throw StateError('boom-a'),
+                'c.ts' => const [],
+                _ => items('D', 12),
+              };
             },
           ),
         ),
       ],
     );
     addTearDown(container.dispose);
-    final feed = await container.read(
-      homeFeedProvider(HomeTab.recommend).future,
-    );
-    expect(feed.single.item.title, 'OK1');
 
-    final allBad = ProviderContainer(
+    final feed = await container.read(homeFeedProvider(HomeTab.movie).future);
+    expect(called, ['a.ts:电影', 'c.ts:电影', 'd.ts:电影']);
+    expect(feed.items, hasLength(10));
+    expect(feed.items.every((f) => f.package == 'd.ts'), isTrue);
+    expect(feed.items.first.item.title, 'D1');
+  });
+
+  test('全部源失败抛首个错误；无支持该分类的源返回空态', () async {
+    final bad = await _entry('bad.ts');
+    final a = await _entry('a.ts');
+    final container = ProviderContainer(
       overrides: [
         pluginManagerProvider.overrideWith(
           () => _FakeManager(
@@ -193,27 +238,124 @@ void main() {
         ),
       ],
     );
-    addTearDown(allBad.dispose);
+    addTearDown(container.dispose);
     await expectLater(
-      allBad.read(homeFeedProvider(HomeTab.recommend).future),
+      container.read(homeFeedProvider(HomeTab.recommend).future),
       throwsA(isA<StateError>()),
     );
-  });
 
-  test('无支持该分类的源：返回空表（空态由页面呈现）', () async {
-    final a = await _entry('a.ts');
-    final container = ProviderContainer(
+    final unsupported = ProviderContainer(
       overrides: [
         pluginManagerProvider.overrideWith(
           () => _FakeManager(entries: [a], categorySupport: (_) => false),
         ),
       ],
     );
-    addTearDown(container.dispose);
-    expect(
-      await container.read(homeFeedProvider(HomeTab.variety).future),
-      isEmpty,
+    addTearDown(unsupported.dispose);
+    final empty = await unsupported.read(
+      homeFeedProvider(HomeTab.variety).future,
     );
+    expect(empty.items, isEmpty);
+    expect(empty.hasMore, isFalse);
+  });
+
+  test('触底加载中重复 loadMore 幂等：只追加一批不重复请求', () async {
+    final a = await _entry('a.ts');
+    final b = await _entry('b.ts');
+    var bCalls = 0;
+    final bGate = Completer<List<BangumiItem>>();
+    final container = ProviderContainer(
+      overrides: [
+        pluginManagerProvider.overrideWith(
+          () => _FakeManager(
+            entries: [a, b],
+            latest: (pkg) {
+              if (pkg == 'a.ts') return Future.value(items('A', 10));
+              bCalls++;
+              return bGate.future;
+            },
+          ),
+        ),
+      ],
+    );
+    addTearDown(container.dispose);
+    final first = await container.read(
+      homeFeedProvider(HomeTab.recommend).future,
+    );
+    expect(first.items, hasLength(10));
+
+    final notifier = container.read(
+      homeFeedProvider(HomeTab.recommend).notifier,
+    );
+    final m1 = notifier.loadMore();
+    await Future<void>.value();
+    expect(
+      container
+          .read(homeFeedProvider(HomeTab.recommend))
+          .requireValue
+          .loadingMore,
+      isTrue,
+    );
+    final m2 = notifier.loadMore();
+    bGate.complete(items('B', 12));
+    await Future.wait([m1, m2]);
+
+    final after = container
+        .read(homeFeedProvider(HomeTab.recommend))
+        .requireValue;
+    // 第一次追加 10 条 B，串行执行的第二次触底把源缓存剩余 2 条也吐出；
+    // 关键约束是 b 只请求了一次、没有并发重复拉源。
+    expect(after.items, hasLength(22));
+    expect(after.items.where((f) => f.package == 'b.ts'), hasLength(12));
+    expect(after.loadingMore, isFalse);
+    expect(bCalls, 1);
+  });
+
+  testWidgets('首屏只展示 10 条，loadMore 后再追加 10 条', (tester) async {
+    _tallViewport(tester);
+    final a = (await tester.runAsync(() => _entry('a.ts')))!;
+    final c = ProviderContainer(
+      overrides: [
+        pluginManagerProvider.overrideWith(
+          () => _FakeManager(
+            entries: [a],
+            latest: (_) async => [
+              for (var i = 1; i <= 25; i++)
+                BangumiItem.fromJson({
+                  'cover': '',
+                  'title': 'T$i',
+                  'url': 'u/$i',
+                })!,
+            ],
+          ),
+        ),
+      ],
+    );
+    addTearDown(c.dispose);
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: c,
+        child: _app(
+          [
+            const SliverToBoxAdapter(child: HomeTabBar()),
+            const HomeFeedSection(),
+          ],
+          [
+            pluginManagerProvider.overrideWith(
+              () => _FakeManager(entries: [a], latest: (_) async => const []),
+            ),
+          ],
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('T10'), findsOneWidget);
+    expect(find.text('T11'), findsNothing);
+
+    await c.read(homeFeedProvider(HomeTab.recommend).notifier).loadMore();
+    await tester.pumpAndSettle();
+    expect(find.text('T20'), findsOneWidget);
+    expect(find.text('T21'), findsNothing);
   });
 
   testWidgets('Tab 条渲染三项，选中项带指示条；点选切换 Tab', (tester) async {

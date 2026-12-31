@@ -31,18 +31,18 @@ final followsProvider = FutureProvider<List<Follow>>((ref) async {
   return repo.list(sourcePackages: installed);
 });
 
-/// 单个源的 latest 第一页：首页「推荐」Tab 跨扩展聚合流按源独立加载的数据单元。
+/// 单个源的 latest 第一页：首页「推荐」Tab 顺序分批流的取数单元（首屏 10 条
+/// 由当前源吐出，其余留缓存；首个源取尽才读下一个源）。
 ///
-/// 每个已装扩展各持一个实例——加载互不阻塞、失败互不牵连，慢源不会再
-/// 拖住首屏；每源只拉第一页（懒加载，不做无限翻页）。
+/// 每个已装扩展各持一个实例——首屏只读当前这一个源，未被轮到的源不会被拉取；
+/// 失败互不牵连，单源失败由顺序流跳过换下一个。
 ///
 /// autoDispose **不适用**：启动页预取（`main.dart`）用 `container.read(...future)`
 /// 没有任何监听者，取到后实例会被下一轮调度释放、结果直接丢弃，首页还得重拉。
-/// 不释放的代价可控——每源仅第一页（≤12 条），且源被卸载时 `select` 会切到
-/// null 并清空列表。只 select 该包名对应的条目：其它插件的装/卸/改不再让
-/// 全部源一起重算（K-11 的真实收益在 select，不在 autoDispose）。
-/// 不自动重试：失败由聚合层单源跳过或页面手动刷新/重试处理。
-/// riverpod 3 默认对失败 FutureProvider 指数退避重试 10 次，会拖住聚合流。
+/// 不释放的代价可控——每源仅第一页，且源被卸载时 `select` 会切到 null 并清空
+/// 列表。只 select 该包名对应的条目：其它插件的装/卸/改不再让全部源一起重算。
+/// 不自动重试：失败由顺序流单源跳过或页面手动刷新/重试处理。
+/// riverpod 3 默认对失败 FutureProvider 指数退避重试 10 次，会拖住取数。
 Duration? _noRetry(int retryCount, Object error) => null;
 
 final pluginLatestProvider = FutureProvider.family<List<BangumiItem>, String>((

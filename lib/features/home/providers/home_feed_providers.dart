@@ -5,6 +5,7 @@ import 'package:grain_video/core/services/app_logger.dart';
 import 'package:grain_video/extension/models.dart';
 import 'package:grain_video/extension/plugin_manager.dart';
 import 'package:grain_video/features/home/providers/home_feed_item.dart';
+import 'package:grain_video/features/home/providers/home_feed_view.dart';
 import 'package:grain_video/features/home/providers/home_providers.dart';
 import 'package:grain_video/features/home/providers/home_tab.dart';
 
@@ -20,9 +21,9 @@ class _HomeTabHolder extends Notifier<HomeTab> {
   void select(HomeTab tab) => state = tab;
 }
 
-/// 首页聚合链路一律不自动重试：失败由聚合层单源跳过或页面错误态 + 手动重试
-/// 处理。riverpod 3 默认对失败 FutureProvider 指数退避重试 10 次（200ms→6.4s），
-/// 每次重试都会让聚合流重载回 loading，慢源/坏源会把整块网格拖在骨架屏。
+/// 首页链路一律不自动重试：失败由逐源跳过或页面错误态 + 手动重试处理。
+/// riverpod 3 默认对失败 FutureProvider 指数退避重试 10 次（200ms→6.4s），
+/// 每次重试都会让当前源重载，慢源/坏源会把网格拖在骨架屏。
 Duration? _noRetry(int retryCount, Object error) => null;
 
 /// 单个源的分类第一页（电影 / 综艺）：与 [pluginLatestProvider] 同构——
@@ -47,7 +48,6 @@ final pluginCategoryProvider =
         1,
         timeout: PluginManager.backgroundTimeout,
       );
-      // 每源单独留痕：分类少了某个扩展要能分清是没拉到还是没渲染。
       AppLogger.i(
         LogTag.home,
         'category ${arg.category} ${arg.package}=${items.length}',
@@ -55,124 +55,158 @@ final pluginCategoryProvider =
       return items;
     }, retry: _noRetry);
 
-/// 首页聚合流（指定分类 Tab）：推荐 = 各源 latest 第一页；电影 / 综艺 =
-/// 各支持源 category 第一页。多源按轮询交错合并（各源靠前条目先铺开，
-/// 避免单一源占满首屏）。
+/// 首页每次展示的批大小：首屏一批、每次触底各一批。
+const int kHomeFeedBatchSize = 10;
+
+/// 首页顺序分批流（指定分类 Tab）：推荐 = 各源 `latest` 第一页；电影 / 综艺 =
+/// 各支持源 `category` 第一页。严格按源顺序加载——首个源的第 1 页取回后先吐
+/// [kHomeFeedBatchSize] 条，其余留在内存缓存；触底先吐缓存，当前源吃尽才拉
+/// 下一个源的第 1 页。首屏只发一个源的请求，不再并发拉齐所有源互相等。
 ///
-/// 单源失败跳过并留痕，不影响其它源；有支持源且全部失败时抛出首个错误，
-/// 由页面呈现错误态 + 重试。无支持该分类的源时返回空表（空态）。
-final homeFeedProvider = FutureProvider.family<List<HomeFeedItem>, HomeTab>((
-  ref,
-  tab,
-) async {
-  final entries = ref.watch(pluginManagerProvider);
-  final category = tab.category;
+/// 单源失败或返回空列表：自动跳过换下一个；所有源都没有内容时，若曾发生错误
+/// 抛首个错误（页面错误态 + 重试），否则展示空态。
+final homeFeedProvider =
+    AsyncNotifierProvider.family<HomeFeedNotifier, HomeFeedView, HomeTab>(
+      (tab) => HomeFeedNotifier(tab),
+      retry: _noRetry,
+    );
 
-  final sources = <PluginEntry>[];
-  final futures = <Future<List<BangumiItem>>>[];
-  if (category == null) {
-    for (final e in entries) {
-      sources.add(e);
-      futures.add(ref.watch(pluginLatestProvider(e.info.package).future));
-    }
-  } else {
+class HomeFeedNotifier extends AsyncNotifier<HomeFeedView> {
+  HomeFeedNotifier(this.tab);
+
+  final HomeTab tab;
+
+  List<String> _packages = const [];
+  int _nextSource = 0;
+  String? _currentPackage;
+  List<BangumiItem> _buffer = const [];
+  int _bufferPos = 0;
+  Object? _firstError;
+  int _generation = 0;
+  Future<void> _chain = Future<void>.value();
+
+  @override
+  Future<HomeFeedView> build() async {
+    // 只关心源包名列表与分类支持变化（如扩展装卸/更新），其它状态不动首页流。
+    ref.watch(
+      pluginManagerProvider.select(
+        (entries) => entries.map((e) => e.info.package).join(','),
+      ),
+    );
     final manager = ref.read(pluginManagerProvider.notifier);
-    for (final e in entries) {
-      if (!manager.supportsCategory(e)) continue;
-      sources.add(e);
-      futures.add(
-        ref.watch(
-          pluginCategoryProvider((
-            package: e.info.package,
-            category: category,
-          )).future,
-        ),
-      );
+    final category = tab.category;
+    _packages = [
+      for (final e in ref.read(pluginManagerProvider))
+        if (category == null || manager.supportsCategory(e)) e.info.package,
+    ];
+    _nextSource = 0;
+    _currentPackage = null;
+    _buffer = const [];
+    _bufferPos = 0;
+    _firstError = null;
+    _chain = Future<void>.value();
+    final gen = ++_generation;
+
+    final view = await _fillUntilBatch(const [], gen);
+    if (view.items.isEmpty && _firstError != null) throw _firstError!;
+    return view;
+  }
+
+  bool get _hasBuffered =>
+      _currentPackage != null && _bufferPos < _buffer.length;
+
+  bool get _hasMoreLeft => _hasBuffered || _nextSource < _packages.length;
+
+  /// 追加下一批（最多 [kHomeFeedBatchSize] 条）。串行执行，重复触底幂等。
+  Future<void> loadMore() {
+    final gen = _generation;
+    _chain = _chain.then((_) => _appendMore(gen), onError: (_) {});
+    return _chain;
+  }
+
+  Future<void> _appendMore(int gen) async {
+    final current = state.asData?.value;
+    if (gen != _generation ||
+        current == null ||
+        !current.hasMore ||
+        current.loadingMore) {
+      return;
+    }
+    state = AsyncData(
+      HomeFeedView(
+        items: current.items,
+        hasMore: current.hasMore,
+        loadingMore: true,
+      ),
+    );
+    final view = await _fillUntilBatch(current.items, gen);
+    if (gen != _generation) return;
+    state = AsyncData(view);
+  }
+
+  /// 循环「吐当前源缓存 → 缓存空了就拉下一个源的第 1 页」，直到本次新增满一批
+  /// 或所有源吃尽。返回累计 [items] 的新状态。
+  Future<HomeFeedView> _fillUntilBatch(
+    List<HomeFeedItem> items,
+    int gen,
+  ) async {
+    final start = items.length;
+    final out = List<HomeFeedItem>.of(items);
+    while (out.length - start < kHomeFeedBatchSize) {
+      if (_hasBuffered) {
+        final pkg = _currentPackage!;
+        final want = kHomeFeedBatchSize - (out.length - start);
+        final end = _bufferPos + want < _buffer.length
+            ? _bufferPos + want
+            : _buffer.length;
+        for (var i = _bufferPos; i < end; i++) {
+          out.add(HomeFeedItem(item: _buffer[i], package: pkg));
+        }
+        _bufferPos = end;
+        continue;
+      }
+      if (_nextSource >= _packages.length) break;
+      final pkg = _packages[_nextSource++];
+      final ok = await _loadSourceFirstPage(pkg, gen);
+      if (gen != _generation) {
+        return HomeFeedView(items: out, hasMore: false, loadingMore: false);
+      }
+      if (ok) {
+        _currentPackage = pkg;
+        _bufferPos = 0;
+      }
+    }
+    return HomeFeedView(items: out, hasMore: _hasMoreLeft, loadingMore: false);
+  }
+
+  /// 拉指定源第 1 页进缓存；失败或空表返回 false（由调用方继续下一个源）。
+  Future<bool> _loadSourceFirstPage(String pkg, int gen) async {
+    final category = tab.category;
+    try {
+      final items = category == null
+          ? await ref.read(pluginLatestProvider(pkg).future)
+          : await ref.read(
+              pluginCategoryProvider((package: pkg, category: category)).future,
+            );
+      if (gen != _generation) return false;
+      if (items.isEmpty) {
+        AppLogger.i(LogTag.home, 'feed source empty, skip: $pkg');
+        return false;
+      }
+      _buffer = items;
+      _bufferPos = 0;
+      _currentPackage = pkg;
+      return true;
+    } on Object catch (e) {
+      if (gen != _generation) return false;
+      _firstError ??= e;
+      AppLogger.w(LogTag.home, 'feed source failed, skip: $pkg', e);
+      return false;
     }
   }
-  if (sources.isEmpty) return const [];
-
-  final results = await Future.wait([
-    for (var i = 0; i < sources.length; i++)
-      _probe(sources[i].info.package, futures[i]),
-  ]);
-  final firstError = results
-      .where((r) => r.error != null)
-      .map((r) => r.error)
-      .firstOrNull;
-  if (firstError != null && results.every((r) => r.error != null)) {
-    throw firstError;
-  }
-  return _interleave(results);
-}, retry: _noRetry);
-
-class _SourceResult {
-  _SourceResult(this.package, this.items) : error = null;
-
-  _SourceResult.failed(this.package, this.error) : items = const [];
-
-  final String package;
-  final List<BangumiItem> items;
-  final Object? error;
 }
 
-Future<_SourceResult> _probe(
-  String package,
-  Future<List<BangumiItem>> future,
-) async {
-  try {
-    return _SourceResult(package, await future);
-  } on Object catch (e) {
-    AppLogger.w(LogTag.home, 'feed source failed: $package', e);
-    return _SourceResult.failed(package, e);
-  }
-}
-
-List<HomeFeedItem> _interleave(List<_SourceResult> results) {
-  final maxLen = results.fold<int>(
-    0,
-    (m, r) => r.items.length > m ? r.items.length : m,
-  );
-  return [
-    for (var i = 0; i < maxLen; i++)
-      for (final r in results)
-        if (i < r.items.length)
-          HomeFeedItem(item: r.items[i], package: r.package),
-  ];
-}
-
-Future<void> _ignoreError(Future<Object?> f) =>
-    f.then((_) {}, onError: (Object _) {});
-
-/// 拉取指定分类下各源的叶子数据（首页下拉刷新用；单源失败由聚合层兜住）。
-Future<void> refreshHomeFeed(WidgetRef ref, HomeTab tab) async {
-  final category = tab.category;
-  final manager = ref.read(pluginManagerProvider.notifier);
-  final futures = <Future<void>>[];
-  for (final e in ref.read(pluginManagerProvider)) {
-    if (category == null) {
-      futures.add(
-        _ignoreError(ref.refresh(pluginLatestProvider(e.info.package).future)),
-      );
-    } else if (manager.supportsCategory(e)) {
-      futures.add(
-        _ignoreError(
-          ref.refresh(
-            pluginCategoryProvider((
-              package: e.info.package,
-              category: category,
-            )).future,
-          ),
-        ),
-      );
-    }
-  }
-  await Future.wait(futures);
-}
-
-/// 错误态重试：失效指定分类下各源叶子缓存与聚合结果。
-/// 叶子 provider 非 autoDispose，只失效聚合不会让已失败的源重新请求。
-void retryHomeFeed(WidgetRef ref, HomeTab tab) {
+void _invalidateFeedSources(WidgetRef ref, HomeTab tab) {
   final category = tab.category;
   final manager = ref.read(pluginManagerProvider.notifier);
   for (final e in ref.read(pluginManagerProvider)) {
@@ -184,5 +218,17 @@ void retryHomeFeed(WidgetRef ref, HomeTab tab) {
       );
     }
   }
+}
+
+/// 首页下拉刷新：清掉该 Tab 各源第 1 页缓存，并从第一个源重新顺序加载。
+Future<void> refreshHomeFeed(WidgetRef ref, HomeTab tab) async {
+  _invalidateFeedSources(ref, tab);
+  ref.invalidate(homeFeedProvider(tab));
+  await ref.read(homeFeedProvider(tab).future);
+}
+
+/// 错误态重试：与下拉刷新同源处理（清叶子缓存 + 重置顺序流）。
+void retryHomeFeed(WidgetRef ref, HomeTab tab) {
+  _invalidateFeedSources(ref, tab);
   ref.invalidate(homeFeedProvider(tab));
 }

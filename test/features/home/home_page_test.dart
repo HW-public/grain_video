@@ -1,3 +1,6 @@
+import 'dart:convert';
+import 'dart:io';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_i18n/flutter_i18n.dart';
 import 'package:cupertino_ui/cupertino_ui.dart';
@@ -5,11 +8,60 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:grain_video/app.dart';
 import 'package:grain_video/core/widgets/app_bottom_nav.dart';
+import 'package:grain_video/core/widgets/sliver_poster_grid.dart';
+import 'package:grain_video/extension/models.dart';
+import 'package:grain_video/extension/plugin_manager.dart';
 import 'package:grain_video/data/db/database.dart';
 import 'package:grain_video/features/home/pages/home_page.dart';
 import 'package:grain_video/features/home/providers/home_providers.dart';
 import 'package:flutter_localizations/flutter_localizations.dart'
     show GlobalWidgetsLocalizations;
+
+class _PageFakeManager extends PluginManager {
+  _PageFakeManager(this._entries);
+
+  final List<PluginEntry> _entries;
+  final latestCalls = <String>[];
+
+  @override
+  List<PluginEntry> build() => _entries;
+
+  @override
+  Future<List<BangumiItem>> callLatest(
+    PluginEntry entry,
+    int page, {
+    Duration timeout = PluginManager.defaultTimeout,
+  }) async {
+    latestCalls.add(entry.info.package);
+    return [
+      for (var i = 1; i <= 40; i++)
+        BangumiItem.fromJson({
+          'cover': '',
+          'title': '${entry.info.package}-$i',
+          'url': 'u/${entry.info.package}/$i',
+        })!,
+    ];
+  }
+}
+
+Future<(PluginEntry, Directory)> _pageEntry(String package) async {
+  final dir = await Directory.systemTemp.createTemp('grain_home_page_');
+  final file = File('${dir.path}/plugin.json');
+  await file.writeAsString(
+    jsonEncode({
+      'schema': 1,
+      'id': package,
+      'name': package,
+      'version': '1.0.0',
+      'package': package,
+      'type': 'bangumi',
+      'lang': 'zh',
+      'base': 'https://example.com',
+    }),
+  );
+  final entry = await PluginEntry.load(file.path);
+  return (entry, dir);
+}
 
 void main() {
   testWidgets('home page matches 4:31 frame: no app bar, nav, empty state', (
@@ -122,5 +174,65 @@ void main() {
 
     // 2026-12-04 玻璃卡改版：时间行改为紧凑的「当前 / 总长」mm:ss。
     expect(find.text('01:30 / 10:00'), findsOneWidget);
+  });
+
+  testWidgets('首页触底自动追加下一批，首屏只取第一个源', (tester) async {
+    tester.view.physicalSize = const Size(800, 700);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    late Directory tmpDir;
+    late PluginEntry a;
+    late PluginEntry b;
+    await tester.runAsync(() async {
+      final ra = await _pageEntry('a.ts');
+      a = ra.$1;
+      final rb = await _pageEntry('b.ts');
+      b = rb.$1;
+      tmpDir = ra.$2;
+    });
+    addTearDown(() {
+      if (tmpDir.existsSync()) tmpDir.deleteSync(recursive: true);
+    });
+    final manager = _PageFakeManager([a, b]);
+    final i18nDelegate = FlutterI18nDelegate(
+      translationLoader: FileTranslationLoader(
+        basePath: 'assets/l10n',
+        fallbackFile: 'zh',
+        useCountryCode: false,
+      ),
+    );
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          pluginManagerProvider.overrideWith(() => manager),
+          recentWatchProvider.overrideWith((ref) async => []),
+          followsProvider.overrideWith((ref) async => const []),
+        ],
+        child: MaterialApp(
+          localizationsDelegates: [
+            i18nDelegate,
+            GlobalMaterialLocalizations.delegate,
+            GlobalWidgetsLocalizations.delegate,
+            GlobalCupertinoLocalizations.delegate,
+          ],
+          supportedLocales: const [Locale('zh')],
+          home: const HomePage(),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    SliverPosterGrid grid() =>
+        tester.widget<SliverPosterGrid>(find.byType(SliverPosterGrid));
+    expect(grid().itemCount, 10);
+    expect(manager.latestCalls, ['a.ts']);
+
+    for (var i = 0; i < 4 && grid().itemCount < 25; i++) {
+      await tester.drag(find.byType(CustomScrollView), const Offset(0, -1400));
+      await tester.pumpAndSettle();
+    }
+    expect(grid().itemCount, greaterThan(10));
+    expect(manager.latestCalls, ['a.ts']);
   });
 }
