@@ -272,4 +272,56 @@ void main() {
     expect(PluginRelease.fromJson(entry('evil.exe')), isNull);
     expect(PluginRelease.fromJson(entry('ok.wasm')), isNotNull);
   });
+
+  test('manifest parsing reads delisted list and tolerates its absence', () {
+    Map<String, Object?> release(String pkg) => {
+      'package': pkg,
+      'name': pkg,
+      'version': '1.0.0',
+      'file': '$pkg.wasm',
+      'url': 'https://x/$pkg.wasm',
+      'sha256': 'ab' * 32,
+      'signature': 'cd' * 64,
+    };
+
+    // 新清单：delisted[] 与 plugins[] 一起解析。
+    final withDelisted = PluginManifest.fromJson({
+      'schema': 1,
+      'plugins': [release('a.ts')],
+      'delisted': [
+        {'package': 'qqys01.com', 'name': '千千影视', 'reason': '站点域名失效'},
+        {'package': '', 'name': '缺包名-丢弃'},
+        'not-a-map',
+      ],
+    });
+    expect(withDelisted, isNotNull);
+    expect(withDelisted!.releases.map((r) => r.package), ['a.ts']);
+    expect(withDelisted.delisted, hasLength(1));
+    expect(withDelisted.delisted.single.package, 'qqys01.com');
+    expect(withDelisted.delisted.single.name, '千千影视');
+    expect(withDelisted.delisted.single.reason, '站点域名失效');
+
+    // 旧清单没有 delisted 字段：视为空表，绝不能让已装插件被误判为下架。
+    final legacy = PluginManifest.fromJson({
+      'schema': 1,
+      'plugins': [release('a.ts')],
+    });
+    expect(legacy, isNotNull);
+    expect(legacy!.releases, hasLength(1));
+    expect(legacy.delisted, isEmpty);
+
+    // 字段类型不对（非数组）同样按空表处理，不抛异常。
+    expect(
+      PluginManifest.fromJson({
+        'plugins': <Object?>[],
+        'delisted': 'qqys01.com',
+      })!.delisted,
+      isEmpty,
+    );
+
+    // plugins 缺失/类型错误仍是无效清单。
+    expect(PluginManifest.fromJson({'delisted': []}), isNull);
+    expect(PluginManifest.fromJson({'plugins': 'x'}), isNull);
+    expect(PluginManifest.fromJson(null), isNull);
+  });
 }

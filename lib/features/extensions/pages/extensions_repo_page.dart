@@ -159,11 +159,18 @@ class _ExtensionsRepoPageState extends ConsumerState<ExtensionsRepoPage> {
                 child: RefreshIndicator(
                   color: Theme.of(context).colorScheme.primary,
                   onRefresh: _refresh,
-                  child: AsyncView<List<PluginRelease>>(
+                  child: AsyncView<PluginManifest>(
                     value: manifest,
                     // 清单加载失败（镜像全不可达/离线）可就地重试，不用退出重进。
                     onRetry: () => ref.invalidate(repoManifestProvider),
-                    builder: (context, releases) {
+                    builder: (context, repoManifest) {
+                      // 已下架插件不进仓库列表（清单也已不再构建它们，这里兜底过滤）。
+                      final delistedPkgs = {
+                        for (final d in repoManifest.delisted) d.package,
+                      };
+                      final releases = repoManifest.releases
+                          .where((r) => !delistedPkgs.contains(r.package))
+                          .toList();
                       final keyword = query.trim().toLowerCase();
                       final visible = keyword.isEmpty
                           ? releases
@@ -209,7 +216,7 @@ class _ExtensionsRepoPageState extends ConsumerState<ExtensionsRepoPage> {
                           // pendingUpdates 含未安装项：只有已安装才算可更新。
                           updatable:
                               isInstalled &&
-                              pending.containsKey(release.package),
+                              pending.pending.containsKey(release.package),
                           landscape: landscape,
                           onInstall: () => _install(release),
                         );

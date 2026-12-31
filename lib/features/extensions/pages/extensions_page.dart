@@ -16,6 +16,7 @@ import 'package:grain_video/core/widgets/swipe_delete_tile.dart';
 import 'package:grain_video/extension/plugin_manager.dart';
 import 'package:grain_video/extension/plugin_updater.dart';
 import 'package:grain_video/features/extensions/providers/extensions_providers.dart';
+import 'package:grain_video/features/extensions/providers/manifest_update_state.dart';
 import 'package:grain_video/features/extensions/routes.dart';
 import 'package:grain_video/features/extensions/widgets/plugin_icon.dart';
 import 'package:grain_video/features/extensions/widgets/plugin_tile.dart';
@@ -63,7 +64,7 @@ class _ExtensionsPageState extends ConsumerState<ExtensionsPage> {
   }
 
   Future<void> _onUpdateEntry(BuildContext context, String package) async {
-    final release = ref.read(pendingUpdatesProvider)[package];
+    final release = ref.read(pendingUpdatesProvider).pending[package];
     if (release == null) return;
     final controller = ref.read(extensionsControllerProvider);
     final updates = ref.read(pendingUpdatesProvider.notifier);
@@ -73,15 +74,45 @@ class _ExtensionsPageState extends ConsumerState<ExtensionsPage> {
       context,
       'extensions.installed',
     );
-    await _run(context, () async {
-      await controller.install(release);
-      // 先乐观移除该条目的「可更新」标记，按钮立即复位（K-10）；
-      // 清单重算异步进行，不阻塞提示。
-      updates.remove(release.package);
-      unawaited(updates.refresh());
-      if (!context.mounted) return;
-      _toast(context, '$installedPrefix: ${release.version}');
-    }, errorPrefix: FlutterI18n.translate(context, 'extensions.updateFailed'));
+    await _run(
+      context,
+      () async {
+        await controller.install(release);
+        // 先乐观移除该条目的「可更新」标记，按钮立即复位（K-10）；
+        // 清单重算异步进行，不阻塞提示。
+        updates.remove(release.package);
+        unawaited(updates.refresh());
+        if (!context.mounted) return;
+        _toast(context, '$installedPrefix: ${release.version}');
+      },
+      errorPrefix: FlutterI18n.translate(context, 'extensions.updateFailed'),
+    );
+  }
+
+  /// 已下架插件的「卸载」：弹危险确认框（Figma 616:96 / 616:158 / 616:224），
+  /// 确认后走与删除一致的 removePlugin（释放实例 + 删文件 + 同步状态）。
+  Future<void> _onUninstallEntry(
+    BuildContext context,
+    PluginEntry entry,
+    ExtensionsController controller,
+  ) async {
+    final ok = await showAppConfirmDialog(
+      context,
+      title: FlutterI18n.translate(context, 'extensions.uninstallTitle'),
+      message: FlutterI18n.translate(
+        context,
+        'extensions.uninstallHint',
+        translationParams: {'name': entry.info.name},
+      ),
+      cancelLabel: FlutterI18n.translate(context, 'common.cancel'),
+      confirmLabel: FlutterI18n.translate(
+        context,
+        'extensions.uninstallConfirm',
+      ),
+      danger: true,
+    );
+    if (ok != true || !context.mounted) return;
+    await _onDeleteEntry(context, entry, controller);
   }
 
   @override
@@ -125,9 +156,14 @@ class _ExtensionsPageState extends ConsumerState<ExtensionsPage> {
                     labelKey: 'extensions.delete',
                     child: PluginTile(
                       entry: entry,
-                      release: pending[entry.info.package],
+                      release: pending.pending[entry.info.package],
+                      delisted: pending.delisted.containsKey(
+                        entry.info.package,
+                      ),
                       onUpdate: () =>
                           _onUpdateEntry(context, entry.info.package),
+                      onUninstall: () =>
+                          _onUninstallEntry(context, entry, controller),
                     ),
                     onDelete: () => _run(context, () async {
                       await controller.remove(entry);
@@ -230,7 +266,7 @@ class _ExtensionsPageState extends ConsumerState<ExtensionsPage> {
   Widget _buildLandscape(
     BuildContext context,
     List<PluginEntry> entries,
-    Map<String, PluginRelease?> pending,
+    ManifestUpdateState pending,
     ExtensionsController controller,
     ColorScheme cs,
   ) {
@@ -287,7 +323,7 @@ class _ExtensionsPageState extends ConsumerState<ExtensionsPage> {
                           context,
                           entries[i],
                           i,
-                          pending[entries[i].info.package],
+                          pending,
                           controller,
                         ),
                       ),
@@ -298,7 +334,7 @@ class _ExtensionsPageState extends ConsumerState<ExtensionsPage> {
                                 context,
                                 entries[i + 1],
                                 i + 1,
-                                pending[entries[i + 1].info.package],
+                                pending,
                                 controller,
                               )
                             : const SizedBox.shrink(),
@@ -360,20 +396,23 @@ class _ExtensionsPageState extends ConsumerState<ExtensionsPage> {
     BuildContext context,
     PluginEntry entry,
     int index,
-    PluginRelease? release,
+    ManifestUpdateState pending,
     ExtensionsController controller,
   ) {
+    final package = entry.info.package;
     return SwipeDeleteTile(
-      key: ValueKey('swipe:${entry.info.package}'),
+      key: ValueKey('swipe:$package'),
       confirmTitleKey: 'extensions.delete',
       confirmHintKey: 'extensions.deleteHint',
       labelKey: 'extensions.delete',
       child: _LandscapePluginCard(
-        key: ValueKey(entry.info.package),
+        key: ValueKey(package),
         entry: entry,
-        release: release,
+        release: pending.pending[package],
+        delisted: pending.delisted.containsKey(package),
         index: index,
-        onUpdate: () => _onUpdateEntry(context, entry.info.package),
+        onUpdate: () => _onUpdateEntry(context, package),
+        onUninstall: () => _onUninstallEntry(context, entry, controller),
       ),
       onDelete: () => _onDeleteEntry(context, entry, controller),
     );
@@ -540,19 +579,29 @@ const _tilePalette = <(Color, Color)>[
 /// 横屏插件卡（Figma `301:1639`）：80 高 rx12，左 44 圆角图标，
 /// 名称 14/600 → 域名 11.5 → 版本行（`vX · 最新` 或 `vA → vB 可更新`），
 /// 右侧 80×36 全圆角描边「更新」药丸（有更新时显示）。
+/// 已下架插件版本行变珊瑚红「vX · 已下架」，右侧换成红色描边「卸载」药丸
+/// （Figma 614:90 / 614:92；桌面宽同样走此卡片，规格 64×28 记偏离）。
 class _LandscapePluginCard extends StatefulWidget {
   const _LandscapePluginCard({
     super.key,
     required this.entry,
     required this.release,
+    this.delisted = false,
     required this.index,
     required this.onUpdate,
+    this.onUninstall,
   });
 
   final PluginEntry entry;
   final PluginRelease? release;
+
+  /// 清单已下架该插件。
+  final bool delisted;
   final int index;
   final Future<void> Function() onUpdate;
+
+  /// 下架插件点「卸载」：弹二次确认并删除（由页面注入）。
+  final Future<void> Function()? onUninstall;
 
   @override
   State<_LandscapePluginCard> createState() => _LandscapePluginCardState();
@@ -581,9 +630,16 @@ class _LandscapePluginCardState extends State<_LandscapePluginCard> {
     final deepGreen = dark ? cs.primary : const Color(0xFF1F9E6E);
     final palette = _tilePalette[widget.index % _tilePalette.length];
     final version = widget.entry.info.version;
-    final release = widget.release;
+    final delisted = widget.delisted;
+    final release = delisted ? null : widget.release;
+    final danger = AppTokens.danger;
     final String verText;
-    if (release != null) {
+    if (delisted) {
+      final label = FlutterI18n.translate(context, 'extensions.delisted');
+      verText = version.trim().isEmpty
+          ? label
+          : '${PluginUpdater.displayVersion(version)} · $label';
+    } else if (release != null) {
       verText = FlutterI18n.translate(
         context,
         'extensions.updatable',
@@ -653,16 +709,51 @@ class _LandscapePluginCardState extends State<_LandscapePluginCard> {
                       style: TextStyle(
                         fontSize: 11.5,
                         height: 14 / 11.5,
-                        fontWeight: release != null
+                        fontWeight: delisted || release != null
                             ? FontWeight.w500
                             : FontWeight.w400,
-                        color: release != null ? deepGreen : muted,
+                        color: delisted
+                            ? danger
+                            : release != null
+                            ? deepGreen
+                            : muted,
                       ),
                     ),
                   ],
                 ),
               ),
-              if (release != null) ...[
+              if (delisted) ...[
+                const SizedBox(width: 12),
+                Material(
+                  color: cs.surface,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(18),
+                    side: BorderSide(color: danger, width: 1.5),
+                  ),
+                  clipBehavior: Clip.antiAlias,
+                  child: InkWell(
+                    onTap: widget.onUninstall,
+                    child: SizedBox(
+                      width: 80,
+                      height: 36,
+                      child: Center(
+                        child: Text(
+                          FlutterI18n.translate(
+                            context,
+                            'extensions.uninstall',
+                          ),
+                          maxLines: 1,
+                          style: TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600,
+                            color: danger,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ] else if (release != null) ...[
                 const SizedBox(width: 12),
                 Material(
                   color: cs.surface,

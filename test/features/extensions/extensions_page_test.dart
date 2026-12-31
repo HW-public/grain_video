@@ -14,10 +14,12 @@ import 'package:grain_video/core/routes.dart';
 import 'package:grain_video/core/theme/app_theme.dart';
 import 'package:grain_video/core/theme/tokens.dart';
 import 'package:grain_video/core/widgets/async_view.dart';
+import 'package:grain_video/extension/delisted_plugin.dart';
 import 'package:grain_video/extension/plugin_manager.dart';
 import 'package:grain_video/extension/plugin_release.dart';
 import 'package:grain_video/features/extensions/pages/extensions_page.dart';
 import 'package:grain_video/features/extensions/providers/extensions_providers.dart';
+import 'package:grain_video/features/extensions/providers/manifest_update_state.dart';
 import 'package:grain_video/features/extensions/providers/pending_updates_notifier.dart';
 import 'package:grain_video/features/extensions/widgets/plugin_tile.dart';
 import 'package:grain_video/features/home/pages/home_page.dart';
@@ -33,12 +35,14 @@ class _ListManager extends PluginManager {
 }
 
 class _StaticPending extends PendingUpdatesNotifier {
-  _StaticPending(this.initial);
+  _StaticPending(this.initial, {this.delisted = const {}});
 
   final Map<String, PluginRelease> initial;
+  final Map<String, DelistedPlugin> delisted;
 
   @override
-  Map<String, PluginRelease> build() => initial;
+  ManifestUpdateState build() =>
+      ManifestUpdateState(pending: initial, delisted: delisted);
 
   @override
   Future<bool> refresh() async => true;
@@ -49,11 +53,17 @@ class _RecordingController extends ExtensionsController {
 
   final PluginEntry result;
   final List<String> installedPackages = [];
+  final List<String> removedPackages = [];
 
   @override
   Future<PluginEntry> install(PluginRelease release) async {
     installedPackages.add(release.package);
     return result;
+  }
+
+  @override
+  Future<void> remove(PluginEntry entry) async {
+    removedPackages.add(entry.info.package);
   }
 }
 
@@ -89,6 +99,9 @@ PluginRelease _release(String pkg, {String version = '2.0.0'}) => PluginRelease(
   sha256: 'aa',
   signature: 'bb',
 );
+
+DelistedPlugin _delisted(String pkg, {String name = '演示源'}) =>
+    DelistedPlugin(package: pkg, name: name);
 
 Widget _buildPage(List<Override> overrides) {
   return ProviderScope(
@@ -298,6 +311,153 @@ void main() {
     expect(controller.installedPackages, ['demo.pkg']);
     expect(find.byType(BottomSheet), findsNothing);
     expect(tester.takeException(), isNull);
+    await tester.pump(const Duration(seconds: 3));
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets('竖屏已下架插件显示「已下架」与红色「卸载」药丸，确认后卸载', (tester) async {
+    final entry = (await tester.runAsync(
+      () => _entry('demo.pkg', name: '演示源', version: '1.8.0'),
+    ))!;
+    late _RecordingController controller;
+    await tester.pumpWidget(
+      _buildPage([
+        pluginManagerProvider.overrideWith(() => _ListManager([entry])),
+        pendingUpdatesProvider.overrideWith(
+          () => _StaticPending(
+            const {},
+            delisted: {'demo.pkg': _delisted('demo.pkg')},
+          ),
+        ),
+        extensionsControllerProvider.overrideWith((ref) {
+          controller = _RecordingController(ref, entry);
+          return controller;
+        }),
+      ]),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('已下架'), findsOneWidget);
+    final verText = tester.widget<Text>(find.textContaining('已下架'));
+    expect(verText.style?.color, AppTokens.danger);
+    expect(verText.style?.fontWeight, FontWeight.w500);
+    expect(verText.data, contains('v1.8.0'));
+
+    final pill = find.ancestor(
+      of: find.text('卸载'),
+      matching: find.byWidgetPredicate(
+        (w) => w is Material && w.shape is RoundedRectangleBorder,
+      ),
+    );
+    expect(pill, findsOneWidget);
+    final shape =
+        tester.widget<Material>(pill.first).shape! as RoundedRectangleBorder;
+    expect(shape.side.color, AppTokens.danger);
+    expect(shape.side.width, 1.5);
+    expect(shape.borderRadius, BorderRadius.circular(18));
+    expect(
+      tester.getSize(find.byWidget(tester.widget(pill.first))),
+      const Size(80, 36),
+    );
+
+    await tester.tap(find.text('卸载'));
+    await tester.pumpAndSettle();
+
+    // 二次确认：危险态弹窗，标题/说明/按钮按设计稿。
+    expect(find.text('卸载扩展？'), findsOneWidget);
+    expect(find.textContaining('演示源 已下架，卸载后无法继续使用。'), findsOneWidget);
+    expect(find.text('确认卸载'), findsOneWidget);
+    expect(find.byIcon(Icons.delete_outline_rounded), findsOneWidget);
+    expect(controller.removedPackages, isEmpty);
+
+    // 取消不删除。
+    await tester.tap(find.text('取消'));
+    await tester.pumpAndSettle();
+    expect(controller.removedPackages, isEmpty);
+
+    // 再点一次并确认 → 走 removePlugin 并提示已删除。
+    await tester.tap(find.text('卸载'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('确认卸载'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(controller.removedPackages, ['demo.pkg']);
+    expect(find.text('已删除'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await tester.pump(const Duration(seconds: 3));
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets('平板横屏已下架卡片显示「已下架」与红色「卸载」药丸，确认后卸载', (tester) async {
+    tester.view.physicalSize = const Size(1194, 834);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final entry = (await tester.runAsync(
+      () => _entry('demo.pkg', name: '演示源', version: '1.8.0'),
+    ))!;
+    late _RecordingController controller;
+    await tester.pumpWidget(
+      _buildPage([
+        pluginManagerProvider.overrideWith(() => _ListManager([entry])),
+        pendingUpdatesProvider.overrideWith(
+          () => _StaticPending(
+            const {},
+            delisted: {'demo.pkg': _delisted('demo.pkg')},
+          ),
+        ),
+        extensionsControllerProvider.overrideWith((ref) {
+          controller = _RecordingController(ref, entry);
+          return controller;
+        }),
+      ]),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('已下架'), findsOneWidget);
+    final verText = tester.widget<Text>(find.textContaining('已下架'));
+    expect(verText.style?.color, AppTokens.danger);
+    expect(verText.style?.fontWeight, FontWeight.w500);
+    expect(verText.data, contains('v1.8.0'));
+
+    await tester.tap(find.text('卸载'));
+    await tester.pumpAndSettle();
+    expect(find.text('卸载扩展？'), findsOneWidget);
+    expect(find.text('确认卸载'), findsOneWidget);
+    await tester.tap(find.text('确认卸载'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+
+    expect(controller.removedPackages, ['demo.pkg']);
+    expect(find.text('已删除'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await tester.pump(const Duration(seconds: 3));
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets('已下架插件即使清单里仍有同包名 release 也不显示更新药丸', (tester) async {
+    final entry = (await tester.runAsync(
+      () => _entry('demo.pkg', name: '演示源', version: '1.8.0'),
+    ))!;
+    final release = _release('demo.pkg', version: '2.0.0');
+    await tester.pumpWidget(
+      _buildPage([
+        pluginManagerProvider.overrideWith(() => _ListManager([entry])),
+        pendingUpdatesProvider.overrideWith(
+          () => _StaticPending(
+            {release.package: release},
+            delisted: {'demo.pkg': _delisted('demo.pkg')},
+          ),
+        ),
+      ]),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('已下架'), findsOneWidget);
+    expect(find.textContaining('可更新'), findsNothing);
+    expect(find.widgetWithText(OutlinedButton, '更新'), findsNothing);
+    expect(find.text('卸载'), findsOneWidget);
     await tester.pump(const Duration(seconds: 3));
     await tester.pumpAndSettle();
   });

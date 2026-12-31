@@ -15,7 +15,16 @@
 - `PluginUpdater`：拉清单 → 下载 → sha256 + Ed25519 验签（消息
   `{package}|{version}|{sha256}`，公钥内置 `defaultPublicKeyHex`）→ 安全替换。
 - 版本比较与待更新筛选（`compareVersions` / `pendingFromVersions`）。
+- 插件下架与卸载：清单 `delisted[]`（`package`/`name`/`reason`）经
+  `PluginManifest.fromJson` 解析（旧清单无该字段时为空表，不会误伤已装插件）。
+  扩展管理对已装的下架插件显示珊瑚红「vX · 已下架」与描边「卸载」药丸
+  （手机/iPad/桌面三端同卡片规则），点「卸载」弹危险确认框
+  （`showAppConfirmDialog(danger: true)`，标题「卸载扩展？」），确认后走
+  `removePlugin`（释放实例 + 删文件 + `_sync`）并提示「已删除」；下架插件
+  不再提示更新，扩展仓库列表也不再展示。下架记录由 grain_plugins 仓库根
+  `delisted.json` 生成进清单（`build_dist.sh`），下架插件本身不再构建/签名。
 - 测试：验签正/负例、篡改拒绝、版本比较、损坏更新回滚、
+  清单 `delisted[]` 解析（含缺省/类型错误）、下架卸载确认流程、
   真实清单端到端验签（本地 dist）。
 
 ## 分发清单（grain_plugins 仓库）
@@ -26,7 +35,8 @@
    "site":"360zy.com","impl":"rust",
    "file":"plugin_360zy_rust.wasm",
    "url":"https://github.com/HW-public/grain_plugins/releases/download/<tag>/plugin_360zy_rust.wasm",
-   "sha256":"<hex>","signature":"<hex>"}]}
+   "sha256":"<hex>","signature":"<hex>"}],
+ "delisted":[{"package":"qqys01.com","name":"千千影视","reason":"站点域名失效"}]}
 ```
 
 - `site` = 内容源（UI 分组维度）；`impl` = 语言实现；`package` = 实现唯一 ID

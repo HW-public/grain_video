@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:grain_video/extension/plugin_manager.dart';
 import 'package:grain_video/extension/plugin_updater.dart';
+import 'package:grain_video/features/extensions/providers/manifest_update_state.dart';
 import 'package:grain_video/features/extensions/providers/pending_updates_notifier.dart';
 
 /// 站点标识：优先 webSite 主机名（去 www.），回退 package。
@@ -34,12 +35,20 @@ class ExtensionsController {
   /// 删除插件（释放实例并删除文件）。
   Future<void> remove(PluginEntry entry) => _manager.removePlugin(entry);
 
-  /// 拉取清单并筛出可更新的条目。
-  Future<List<PluginRelease>> checkUpdates() async {
-    final releases = await _updater().fetchManifest();
-    return PluginUpdater.pendingUpdates(
-      releases,
+  /// 拉取清单并按已装插件筛出待更新项与下架项。
+  /// 下架插件不再出现在待更新表里（即使本地版本低于旧清单）。
+  Future<ManifestUpdateState> checkManifest() async {
+    final manifest = await _updater().fetchManifest();
+    final delistedPkgs = {for (final d in manifest.delisted) d.package};
+    final pending = PluginUpdater.pendingUpdates(
+      manifest.releases
+          .where((r) => !delistedPkgs.contains(r.package))
+          .toList(),
       _ref.read(pluginManagerProvider),
+    );
+    return ManifestUpdateState(
+      pending: {for (final r in pending) r.package: r},
+      delisted: {for (final d in manifest.delisted) d.package: d},
     );
   }
 
@@ -70,16 +79,17 @@ final extensionsControllerProvider = Provider<ExtensionsController>(
 );
 
 final pendingUpdatesProvider =
-    NotifierProvider<PendingUpdatesNotifier, Map<String, PluginRelease>>(
+    NotifierProvider<PendingUpdatesNotifier, ManifestUpdateState>(
       PendingUpdatesNotifier.new,
     );
 
-/// 扩展仓库清单（全量 release 列表），仓库页加载；安装后 invalidate 刷新状态。
+/// 扩展仓库清单（全量 release 列表 + 已下架记录），仓库页加载；
+/// 安装后 invalidate 刷新状态。
 ///
 /// 关掉 riverpod 默认自动重试（10 次指数退避约 30s+）：fetchManifest 内部
 /// 已遍历完整镜像链+总预算，失败就该立刻展示错误态让用户手动重试，
 /// 否则页面会静默转圈数分钟。
-final repoManifestProvider = FutureProvider<List<PluginRelease>>(
+final repoManifestProvider = FutureProvider<PluginManifest>(
   (ref) => PluginUpdater().fetchManifest(),
   retry: (retryCount, error) => null,
 );

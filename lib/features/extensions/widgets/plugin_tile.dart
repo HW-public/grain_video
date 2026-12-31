@@ -11,21 +11,31 @@ import 'package:grain_video/features/extensions/widgets/plugin_icon.dart';
 /// 矢量/在线 icon 40 + 两行文本：
 /// - 第一行 名称 14/600，类型/语言标签右对齐贴边
 /// - 第二行 站点 · 版本 11.5；有更新时整行变主题色并显示「vA → vB 可更新」
-/// 右侧出「更新」描边药丸；无「设置 ›」入口（配置项随扩展详情页一并取消，
-/// 操作=左滑删除）。
+/// 右侧出「更新」描边药丸；已下架插件版本行变珊瑚红「vX · 已下架」并出
+/// 红色描边「卸载」药丸（Figma 320:13455 card4）。无「设置 ›」入口
+/// （配置项随扩展详情页一并取消，操作=左滑删除）。
 class PluginTile extends StatefulWidget {
   const PluginTile({
     super.key,
     required this.entry,
     this.release,
+    this.delisted = false,
     required this.onUpdate,
+    this.onUninstall,
   });
 
   final PluginEntry entry;
 
   /// 清单中可更新的 release；null = 已最新。
   final PluginRelease? release;
+
+  /// 清单已下架该插件：显示「已下架」与「卸载」药丸。
+  final bool delisted;
+
   final Future<void> Function() onUpdate;
+
+  /// 下架插件点「卸载」：弹二次确认并删除（由页面注入）。
+  final Future<void> Function()? onUninstall;
 
   @override
   State<PluginTile> createState() => _PluginTileState();
@@ -77,6 +87,13 @@ class _PluginTileState extends State<PluginTile> {
         '${FlutterI18n.translate(context, 'extensions.latest')}';
   }
 
+  /// 已下架版本行：`vX · 已下架`（缺版本时只显示「已下架」）。
+  static String _delistedLabel(BuildContext context, String version) {
+    final delisted = FlutterI18n.translate(context, 'extensions.delisted');
+    if (version.trim().isEmpty) return delisted;
+    return '${PluginUpdater.displayVersion(version)} · $delisted';
+  }
+
   /// 类型/语言标签：metadata 的 type/lang 映射为本地化短词，未识别不显示。
   List<String> _tags(BuildContext context) {
     final out = <String>[];
@@ -107,8 +124,11 @@ class _PluginTileState extends State<PluginTile> {
   @override
   Widget build(BuildContext context) {
     final entry = widget.entry;
-    final pending = widget.release;
+    // 已下架优先于更新提示：下架插件不再出现在待更新表里，这里再兜底一次。
+    final delisted = widget.delisted;
+    final pending = delisted ? null : widget.release;
     final cs = Theme.of(context).colorScheme;
+    final danger = AppTokens.danger;
     return Material(
       color: cs.surface,
       borderRadius: BorderRadius.circular(AppTokens.radiusCard),
@@ -153,20 +173,26 @@ class _PluginTileState extends State<PluginTile> {
                     ],
                   ),
                   const SizedBox(height: 2),
-                  // 第二行：站点 · 版本 / 更新提示（左），更新按钮（右）。
+                  // 第二行：站点 · 版本 / 更新提示 / 已下架（左），操作药丸（右）。
                   // 按钮与标签共用同一条右边线，避免两行右缘参差。
                   Row(
                     children: [
                       Expanded(
                         child: Text(
-                          pending == null
+                          delisted
+                              ? '$_siteLabel · '
+                                    '${_delistedLabel(context, entry.info.version)}'
+                              : pending == null
                               ? '$_siteLabel · '
                                     '${_versionLabel(context, entry.info.version)}'
                               : '$_siteLabel · '
                                     '${FlutterI18n.translate(context, 'extensions.updatable', translationParams: {'from': PluginUpdater.displayVersion(entry.info.version), 'to': PluginUpdater.displayVersion(pending.version)})}',
                           style: TextStyle(
                             fontSize: 11.5,
-                            color: pending == null
+                            fontWeight: delisted ? FontWeight.w500 : null,
+                            color: delisted
+                                ? danger
+                                : pending == null
                                 ? cs.onSurface.withValues(alpha: 0.65)
                                 : cs.primary,
                           ),
@@ -174,7 +200,9 @@ class _PluginTileState extends State<PluginTile> {
                           overflow: TextOverflow.ellipsis,
                         ),
                       ),
-                      if (pending != null) ...[
+                      if (delisted)
+                        ..._buildUninstallPill(context, danger)
+                      else if (pending != null) ...[
                         const SizedBox(width: AppTokens.space2),
                         if (_updating)
                           SizedBox(
@@ -229,6 +257,41 @@ class _PluginTileState extends State<PluginTile> {
         ),
       ),
     );
+  }
+
+  /// 已下架药丸（Figma 320:13455 card4）：80×36、白底、1.5 描边、圆角 18，
+  /// 文字「卸载」13/600 居中珊瑚红。
+  List<Widget> _buildUninstallPill(BuildContext context, Color danger) {
+    final onUninstall = widget.onUninstall;
+    return [
+      const SizedBox(width: AppTokens.space3),
+      Material(
+        color: Theme.of(context).colorScheme.surface,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(18),
+          side: BorderSide(color: danger, width: 1.5),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: onUninstall,
+          child: SizedBox(
+            width: 80,
+            height: 36,
+            child: Center(
+              child: Text(
+                FlutterI18n.translate(context, 'extensions.uninstall'),
+                maxLines: 1,
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                  color: danger,
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    ];
   }
 }
 

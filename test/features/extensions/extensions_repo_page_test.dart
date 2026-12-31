@@ -9,10 +9,13 @@ import 'package:flutter_riverpod/misc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:grain_video/core/routes.dart';
 import 'package:grain_video/core/theme/app_theme.dart';
+import 'package:grain_video/extension/delisted_plugin.dart';
 import 'package:grain_video/extension/plugin_manager.dart';
+import 'package:grain_video/extension/plugin_manifest.dart';
 import 'package:grain_video/extension/plugin_release.dart';
 import 'package:grain_video/features/extensions/pages/extensions_repo_page.dart';
 import 'package:grain_video/features/extensions/providers/extensions_providers.dart';
+import 'package:grain_video/features/extensions/providers/manifest_update_state.dart';
 import 'package:grain_video/features/extensions/providers/pending_updates_notifier.dart';
 import 'package:grain_video/router.dart';
 import 'package:material_ui/material_ui.dart';
@@ -33,7 +36,7 @@ class _FakePending extends PendingUpdatesNotifier {
   final Map<String, PluginRelease> initial;
 
   @override
-  Map<String, PluginRelease> build() => initial;
+  ManifestUpdateState build() => ManifestUpdateState(pending: initial);
 
   @override
   Future<bool> refresh() async => true;
@@ -124,7 +127,9 @@ void main() {
     await tester.pumpWidget(
       _buildApp([
         pluginManagerProvider.overrideWith(() => _FakeManager([installed])),
-        repoManifestProvider.overrideWith((ref) async => releases),
+        repoManifestProvider.overrideWith(
+          (ref) async => PluginManifest(releases: releases),
+        ),
         pendingUpdatesProvider.overrideWith(() => _FakePending(pending)),
       ]),
     );
@@ -164,7 +169,9 @@ void main() {
     await tester.pumpWidget(
       _buildApp([
         pluginManagerProvider.overrideWith(() => _FakeManager(const [])),
-        repoManifestProvider.overrideWith((ref) async => const []),
+        repoManifestProvider.overrideWith(
+          (ref) async => const PluginManifest(),
+        ),
         pendingUpdatesProvider.overrideWith(() => _FakePending(const {})),
       ]),
     );
@@ -181,7 +188,9 @@ void main() {
     await tester.pumpWidget(
       _buildApp([
         pluginManagerProvider.overrideWith(() => _FakeManager(const [])),
-        repoManifestProvider.overrideWith((ref) async => releases),
+        repoManifestProvider.overrideWith(
+          (ref) async => PluginManifest(releases: releases),
+        ),
         pendingUpdatesProvider.overrideWith(() => _FakePending(const {})),
         extensionsControllerProvider.overrideWith((ref) {
           controller = _FakeController(ref);
@@ -214,7 +223,9 @@ void main() {
     await tester.pumpWidget(
       _buildApp([
         pluginManagerProvider.overrideWith(() => _FakeManager(const [])),
-        repoManifestProvider.overrideWith((ref) async => releases),
+        repoManifestProvider.overrideWith(
+          (ref) async => PluginManifest(releases: releases),
+        ),
         pendingUpdatesProvider.overrideWith(() => _FakePending(const {})),
       ]),
     );
@@ -242,6 +253,31 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('演示源'), findsNothing);
     expect(find.text('第三个源'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await tester.pump(const Duration(seconds: 3));
+  });
+
+  testWidgets('已下架插件不出现在扩展仓库列表', (tester) async {
+    final releases = [
+      _release('demo.pkg', name: '演示源', version: '1.2.0', site: 'demo.com'),
+      _release('old.pkg', name: '旧插件', version: '1.0.0', site: 'old.com'),
+    ];
+    await tester.pumpWidget(
+      _buildApp([
+        pluginManagerProvider.overrideWith(() => _FakeManager(const [])),
+        repoManifestProvider.overrideWith(
+          (ref) async => PluginManifest(
+            releases: releases,
+            delisted: const [DelistedPlugin(package: 'old.pkg', name: '旧插件')],
+          ),
+        ),
+        pendingUpdatesProvider.overrideWith(() => _FakePending(const {})),
+      ]),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('演示源'), findsOneWidget);
+    expect(find.text('旧插件'), findsNothing);
     expect(tester.takeException(), isNull);
     await tester.pump(const Duration(seconds: 3));
   });

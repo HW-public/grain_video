@@ -35,6 +35,9 @@ SSRF 收窄（`allowedHosts`）对 v1 插件已由 metadata 的 `permissions.net
 
 导入即更新（同名覆盖），采用先写 `.tmp` → 换入 → 验证 → 失败回滚的安全替换；
 在线更新设计见 [docs/plugin-update.md](../../docs/plugin-update.md)。
+清单解析见 `plugin_manifest.dart`（`PluginManifest`：`plugins[]` + 可选
+`delisted[]`；下架记录类型在 `delisted_plugin.dart`），下架插件在扩展管理里
+标「已下架」并可卸载。
 
 watch 返回值可选的 `network` 字段（CDN 解析策略声明，`resolve` + `hosts`）见
 [docs/plugin-network-contract.md](../../docs/plugin-network-contract.md)。

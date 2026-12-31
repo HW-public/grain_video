@@ -2,14 +2,14 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:grain_video/core/constants/log_tags.dart';
 import 'package:grain_video/core/services/app_logger.dart' show AppLogger;
-import 'package:grain_video/extension/plugin_updater.dart';
 import 'package:grain_video/features/extensions/providers/extensions_providers.dart';
+import 'package:grain_video/features/extensions/providers/manifest_update_state.dart';
 
-/// 可更新插件表（package → 清单 release），页面进入时静默检查填充；
-/// 行内「更新」药丸按钮与「vA → vB 可更新」状态都读这里。
-class PendingUpdatesNotifier extends Notifier<Map<String, PluginRelease>> {
+/// 清单状态表（可更新 + 已下架），页面进入时静默检查填充；
+/// 行内「更新」药丸、「vA → vB 可更新」与「已下架 + 卸载」状态都读这里。
+class PendingUpdatesNotifier extends Notifier<ManifestUpdateState> {
   @override
-  Map<String, PluginRelease> build() => const {};
+  ManifestUpdateState build() => const ManifestUpdateState();
 
   /// 静默检查：失败（离线/清单不可用）保留旧态并返回 false，
   /// 由调用点决定是否给非阻断提示（不能静默到用户零反馈）。
@@ -32,10 +32,7 @@ class PendingUpdatesNotifier extends Notifier<Map<String, PluginRelease>> {
 
   Future<bool> _refresh() async {
     try {
-      final pending = await ref
-          .read(extensionsControllerProvider)
-          .checkUpdates();
-      state = {for (final r in pending) r.package: r};
+      state = await ref.read(extensionsControllerProvider).checkManifest();
       return true;
     } on Object catch (e) {
       AppLogger.w(LogTag.extensions, 'check updates failed', e);
@@ -46,9 +43,12 @@ class PendingUpdatesNotifier extends Notifier<Map<String, PluginRelease>> {
   /// 安装/更新成功后的乐观移除（K-10）：清单重算可能还要几十秒，
   /// 这一条已装到清单版本，行内「更新」药丸必须立刻消失。
   void remove(String package) {
-    if (!state.containsKey(package)) return;
-    state = {...state}..remove(package);
+    if (!state.pending.containsKey(package)) return;
+    state = ManifestUpdateState(
+      pending: {...state.pending}..remove(package),
+      delisted: state.delisted,
+    );
   }
 
-  void clear() => state = const {};
+  void clear() => state = const ManifestUpdateState();
 }

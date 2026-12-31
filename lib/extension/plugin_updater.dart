@@ -12,8 +12,11 @@ import 'package:grain_video/core/exceptions/app_exception.dart';
 import 'package:grain_video/core/net/github_mirror.dart';
 import 'package:grain_video/core/services/app_logger.dart';
 import 'package:grain_video/extension/plugin_manager.dart';
+import 'package:grain_video/extension/plugin_manifest.dart';
 import 'package:grain_video/extension/plugin_release.dart';
 
+export 'package:grain_video/extension/delisted_plugin.dart';
+export 'package:grain_video/extension/plugin_manifest.dart';
 export 'package:grain_video/extension/plugin_release.dart';
 import 'package:grain_video/core/constants/log_tags.dart';
 
@@ -64,7 +67,7 @@ class PluginUpdater {
   /// 每个来源再套一层总时限（K-18）：dio 的 `receiveTimeout` 只是分块间隔，
   /// 涓流镜像可以无限续命——超过剩余预算即用 [CancelToken] 取消请求，
   /// Future 以 [TimeoutException] 结束而不是挂住。
-  Future<List<PluginRelease>> fetchManifest({Duration? timeout}) async {
+  Future<PluginManifest> fetchManifest({Duration? timeout}) async {
     final deadline = DateTime.now().add(const Duration(seconds: 40));
     // K-18：单来源硬上限 20s（镜像链是冗余，一个来源不该吃掉全部预算）。
     const perSource = Duration(seconds: 20);
@@ -75,7 +78,7 @@ class PluginUpdater {
       final budget = remaining < perSource ? remaining : perSource;
       final host = Uri.tryParse(url)?.host ?? url;
       try {
-        final releases = await _withBudget(
+        final manifest = await _withBudget(
           budget,
           (cancelToken) => _fetchManifestFrom(
             url,
@@ -83,8 +86,12 @@ class PluginUpdater {
             cancelToken: cancelToken,
           ),
         );
-        AppLogger.i(LogTag.plugin, 'manifest <- $host');
-        return releases;
+        AppLogger.i(
+          LogTag.plugin,
+          'manifest <- $host (${manifest.releases.length} releases, '
+          '${manifest.delisted.length} delisted)',
+        );
+        return manifest;
       } on Object catch (e) {
         errors.add('$host: $e');
       }
@@ -96,7 +103,7 @@ class PluginUpdater {
     );
   }
 
-  Future<List<PluginRelease>> _fetchManifestFrom(
+  Future<PluginManifest> _fetchManifestFrom(
     String url, {
     Duration? timeout,
     CancelToken? cancelToken,
@@ -112,15 +119,11 @@ class PluginUpdater {
     );
     final data = resp.data;
     final json = data is String ? jsonDecode(data) : data;
-    if (json is! Map || json['plugins'] is! List) {
+    final manifest = PluginManifest.fromJson(json);
+    if (manifest == null) {
       throw const PluginUpdateException('清单格式无效');
     }
-    final releases = <PluginRelease>[];
-    for (final e in json['plugins'] as List) {
-      final r = PluginRelease.fromJson(e);
-      if (r != null) releases.add(r);
-    }
-    return releases;
+    return manifest;
   }
 
   /// 给单个网络请求加总时限（K-18）：到点 `cancel` 掉 dio 请求，
